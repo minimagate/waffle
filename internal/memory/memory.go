@@ -38,8 +38,6 @@ func New(dataDir, project string) *Memory {
 
 func (m *Memory) Dir() string { return m.dir }
 
-func (m *Memory) Project() string { return m.project }
-
 func (m *Memory) notesPath(scope string) (string, error) {
 	switch scope {
 	case "user":
@@ -73,8 +71,20 @@ func (m *Memory) Notes(scope string) []string {
 func clean(note string) string { return strings.Join(strings.Fields(note), " ") }
 
 func Undated(n string) string {
-	if i := strings.LastIndex(n, " ("); i > 0 && strings.HasSuffix(n, ")") {
-		return n[:i]
+	if len(n) >= 13 && strings.HasSuffix(n, ")") && n[len(n)-13:len(n)-11] == " (" {
+		d := n[len(n)-11 : len(n)-1]
+		if len(d) == 10 && d[4] == '-' && d[7] == '-' {
+			ok := true
+			for i, b := range d {
+				if i != 4 && i != 7 && (b < '0' || b > '9') {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				return n[:len(n)-13]
+			}
+		}
 	}
 	return n
 }
@@ -84,13 +94,16 @@ func (m *Memory) Remember(scope, note string) (int, error) {
 	if note == "" {
 		return 0, errors.New("the note is empty")
 	}
+	if _, err := m.notesPath(scope); err != nil {
+		return 0, err
+	}
 	defer m.lock()()
 	notes := m.Notes(scope)
 	if has(notes, note) {
 		return len(notes), nil
 	}
 	notes = append(notes, dated(note))
-	return len(notes), m.saveNotes(scope, notes)
+	return min(len(notes), noteLimit), m.saveNotes(scope, notes)
 }
 
 func has(notes []string, note string) bool {
@@ -108,6 +121,9 @@ func (m *Memory) Forget(scope, text string) (int, error) {
 	text = strings.ToLower(clean(text))
 	if text == "" {
 		return 0, errors.New("say which note to forget")
+	}
+	if _, err := m.notesPath(scope); err != nil {
+		return 0, err
 	}
 	defer m.lock()()
 	notes := m.Notes(scope)
@@ -169,10 +185,16 @@ func (m *Memory) lock() func() {
 	var f *os.File
 	if os.MkdirAll(m.dir, 0o755) == nil {
 		if lf, err := os.OpenFile(filepath.Join(m.dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o644); err == nil {
-			if syscall.Flock(int(lf.Fd()), syscall.LOCK_EX) == nil {
-				f = lf
-			} else {
-				lf.Close()
+			for {
+				err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX)
+				if err == nil {
+					f = lf
+					break
+				}
+				if !errors.Is(err, syscall.EINTR) {
+					lf.Close()
+					break
+				}
 			}
 		}
 	}
@@ -195,6 +217,10 @@ func write(path, body string) error {
 	}
 	defer os.Remove(f.Name())
 	if _, err := f.WriteString(body); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
 		f.Close()
 		return err
 	}
@@ -221,8 +247,23 @@ func (m *Memory) Journal() []Entry {
 	return out
 }
 
+func sanitizeJournal(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, "## ") {
+			lines[i] = "#" + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (m *Memory) Record(e Entry) error {
 	defer m.lock()()
+	return m.recordLocked(e)
+}
+
+func (m *Memory) recordLocked(e Entry) error {
+	e.Text = sanitizeJournal(e.Text)
 	var list []Entry
 	for _, old := range m.Journal() {
 		if old.Session != e.Session {

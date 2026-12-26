@@ -33,6 +33,7 @@ type reflection struct {
 }
 
 func (m *Memory) Reflect(ctx context.Context, complete Completer, sess *session.Session) error {
+	path := sess.PathEntries()
 	leaf := sess.Leaf()
 	if m.Reflected(sess.ID, leaf) {
 		return nil
@@ -40,7 +41,9 @@ func (m *Memory) Reflect(ctx context.Context, complete Completer, sess *session.
 	var msgs []model.Message
 	said := false
 	var last time.Time
-	for _, e := range sess.PathEntries() {
+	index := map[string]int{}
+	for i, e := range path {
+		index[e.ID] = i
 		if msg, ok := session.DecodeMessage(e); ok {
 			msgs = append(msgs, msg)
 			said = said || (msg.Role == model.User && msg.Said() != "")
@@ -63,18 +66,31 @@ func (m *Memory) Reflect(ctx context.Context, complete Completer, sess *session.
 	if err != nil {
 		return err
 	}
-	if err := m.apply("user", r.User, shown["user"]); err != nil {
+	unlock := m.lock()
+	defer unlock()
+	st := m.reflected()
+	if prev := st[sess.ID]; prev != "" {
+		if prev == leaf {
+			return nil
+		}
+		if _, onPath := index[prev]; !onPath {
+			return nil
+		}
+	}
+	if err := m.applyLocked("user", r.User, shown["user"]); err != nil {
 		return err
 	}
-	if err := m.apply("project", r.Project, shown["project"]); err != nil {
+	if err := m.applyLocked("project", r.Project, shown["project"]); err != nil {
 		return err
 	}
 	if j := strings.TrimSpace(r.Journal); j != "" {
-		if err := m.Record(Entry{When: last.Local().Format("Mon 2 Jan 2006 15:04"), Session: sess.ID, Text: j}); err != nil {
+		if err := m.recordLocked(Entry{When: last.Local().Format("Mon 2 Jan 2006 15:04"), Session: sess.ID, Text: j}); err != nil {
 			return err
 		}
 	}
-	return m.markReflected(sess.ID, leaf)
+	st[sess.ID] = leaf
+	b, _ := json.MarshalIndent(st, "", "  ")
+	return write(m.statePath(), string(b))
 }
 
 func (m *Memory) reflectInput(shown map[string][]string, msgs []model.Message) string {
@@ -97,11 +113,18 @@ func (m *Memory) reflectInput(shown map[string][]string, msgs []model.Message) s
 
 func parseReflection(text string) (reflection, error) {
 	var r reflection
-	i, j := strings.Index(text, "{"), strings.LastIndex(text, "}")
-	if i < 0 || j < i {
+	i := strings.Index(text, "{")
+	if i < 0 {
 		return r, errors.New("the reflection was not JSON")
 	}
-	raw, ok := model.RepairJSON(text[i : j+1])
+	if j := strings.LastIndex(text, "}"); j > i {
+		if raw, ok := model.RepairJSON(text[i : j+1]); ok {
+			if err := json.Unmarshal(raw, &r); err == nil {
+				return r, nil
+			}
+		}
+	}
+	raw, ok := model.RepairJSON(text[i:])
 	if !ok {
 		return r, errors.New("the reflection was not valid JSON")
 	}
@@ -109,11 +132,10 @@ func parseReflection(text string) (reflection, error) {
 	return r, err
 }
 
-func (m *Memory) apply(scope string, c change, shown []string) error {
+func (m *Memory) applyLocked(scope string, c change, shown []string) error {
 	if len(c.Add) == 0 && len(c.Drop) == 0 {
 		return nil
 	}
-	defer m.lock()()
 	drop := map[string]bool{}
 	for _, d := range c.Drop {
 		if d >= 1 && d <= len(shown) {
@@ -154,8 +176,7 @@ func (m *Memory) Pending(dataDir, cwd string, idle time.Duration) []string {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Time.Before(list[j].Time) })
 	state := func() map[string]string {
-		m.mu.Lock()
-		defer m.mu.Unlock()
+		defer m.lock()()
 		return m.reflected()
 	}()
 	var out []string
@@ -163,8 +184,11 @@ func (m *Memory) Pending(dataDir, cwd string, idle time.Duration) []string {
 		if time.Since(s.Time) < idle || time.Since(s.Time) > 30*24*time.Hour {
 			continue
 		}
-		if _, done := state[s.ID]; done {
-			continue
+		if prev, done := state[s.ID]; done {
+			loaded, err := session.Load(dataDir, s.ID)
+			if err != nil || loaded.Leaf() == prev {
+				continue
+			}
 		}
 		out = append(out, s.ID)
 	}

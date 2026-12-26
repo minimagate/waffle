@@ -50,7 +50,7 @@ func TestRecallSearchesNotesJournalAndSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"retries three times", "Moved the billing worker", "Session " + hit, "backoff cap"} {
+	for _, want := range []string{"retries three times", "Moved the billing worker", "Session " + hit, "backoff cap", "  user: why does", "  waffle: The billing worker had no backoff cap"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("recall missing %q:\n%s", want, out)
 		}
@@ -77,5 +77,17 @@ func TestRecallSearchesNotesJournalAndSessions(t *testing.T) {
 	}
 	if _, err := m.Transcript("../../etc/passwd"); err == nil {
 		t.Error("read a path outside the sessions")
+	}
+	got := snippet(strings.Repeat("İ", 120)+" needle "+strings.Repeat("x", 500), []string{"needle"})
+	if !strings.Contains(got, "needle") || len(got) > snippetWidth+100 {
+		t.Fatalf("snippet failed on Unicode expansion/long token: len=%d %q", len(got), got)
+	}
+	comp, _ := session.Create(data, session.Meta{Cwd: "/repo", Repo: "acme"})
+	_, _ = comp.AppendMessage(model.UserText("early secret marker"))
+	a, _ := comp.AppendMessage(model.Message{Role: model.Assistant, Blocks: []model.Block{{Type: model.Text, Text: "early reply"}}})
+	_, _ = comp.Append(session.Compaction, session.CompactionData{Summary: "short", KeptFrom: a.ID})
+	comp.Close()
+	if tr, err := m.Transcript(comp.ID); err != nil || !strings.Contains(tr, "early secret marker") {
+		t.Fatalf("transcript lost pre-compaction history: %v %q", err, tr)
 	}
 }

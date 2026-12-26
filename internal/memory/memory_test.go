@@ -65,4 +65,24 @@ func TestParseReflection(t *testing.T) {
 	if _, err := parseReflection("no json here"); err == nil {
 		t.Fatal("accepted non-JSON")
 	}
+	if r, err := parseReflection(`{"journal":"truncated","user":{"add":["keep"]`); err != nil || r.Journal != "truncated" {
+		t.Fatalf("repaired truncated reflection failed: %+v %v", r, err)
+	}
+}
+
+func TestUndatedPreservesParentheticalAndJournalSanitizes(t *testing.T) {
+	if got := Undated("Uses Postgres (v16)"); got != "Uses Postgres (v16)" {
+		t.Fatalf("Undated stripped non-date: %q", got)
+	}
+	if got := Undated("Uses Postgres (v16) (2026-12-26)"); got != "Uses Postgres (v16)" {
+		t.Fatalf("Undated failed on dated note: %q", got)
+	}
+	m := New(t.TempDir(), "acme")
+	_ = m.Record(Entry{When: "Mon 1", Session: "s1", Text: "Line one.\n## Fake Heading\nLine two."})
+	if j := m.Journal(); len(j) != 1 || !strings.Contains(j[0].Text, "### Fake Heading") {
+		t.Fatalf("journal split on heading: %+v", j)
+	}
+	if _, err := m.Forget("badscope", "x"); err == nil {
+		t.Fatal("Forget accepted bad scope")
+	}
 }

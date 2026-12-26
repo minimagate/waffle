@@ -14,16 +14,8 @@ func hours(from, to int) func(Moment) bool {
 	return func(m Moment) bool { h := m.Now.Hour(); return h >= from && h < to }
 }
 
-func at(p ...period) func(Moment) bool {
-	return func(m Moment) bool {
-		now := periodOf(m.Now)
-		for _, q := range p {
-			if q == now {
-				return true
-			}
-		}
-		return false
-	}
+func at(p period) func(Moment) bool {
+	return func(m Moment) bool { return periodOf(m.Now) == p }
 }
 
 func weekday(d time.Weekday) func(Moment) bool {
@@ -111,7 +103,7 @@ func awayFor(from, to time.Duration) func(Moment) bool {
 }
 
 func firstToday(m Moment) bool {
-	if m.Away <= 0 || m.Away >= 3*24*time.Hour {
+	if m.Away <= 0 || m.Away >= 3*day {
 		return false
 	}
 	return !sameDay(m.Now, m.Now.Add(-m.Away))

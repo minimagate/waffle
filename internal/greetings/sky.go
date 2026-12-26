@@ -91,11 +91,12 @@ func lunarNewYearOf(year int) time.Time {
 var lunarAnimals = []string{"Rat", "Ox", "Tiger", "Rabbit", "Dragon", "Snake", "Horse", "Goat", "Monkey", "Rooster", "Dog", "Pig"}
 
 func lunarAnimal(t time.Time) string {
-	year := t.Year()
-	if t.Before(lunarNewYearOf(year)) {
-		year--
+	y, mo, d := t.Date()
+	localDate := time.Date(y, mo, d, 0, 0, 0, 0, time.UTC)
+	if localDate.Before(lunarNewYearOf(y)) {
+		y--
 	}
-	return lunarAnimals[((year-4)%12+12)%12]
+	return lunarAnimals[((y-4)%12+12)%12]
 }
 
 type turning int

@@ -8,6 +8,16 @@ import (
 	"time"
 )
 
+func active(m Moment) []string {
+	var names []string
+	for _, ru := range rules {
+		if ru.when(m) {
+			names = append(names, ru.name)
+		}
+	}
+	return names
+}
+
 func local(y int, mo time.Month, d, h int) time.Time {
 	return time.Date(y, mo, d, h, 0, 0, 0, time.UTC)
 }
@@ -65,6 +75,9 @@ func TestLunarNewYear(t *testing.T) {
 	}
 	if got := lunarAnimal(time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)); got != "Horse" {
 		t.Errorf("before the new year the animal is still the old one, got %s", got)
+	}
+	if got := lunarAnimal(time.Date(2027, 2, 6, 7, 0, 0, 0, beijing)); got != "Goat" {
+		t.Errorf("Lunar New Year morning in UTC+8 got %s, want Goat", got)
 	}
 }
 

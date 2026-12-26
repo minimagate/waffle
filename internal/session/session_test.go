@@ -69,7 +69,7 @@ func TestRewindRestoresFiles(t *testing.T) {
 func TestBranchAndCompaction(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := Create(dir, Meta{Cwd: dir})
-	u1, _ := s.AppendMessage(model.UserText("one"))
+	_, _ = s.AppendMessage(model.UserText("one"))
 	_, _ = s.AppendMessage(model.Message{Role: model.Assistant, Blocks: []model.Block{{Type: model.Text, Text: "a1"}}})
 	u2, _ := s.AppendMessage(model.UserText("two"))
 	_, _ = s.AppendMessage(model.Message{Role: model.Assistant, Blocks: []model.Block{{Type: model.Text, Text: "a2"}}})
@@ -97,7 +97,6 @@ func TestBranchAndCompaction(t *testing.T) {
 	if msgs[0].Text() == "" || len(msgs[0].Blocks) != 2 {
 		t.Fatalf("kept message should merge after the summary: %+v", msgs[0])
 	}
-	_ = u1
 }
 
 func path(s *Session, text string) string {
@@ -172,4 +171,42 @@ func TestListPrefersTheSessionTitle(t *testing.T) {
 		t.Fatalf("the title marker changed the messages: got %d, want 3", got)
 	}
 	s.Close()
+}
+
+func TestSessionHardening(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Create(dir, Meta{Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	execFile := filepath.Join(dir, "run.sh")
+	_ = os.WriteFile(execFile, []byte("#!/bin/sh\n"), 0o755)
+	_, _ = s.AppendMessage(model.UserText("first"))
+	_ = s.SaveSnapshot(execFile)
+	_ = os.WriteFile(execFile, []byte("changed"), 0o600)
+	if _, err := s.Rewind(); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(execFile); err != nil || st.Mode().Perm() != 0o755 {
+		t.Fatalf("rewind lost mode: %v %o", err, st.Mode().Perm())
+	}
+	for range 205 {
+		_, _ = s.AppendMessage(model.Message{Role: model.Assistant, Blocks: []model.Block{{Type: model.Text, Text: "step"}}})
+	}
+	_, _ = s.Append(Marker, MarkerData{Type: MarkTitle, Text: "Late Title"})
+	_ = s.Close()
+	list, _ := List(dir, dir)
+	if len(list) != 1 || list[0].Title != "Late Title" {
+		t.Fatalf("late title missed: %+v", list)
+	}
+	ro, err := Load(dir, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ro.AppendMessage(model.UserText("nope")); err == nil {
+		t.Fatal("read-only session accepted append")
+	}
+	if _, err := ro.Fork(dir, "missing-id"); err == nil {
+		t.Fatal("fork accepted missing entry id")
+	}
 }

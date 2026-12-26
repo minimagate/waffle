@@ -36,9 +36,10 @@ type Entry struct {
 }
 
 type SnapshotData struct {
-	Path    string `json:"path"`
-	Existed bool   `json:"existed"`
-	File    string `json:"file,omitempty"`
+	Path    string      `json:"path"`
+	Existed bool        `json:"existed"`
+	File    string      `json:"file,omitempty"`
+	Mode    os.FileMode `json:"mode,omitempty"`
 }
 
 type CompactionData struct {
@@ -80,7 +81,7 @@ type Meta struct {
 
 type Session struct {
 	ID   string
-	Dir  string
+	dir  string
 	Meta Meta
 
 	mu      sync.Mutex
@@ -100,17 +101,19 @@ func newID() string {
 }
 
 func Create(dataDir string, meta Meta) (*Session, error) {
-	s := &Session{ID: newID(), Dir: root(dataDir), Meta: meta, index: map[string]int{}}
-	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
+	s := &Session{ID: newID(), dir: root(dataDir), Meta: meta, index: map[string]int{}}
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(s.Path(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(s.Path(), os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return nil, err
 	}
 	s.file = f
 	m, _ := json.Marshal(meta)
 	if _, err := s.appendRaw("", Marker, mustJSON(MarkerData{Type: MarkStart, Text: string(m)})); err != nil {
+		f.Close()
+		s.file = nil
 		return nil, err
 	}
 	return s, nil
@@ -124,9 +127,9 @@ func mustJSON(v any) json.RawMessage {
 	return b
 }
 
-func (s *Session) Path() string { return filepath.Join(s.Dir, s.ID+".jsonl") }
+func (s *Session) Path() string { return filepath.Join(s.dir, s.ID+".jsonl") }
 
-func (s *Session) Folder() string { return filepath.Join(s.Dir, s.ID) }
+func (s *Session) Folder() string { return filepath.Join(s.dir, s.ID) }
 
 func Open(dataDir, id string) (*Session, error) {
 	s, err := Load(dataDir, id)
@@ -139,6 +142,7 @@ func Open(dataDir, id string) (*Session, error) {
 	}
 	if err := endLine(s.Path(), s.file); err != nil {
 		s.file.Close()
+		s.file = nil
 		return nil, err
 	}
 	return s, nil
@@ -153,7 +157,7 @@ func Load(dataDir, id string) (*Session, error) {
 		}
 		id = latest
 	}
-	s := &Session{ID: id, Dir: dir, index: map[string]int{}}
+	s := &Session{ID: id, dir: dir, index: map[string]int{}}
 	f, err := os.Open(s.Path())
 	if err != nil {
 		return nil, err
@@ -246,11 +250,16 @@ func List(dataDir, cwd string) ([]Info, error) {
 			continue
 		}
 		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 0, 1<<20), 1<<26)
-		named := false
-		for i := 0; sc.Scan() && i < 200 && !named; i++ {
+		sc.Buffer(make([]byte, 0, 1<<20), 1<<28)
+		firstMsg := ""
+		title := ""
+		for i := 0; sc.Scan(); i++ {
+			line := sc.Bytes()
+			if i > 0 && firstMsg != "" && !strings.Contains(string(line), `"title"`) {
+				continue
+			}
 			var en Entry
-			if json.Unmarshal(sc.Bytes(), &en) != nil {
+			if json.Unmarshal(line, &en) != nil {
 				continue
 			}
 			if i == 0 {
@@ -268,16 +277,26 @@ func List(dataDir, cwd string) ([]Info, error) {
 			case Marker:
 				var md MarkerData
 				if json.Unmarshal(en.Data, &md) == nil && md.Type == MarkTitle && md.Text != "" {
-					info.Title, named = firstLine(md.Text, 70), true
+					title = firstLine(md.Text, 70)
 				}
 			case Message:
-				var m model.Message
-				if info.Title == "" && json.Unmarshal(en.Data, &m) == nil && m.Role == model.User && m.Said() != "" {
-					info.Title = firstLine(m.Said(), 70)
+				if firstMsg == "" {
+					var m model.Message
+					if json.Unmarshal(en.Data, &m) == nil && m.Role == model.User && m.Said() != "" {
+						firstMsg = firstLine(m.Said(), 70)
+					}
 				}
 			}
 		}
+		scanErr := sc.Err()
 		f.Close()
+		if scanErr != nil {
+			continue
+		}
+		info.Title = title
+		if info.Title == "" {
+			info.Title = firstMsg
+		}
 		if cwd != "" && info.Cwd != cwd {
 			continue
 		}
@@ -303,6 +322,9 @@ func firstLine(s string, n int) string {
 }
 
 func (s *Session) appendRaw(parent string, kind Kind, data json.RawMessage) (Entry, error) {
+	if s.file == nil {
+		return Entry{}, errors.New("session is read-only")
+	}
 	e := Entry{ID: fmt.Sprintf("e%d", s.next), ParentID: parent, Time: time.Now().UTC(), Kind: kind, Data: data}
 	b, err := json.Marshal(e)
 	if err != nil {
@@ -326,7 +348,7 @@ func (s *Session) Append(kind Kind, v any) (Entry, error) {
 
 func (s *Session) AppendMessage(m model.Message) (Entry, error) { return s.Append(Message, m) }
 
-func (s *Session) AppendUnder(parent string, kind Kind, v any) (Entry, error) {
+func (s *Session) appendUnder(parent string, kind Kind, v any) (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.index[parent]; !ok && parent != "" {
@@ -417,7 +439,7 @@ func viewOf(path []Entry) View {
 			var pd PruneData
 			_ = json.Unmarshal(e.Data, &pd)
 			if j, ok := index[pd.Before]; ok {
-				v.Pruned = j
+				v.Pruned = max(v.Pruned, j)
 			}
 		}
 	}
@@ -467,7 +489,12 @@ func normalize(msgs []model.Message) []model.Message {
 	open := map[string]bool{}
 	for i, m := range msgs {
 		if m.Role == model.Assistant {
-			out = append(out, m)
+			if len(out) > 0 && out[len(out)-1].Role == model.Assistant {
+				last := &out[len(out)-1]
+				last.Blocks = append(append([]model.Block(nil), last.Blocks...), m.Blocks...)
+			} else {
+				out = append(out, m)
+			}
 			open = map[string]bool{}
 			answered := map[string]bool{}
 			for j := i + 1; j < len(msgs) && msgs[j].Role == model.User; j++ {
@@ -515,22 +542,37 @@ func normalize(msgs []model.Message) []model.Message {
 }
 
 func (s *Session) SaveSnapshot(path string) error {
-	prev, err := os.ReadFile(path)
+	st, err := os.Stat(path)
 	existed := err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	sd := SnapshotData{Path: path, Existed: existed}
 	if existed {
+		prev, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
 		dir := filepath.Join(s.Folder(), "snapshots")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		name := fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(path))
-		if err := os.WriteFile(filepath.Join(dir, name), prev, 0o644); err != nil {
+		f, err := os.CreateTemp(dir, "*-"+filepath.Base(path))
+		if err != nil {
+			return err
+		}
+		name := filepath.Base(f.Name())
+		if _, err := f.Write(prev); err != nil {
+			f.Close()
+			_ = os.Remove(f.Name())
+			return err
+		}
+		if err := f.Close(); err != nil {
+			_ = os.Remove(f.Name())
 			return err
 		}
 		sd.File = name
+		sd.Mode = st.Mode().Perm()
 	}
 	_, err = s.Append(Snapshot, sd)
 	return err
@@ -571,7 +613,14 @@ func (s *Session) Rewind() (Rewound, error) {
 			if err != nil {
 				return res, err
 			}
-			if err := os.WriteFile(sd.Path, b, 0o644); err != nil {
+			if err := os.MkdirAll(filepath.Dir(sd.Path), 0o755); err != nil {
+				return res, err
+			}
+			mode := sd.Mode
+			if mode == 0 {
+				mode = 0o644
+			}
+			if err := os.WriteFile(sd.Path, b, mode); err != nil {
 				return res, err
 			}
 		} else {
@@ -579,17 +628,23 @@ func (s *Session) Rewind() (Rewound, error) {
 		}
 		res.Restored = append(res.Restored, sd.Path)
 	}
-	_, err := s.AppendUnder(path[last].ParentID, Marker, MarkerData{Type: MarkRewind, Text: firstLine(res.Text, 60)})
+	_, err := s.appendUnder(path[last].ParentID, Marker, MarkerData{Type: MarkRewind, Text: firstLine(res.Text, 60)})
 	return res, err
 }
 
 func (s *Session) Branch(to string) error {
-	_, err := s.AppendUnder(to, Marker, MarkerData{Type: MarkBranch})
+	_, err := s.appendUnder(to, Marker, MarkerData{Type: MarkBranch})
 	return err
 }
 
 func (s *Session) Fork(dataDir, upTo string) (*Session, error) {
 	s.mu.Lock()
+	if upTo != "" {
+		if _, ok := s.index[upTo]; !ok {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("no entry %s", upTo)
+		}
+	}
 	path := s.pathFrom(upTo)
 	s.mu.Unlock()
 	meta := s.Meta
@@ -619,30 +674,42 @@ func (s *Session) Fork(dataDir, upTo string) (*Session, error) {
 		}
 		ne, err := child.Append(e.Kind, data)
 		if err != nil {
+			_ = child.Close()
 			return nil, err
 		}
 		ids[e.ID] = ne.ID
 	}
-	_, err = child.Append(Marker, MarkerData{Type: MarkFork, Text: s.ID})
-	return child, err
+	if _, err := child.Append(Marker, MarkerData{Type: MarkFork, Text: s.ID}); err != nil {
+		_ = child.Close()
+		return nil, err
+	}
+	return child, nil
 }
 
 func (s *Session) LastMarker(kind MarkerType, fallback string) string {
-	text := fallback
-	for _, e := range s.All() {
-		var md MarkerData
-		if e.Kind == Marker && json.Unmarshal(e.Data, &md) == nil && md.Type == kind {
-			text = md.Text
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.entries) - 1; i >= 0; i-- {
+		e := s.entries[i]
+		if e.Kind == Marker {
+			var md MarkerData
+			if json.Unmarshal(e.Data, &md) == nil && md.Type == kind {
+				return md.Text
+			}
 		}
 	}
-	return text
+	return fallback
 }
 
 func (s *Session) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.file == nil {
 		return nil
 	}
-	return s.file.Close()
+	f := s.file
+	s.file = nil
+	return f.Close()
 }
 
 type Node struct {

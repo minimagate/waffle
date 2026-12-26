@@ -33,10 +33,16 @@ func Render(msgs []model.Message, results int) string {
 }
 
 func Clip(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
 	if len(s) <= n {
 		return s
 	}
 	head, tail := boundary(s, n*2/3), boundary(s, len(s)-(n-n*2/3))
+	if head >= tail {
+		return s[:head] + "…"
+	}
 	return s[:head] + fmt.Sprintf(" […%d characters…] ", tail-head) + s[tail:]
 }
 

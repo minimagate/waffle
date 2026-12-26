@@ -57,16 +57,6 @@ func Pick(m Moment, recent []string, r *rand.Rand) string {
 	return ""
 }
 
-func active(m Moment) []string {
-	var names []string
-	for _, ru := range rules {
-		if ru.when(m) {
-			names = append(names, ru.name)
-		}
-	}
-	return names
-}
-
 func fill(line string, m Moment) string {
 	if !strings.Contains(line, "{") {
 		return line
@@ -75,7 +65,6 @@ func fill(line string, m Moment) string {
 		"{year}", strconv.Itoa(m.Now.Year()),
 		"{next}", strconv.Itoa(m.Now.Year()+1),
 		"{month}", m.Now.Month().String(),
-		"{weekday}", m.Now.Weekday().String(),
 		"{days}", strconv.Itoa(int(m.Away.Hours()/24)),
 		"{animal}", lunarAnimal(m.Now),
 	).Replace(line)

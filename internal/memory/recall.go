@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/minimagate/waffle/internal/model"
 	"github.com/minimagate/waffle/internal/session"
@@ -23,6 +25,9 @@ func (m *Memory) Update(scope, text, note string) error {
 	if text == "" || note == "" {
 		return errors.New("update needs the text of the old note and its new wording")
 	}
+	if _, err := m.notesPath(scope); err != nil {
+		return err
+	}
 	defer m.lock()()
 	notes := m.Notes(scope)
 	var hits []int
@@ -31,10 +36,20 @@ func (m *Memory) Update(scope, text, note string) error {
 			hits = append(hits, i)
 		}
 	}
+	for _, i := range hits {
+		if strings.EqualFold(Undated(notes[i]), text) {
+			hits = []int{i}
+			break
+		}
+	}
 	switch len(hits) {
 	case 0:
 		return fmt.Errorf("no %s note contains %q", scope, text)
 	case 1:
+		others := append(append([]string(nil), notes[:hits[0]]...), notes[hits[0]+1:]...)
+		if has(others, note) {
+			return fmt.Errorf("a %s note already says %q", scope, note)
+		}
 		notes[hits[0]] = dated(note)
 		return m.saveNotes(scope, notes)
 	}
@@ -48,7 +63,8 @@ func (m *Memory) Update(scope, text, note string) error {
 func terms(query string) []string {
 	var out []string
 	for _, w := range strings.Fields(strings.ToLower(query)) {
-		if w = strings.Trim(w, `.,;:!?"'()[]{}`); len(w) >= 2 {
+		w = strings.Trim(w, `.,;:!?"'()[]{}`)
+		if len(w) >= 2 && !slices.Contains(out, w) {
 			out = append(out, w)
 		}
 	}
@@ -68,23 +84,46 @@ func score(text string, words []string) int {
 
 func snippet(text string, words []string) string {
 	text = strings.Join(strings.Fields(text), " ")
-	low := strings.ToLower(text)
-	at := len(text)
+	var low strings.Builder
+	var byteMap []int
+	for i, r := range text {
+		lr := strings.ToLower(string(r))
+		for range len(lr) {
+			byteMap = append(byteMap, i)
+		}
+		low.WriteString(lr)
+	}
+	lowStr := low.String()
+	at := -1
 	for _, w := range words {
-		if i := strings.Index(low, w); i >= 0 && i < at {
-			at = i
+		if i := strings.Index(lowStr, w); i >= 0 && (at < 0 || byteMap[i] < at) {
+			at = byteMap[i]
 		}
 	}
-	if at == len(text) {
+	if at < 0 {
 		at = 0
 	}
 	start := max(0, at-snippetWidth/3)
-	for start > 0 && !strings.HasPrefix(text[start:], " ") {
+	for start > 0 && !utf8.RuneStart(text[start]) {
+		start--
+	}
+	minStart := max(0, start-32)
+	for start > minStart && text[start-1] != ' ' {
+		start--
+	}
+	for start > 0 && !utf8.RuneStart(text[start]) {
 		start--
 	}
 	end := min(len(text), start+snippetWidth)
-	for end < len(text) && text[end] != ' ' {
+	for end < len(text) && !utf8.RuneStart(text[end]) {
 		end++
+	}
+	maxEnd := min(len(text), end+32)
+	for end < maxEnd && text[end] != ' ' {
+		end++
+	}
+	for end < len(text) && !utf8.RuneStart(text[end]) {
+		end--
 	}
 	out := strings.TrimSpace(text[start:end])
 	if start > 0 {
@@ -111,9 +150,12 @@ func (m *Memory) sessions() []session.Info {
 }
 
 func (m *Memory) Recall(query, skip string) (string, error) {
+	if strings.TrimSpace(query) == "" {
+		return m.recent(skip), nil
+	}
 	words := terms(query)
 	if len(words) == 0 {
-		return m.recent(skip), nil
+		words = []string{strings.ToLower(strings.TrimSpace(query))}
 	}
 	need := max(1, (len(words)*2+2)/3)
 	var sb strings.Builder
@@ -152,16 +194,26 @@ func (m *Memory) Recall(query, skip string) (string, error) {
 			continue
 		}
 		var hits []string
-		for _, msg := range s.Messages() {
+		for _, e := range s.PathEntries() {
+			if len(hits) >= recallHits {
+				break
+			}
+			msg, ok := session.DecodeMessage(e)
+			if !ok {
+				continue
+			}
 			for _, b := range msg.Blocks {
+				if len(hits) >= recallHits {
+					break
+				}
 				who := ""
 				switch {
-				case b.Said():
+				case msg.Role == model.User && b.Said():
 					who = "user"
 				case msg.Role == model.Assistant && b.Type == model.Text:
 					who = "waffle"
 				}
-				if who != "" && score(b.Text, words) >= need && len(hits) < recallHits {
+				if who != "" && score(b.Text, words) >= need {
 					hits = append(hits, "  "+who+": "+snippet(b.Text, words))
 				}
 			}
@@ -218,8 +270,14 @@ func (m *Memory) Transcript(id string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		var msgs []model.Message
+		for _, e := range s.PathEntries() {
+			if msg, ok := session.DecodeMessage(e); ok {
+				msgs = append(msgs, msg)
+			}
+		}
 		head := fmt.Sprintf("Session %s · %s · %q\n\n", id, info.Time.Local().Format("Mon 2 Jan 2006 15:04"), info.Title)
-		return head + session.Clip(session.Render(s.Messages(), 0), transcriptCap), nil
+		return head + session.Clip(session.Render(msgs, 0), transcriptCap), nil
 	}
 	return "", fmt.Errorf("no session %q in %s", id, m.project)
 }
