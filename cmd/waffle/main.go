@@ -151,7 +151,7 @@ func run() int {
 		remember(eng.Memory(), sess)
 		return code
 	}
-	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines()})
+	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines(), Recap: cfg.UI.RecapAfter()})
 	eng.Close()
 	remember(eng.Memory(), sess)
 	if next == nil {

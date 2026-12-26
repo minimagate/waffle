@@ -238,6 +238,9 @@ func (m *model) toolBlock(call *client.Call, res *client.Result) block {
 		if strings.TrimSpace(stripANSI(body)) == "" {
 			return head
 		}
+		if res.Diff != "" {
+			return head + "\n" + detail(body) + "\n" + m.diff(res.Diff, argPath(call.Args), w, 24)
+		}
 		return head + "\n" + detail(body)
 	}
 }
@@ -290,7 +293,7 @@ func (m *model) toolBody(call *client.Call, res *client.Result, w int) string {
 				dels++
 			}
 		}
-		return m.th.dim.Render(fmt.Sprintf("%d added, %d removed", adds, dels)) + "\n" + m.diff(res.Diff, argPath(call.Args), w, 24)
+		return m.th.dim.Render(fmt.Sprintf("%d added, %d removed", adds, dels))
 	}
 	if call.Name == "todo" && !res.IsError {
 		return m.todoList(call.Args, w)
@@ -314,7 +317,7 @@ func (m *model) toolBody(call *client.Call, res *client.Result, w int) string {
 }
 
 func (m *model) diffBlock(diff, path string) block {
-	return func(w int) string { return detail(m.diff(diff, path, w, 0)) }
+	return func(w int) string { return m.diff(diff, path, w, 0) }
 }
 
 func (m *model) blockedBlock(call *client.Call, reason string, hook bool) block {

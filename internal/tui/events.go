@@ -60,6 +60,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 	l := &m.live
 	switch ev.Kind {
 	case client.TurnStart:
+		m.recap = recapState{}
 		l.working, l.blocked, l.compacting = true, false, false
 		l.at, l.base, l.outChars = time.Now(), m.eng.Usage(), 0
 		l.verb = pickVerb(l.verb)
@@ -121,6 +122,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 	case client.BackgroundDone:
 		m.print(m.noteBlock("background finished (" + ev.Reason + "): " + ev.Text))
 	case client.TurnEnd:
+		m.recap = recapState{idle: time.Now()}
 		m.flushText()
 		l.working, l.compacting, l.todo = false, false, ""
 		l.tools, l.order = map[string]*liveTool{}, nil

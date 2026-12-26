@@ -17,7 +17,11 @@ func (m *model) View() tea.View {
 	}
 	parts := m.footer()
 	above := 0
-	if groups := m.activity(); len(groups) > 0 {
+	groups := m.activity()
+	if m.intro {
+		groups = append([]string{m.liveHeader()}, groups...)
+	}
+	if len(groups) > 0 {
 		live := strings.Join(groups, "\n\n") + "\n"
 		above = strings.Count(live, "\n") + 1
 		parts = append([]string{live}, parts...)

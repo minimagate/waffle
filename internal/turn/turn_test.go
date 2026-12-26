@@ -1,6 +1,7 @@
 package turn_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -580,5 +581,26 @@ func TestSummaryKeepsUserWordsFilesAndChecklist(t *testing.T) {
 	input := r.llm.Requests("compact")[0].LastUser()
 	if !strings.Contains(input, "[call] write") || strings.Contains(input, `"id":"last"`) {
 		t.Errorf("compaction input:\n%s", input)
+	}
+}
+
+func TestRecap(t *testing.T) {
+	r := newRig(t, setup{})
+	if text, err := r.eng.Recap(context.Background()); err != nil || text != "" {
+		t.Fatalf("empty session recap %q %v", text, err)
+	}
+	r.llm.Script("main", fake.Text("Renamed the flag to --dry-run in cli.go."))
+	r.turn("rename the flag to --dry-run")
+	r.llm.Script("butter", fake.Text("  You're renaming the CLI flag; it is done in cli.go. Next, update the docs.  "))
+	text, err := r.eng.Recap(context.Background())
+	if err != nil || !strings.HasPrefix(text, "You're renaming") || strings.HasSuffix(text, " ") {
+		t.Fatalf("recap %q %v", text, err)
+	}
+	in := r.llm.Requests("butter")[0]
+	if !strings.Contains(in.LastUser(), "[user] rename the flag to --dry-run") || !strings.Contains(in.System(), `Start with "You're"`) {
+		t.Errorf("recap request:\n%s", in.LastUser())
+	}
+	if n := len(r.sess.Messages()); n != 2 {
+		t.Errorf("recap changed the session: %d messages", n)
 	}
 }

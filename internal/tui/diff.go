@@ -133,7 +133,7 @@ func (m *model) diff(diff, path string, w, limit int) string {
 			digits = max(digits, len(strconv.Itoa(n)))
 		}
 	}
-	w = max(20, w-detailWidth)
+	w = max(20, w)
 	textW := w - digits - 3
 	var out []string
 	for _, r := range rows {

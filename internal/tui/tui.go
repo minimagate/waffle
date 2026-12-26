@@ -20,6 +20,7 @@ type Options struct {
 	DataDir  string
 	Prefill  string
 	Thinking int
+	Recap    time.Duration
 }
 
 type eventsMsg []client.Event
@@ -41,6 +42,9 @@ type model struct {
 	titles        map[string]string
 
 	out      transcript
+	intro    bool
+	recap    recapState
+	introAt  time.Time
 	live     liveTurn
 	lastFull block
 
@@ -92,7 +96,13 @@ func (m *model) setTheme(dark bool) {
 
 func (m *model) tierName() string { return m.eng.Model().Label() }
 
-func (m *model) print(b block) { m.out.add(b) }
+func (m *model) print(b block) {
+	if m.intro {
+		m.intro = false
+		m.out.add(m.headerBlock())
+	}
+	m.out.add(b)
+}
 
 func (m *model) busy() bool { return m.live.working || len(m.live.agents) > 0 }
 
@@ -102,7 +112,7 @@ func (m *model) Init() tea.Cmd {
 
 func (m *model) tick() tea.Cmd {
 	every := time.Second
-	if m.busy() {
+	if m.busy() || m.intro {
 		every = workFrame
 	}
 	return tea.Tick(every, func(t time.Time) tea.Msg { return tickMsg(t) })
@@ -136,6 +146,10 @@ func (m *model) start() {
 		return
 	}
 	m.started = true
+	if len(m.opt.Warnings) == 0 && !m.opt.Resumed {
+		m.intro, m.introAt = true, time.Now()
+		return
+	}
 	m.print(m.headerBlock())
 	for _, w := range m.opt.Warnings {
 		m.print(m.noteBlock(w))
@@ -177,7 +191,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case printedMsg:
 		m.out.printed()
 	case tickMsg:
-		cmds = append(cmds, m.tick())
+		cmds = append(cmds, m.tick(), m.maybeRecap())
+	case recapMsg:
+		m.onRecap(msg)
 	case eventsMsg:
 		for _, ev := range msg {
 			cmds = append(cmds, m.onEvent(ev))
@@ -198,6 +214,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.updateMenu()
 		}
 	case tea.KeyPressMsg:
+		if !m.recap.idle.IsZero() && !m.recap.asked {
+			m.recap.idle = time.Now()
+		}
 		cmds = append(cmds, m.onKeyPress(msg))
 	default:
 		var c tea.Cmd

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -48,6 +49,7 @@ type Web struct {
 
 type UI struct {
 	Thinking *int `toml:"thinking"`
+	Recap    *int `toml:"recap"`
 }
 
 type MCP struct {
@@ -109,12 +111,19 @@ func Default() Config {
 		},
 		Compact: Compact{Model: "butter", Threshold: 400000},
 		Web:     Web{Search: "parallel", KeyEnv: "PARALLEL_API_KEY"},
-		UI:      UI{Thinking: ptr(3)},
+		UI:      UI{Thinking: ptr(3), Recap: ptr(5)},
 		MCP:     map[string]MCP{},
 	}
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func (u UI) RecapAfter() time.Duration {
+	if u.Recap == nil || *u.Recap <= 0 {
+		return 0
+	}
+	return time.Duration(*u.Recap) * time.Minute
+}
 
 func (u UI) ThinkingLines() int {
 	if u.Thinking == nil {
@@ -232,6 +241,9 @@ func mergeGlobal(cfg *Config, g Config) {
 	}
 	if g.UI.Thinking != nil {
 		cfg.UI.Thinking = g.UI.Thinking
+	}
+	if g.UI.Recap != nil {
+		cfg.UI.Recap = g.UI.Recap
 	}
 	for k, v := range g.MCP {
 		cfg.MCP[k] = v

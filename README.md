@@ -41,6 +41,7 @@ caramel = "go/deepseek-v4.1-flash"
 
 [ui]
 thinking = 3            # first lines of reasoning printed when it ends; 0 hides it
+recap = 5               # minutes idle before Waffle recaps where you are; 0 turns it off
 
 [guard]
 allow = ["go test*", "github_*"]   # commands, or external tool names
