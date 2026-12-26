@@ -93,5 +93,5 @@ func (m *model) sayingLine() string {
 		c[i] = uint8(math.Round(from[i] + (to[i]-from[i])*k))
 	}
 	st := lipgloss.NewStyle().Foreground(color.RGBA{c[0], c[1], c[2], 0xff}).Italic(true)
-	return bodyIndent + st.Render(clip(s.text, m.width-gutterWidth-1))
+	return margin + " " + st.Render(clip(s.text, m.width-gutterWidth))
 }
