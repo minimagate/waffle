@@ -11,27 +11,19 @@ TOML, through `BurntSushi/toml`.
 skills = "~/Github/skills"
 
 [tiers]
-butter  = "openrouter/<fast open model>"
-caramel = "deepseek/<deepseek chat model>"
-maple   = "openrouter/<strongest open model>"
+butter  = "go/hy4-flash"
+caramel = "go/deepseek-v4.1-flash"
+maple   = "go/kimi-k3.2-flash"
 
-[providers.deepseek]
-base_url = "https://api.deepseek.com"
-key_cmd  = "security find-generic-password -s deepseek -w"
+[providers.go]
+base_url = "https://opencode.ai/inference/go/openai/v1"
+key_cmd  = "security find-generic-password -s opencode-go -w"
 
-[providers.openrouter]
-base_url = "https://openrouter.ai/api/v1"
-key_env  = "OPENROUTER_API_KEY"
-
-[models."<deepseek chat model>"]
-context          = 128000
-reasoning_effort = "medium"
-vision           = false
-price_in         = 0.28
-price_out        = 0.42
+[models."deepseek-v4.1-flash"]
+reasoning_effort = "high"
 
 [guard]
-judge     = "openrouter/<jev model>"
+judge     = "go/jev-1.16"
 fallback  = "butter"
 threshold = 0.9
 allow     = ["git status*", "git diff*", "go test*", "go build*"]
@@ -39,14 +31,14 @@ deny      = ["rm -rf /*", "rm -rf ~*", "git push --force*", "sudo *"]
 
 [compact]
 model     = "butter"
-threshold = 100000
+threshold = 400000
 
 [web]
 search  = "parallel"
 key_env = "PARALLEL_API_KEY"
 ```
 
-Slugs and prices are placeholders until I pick the models.
+Context, prices and image support come from OpenCode Go's models endpoint; `[models.*]` only overrides.
 
 | Section | Concept |
 |---|---|

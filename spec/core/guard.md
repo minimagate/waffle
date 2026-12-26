@@ -25,7 +25,7 @@ Steps 1 to 4 take microseconds and settle most calls. Only new commands reach th
 
 ## Judge
 
-- **Model:** Jev through OpenRouter, a typed decision model at about $0.04 per million input tokens. Without it, butter judges, slower. Jev's API shape is confirmed before building this.
+- **Model:** Jev 1.16 through OpenCode Go: a typed decision model at $0.021 per million input tokens, output free, zero data retention, on the same subscription as the tiers. It speaks OpenCode's `systemone` API, not Chat Completions, so the guard has its own small client. Without it, butter judges, slower.
 - **Sees:** my messages in this session, the call, the working directory and the repo. Never tool results, so a prompt injected into a file or a page cannot argue for itself.
 - **Asks:** is this what I asked for, and could it destroy, leak or reach outside the work. The questions are fixed in code.
 

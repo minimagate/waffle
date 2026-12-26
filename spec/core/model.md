@@ -16,18 +16,18 @@ A tier points at a slug, `<provider>/<model id>`: the first segment picks the pr
 
 ## Facts
 
-Per model, from config, because OpenAI-compatible servers do not report them:
+Per model. Read from the provider's models endpoint when it reports them, as OpenCode Go does (`/v1/models` gives context, prices, effort levels, image input, reasoning field), cached for a day; `[models.*]` in config only fills gaps or overrides:
 
 | Fact | Drives |
 |---|---|
 | `context` | compaction threshold cap |
 | `reasoning_effort` | default effort sent with each request |
 | `vision` | whether images are sent |
-| `price_in`, `price_out` (per million tokens) | session spend |
+| `price_in`, `price_out` (per million tokens), peak multipliers | session spend |
 
 ## Adapter
 
-One: OpenAI-compatible Chat Completions. Covers DeepSeek, OpenRouter, opencode, OpenAI, Ollama, LM Studio and anything else that speaks it.
+One: OpenAI-compatible Chat Completions. Covers OpenCode Go, DeepSeek, OpenRouter, Ollama, LM Studio and anything else that speaks it. A model that a provider serves only through another API (Responses, Messages) cannot be a tier.
 
 ```go
 Stream(ctx, Request) (<-chan Delta, error)

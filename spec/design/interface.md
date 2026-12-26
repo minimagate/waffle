@@ -15,7 +15,7 @@ Printed once at start:
 
 ```
 [sprite]  waffle v0.1.0
-          caramel · medium effort
+          caramel · high effort
           ~/Github/waffle · main
 ```
 
