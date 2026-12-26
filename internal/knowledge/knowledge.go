@@ -134,12 +134,27 @@ func readSkill(file, scope string, listed bool) (Skill, bool) {
 }
 
 func scan(dir, scope string, listed bool, out *[]Skill) {
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	walk(dir, scope, listed, out, map[string]bool{})
+}
+
+func walk(dir, scope string, listed bool, out *[]Skill, seen map[string]bool) {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || seen[real] {
+		return
+	}
+	seen[real] = true
+	_ = filepath.WalkDir(real, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules") {
 			return filepath.SkipDir
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			if info, err := os.Stat(p); err == nil && info.IsDir() {
+				walk(p, scope, listed, out, seen)
+				return nil
+			}
 		}
 		if !d.IsDir() && d.Name() == "SKILL.md" {
 			if s, ok := readSkill(p, scope, listed); ok {

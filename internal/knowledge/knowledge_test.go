@@ -71,3 +71,18 @@ func TestSkillsFolderIsListed(t *testing.T) {
 		t.Fatal("agent examples do not use the first agent")
 	}
 }
+
+func TestLinkedSkillsAreFound(t *testing.T) {
+	source := t.TempDir()
+	root := t.TempDir()
+	d := filepath.Join(source, "deliver")
+	_ = os.MkdirAll(d, 0o755)
+	_ = os.WriteFile(filepath.Join(d, "SKILL.md"), []byte("---\nname: deliver\ndescription: Ship work.\n---\nBody."), 0o644)
+	_ = os.MkdirAll(filepath.Join(root, "skills"), 0o755)
+	_ = os.Symlink(d, filepath.Join(root, "skills", "deliver"))
+	_ = os.Symlink(filepath.Join(root, "skills"), filepath.Join(root, "skills", "loop"))
+	k := Load(root, Repo{Name: "r", Root: t.TempDir()}, t.TempDir())
+	if s := k.Skills(); len(s) != 1 || s[0].Name != "deliver" || !s[0].Listed {
+		t.Fatalf("skills %+v", s)
+	}
+}
