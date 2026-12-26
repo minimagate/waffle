@@ -264,6 +264,7 @@ func (e *Engine) Close() {
 }
 
 func (e *Engine) startLocked(in client.Input) {
+	e.blocked, e.lastBlocked = map[string]guard.Call{}, ""
 	ctx, cancel := context.WithCancel(context.Background())
 	e.running = true
 	e.cancel = cancel

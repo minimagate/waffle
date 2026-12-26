@@ -315,7 +315,7 @@ func (m *model) diffBlock(diff, path string) block {
 	return func(w int) string { return m.diff(diff, path, w, 0) }
 }
 
-func (m *model) blockedBlock(call *client.Call, reason string, hook bool) block {
+func (m *model) blockedBlock(call *client.Call, reason string, hook, overridable bool) block {
 	return func(w int) string {
 		if hook {
 			head := m.callLine(call, blocked, w, "  · blocked by a hook")
@@ -323,6 +323,9 @@ func (m *model) blockedBlock(call *client.Call, reason string, hook bool) block 
 		}
 		head := m.callLine(call, blocked, w, "  · blocked")
 		body := paint(m.th.dim, wrapPlain("Blocked: "+reason, w-detailWidth-1))
+		if !overridable {
+			return head + "\n" + detail(body)
+		}
 		keys := m.th.faint.Render("ctrl+y allow once · ctrl+t always for this repo")
 		return head + "\n" + detail(body+"\n"+keys)
 	}

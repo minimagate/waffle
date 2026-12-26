@@ -131,7 +131,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		l.dropTool(ev.Call.ID)
 		hook := ev.Result != nil && ev.Result.By == "hook"
 		l.blocked = !hook
-		m.print(m.blockedBlock(ev.Call, ev.Reason, hook))
+		m.print(m.blockedBlock(ev.Call, ev.Reason, hook, true))
 	case client.Notice:
 		m.flushText()
 		l.compacting = false
@@ -183,7 +183,7 @@ func (m *model) onAgentEvent(ev client.Event) {
 			a.last = ev.Call
 		}
 	case client.CallBlocked:
-		m.print(m.blockedBlock(ev.Call, agent.DisplayName(ev.Agent)+": "+ev.Reason, ev.Result != nil && ev.Result.By == "hook"))
+		m.print(m.blockedBlock(ev.Call, agent.DisplayName(ev.Agent)+": "+ev.Reason, ev.Result != nil && ev.Result.By == "hook", false))
 	case client.AgentEnd:
 		a := l.agents[ev.Child]
 		if a == nil {

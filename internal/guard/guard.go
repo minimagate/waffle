@@ -68,6 +68,7 @@ type Context struct {
 	Actions      []string
 	Cwd          string
 	Root         string
+	Git          bool
 	Repo         string
 	Remote       string
 	Branch       string
@@ -135,8 +136,8 @@ func trustKey(call Call, cwd string) []string {
 	case call.Tool == "bash":
 		return []string{strings.TrimSpace(call.Command())}
 	case call.Tool == "web_fetch":
-		if u, err := url.Parse(call.URL()); err == nil && u.Host != "" {
-			return []string{"web_fetch:" + strings.ToLower(u.Host)}
+		if u := call.URL(); u != "" {
+			return []string{"web_fetch:" + u}
 		}
 		return nil
 	case call.Effect == tool.Exec:
@@ -276,7 +277,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if scratch := resolvePath(gc.Cwd, gc.Scratch); gc.Scratch != "" && inside(scratch, path) && !g.protectedInRepo(scratch, path) {
 			return Decision{Allow: true, By: "scratch"}
 		}
-		if inside(gc.Root, path) && !g.protectedInRepo(gc.Root, path) {
+		if gc.Git && !holdsHome(gc.Root) && inside(gc.Root, path) && !g.protectedInRepo(gc.Root, path) {
 			return Decision{Allow: true, By: "repo"}
 		}
 		if g.trusted(trustKey(call, gc.Cwd)...) {
@@ -327,6 +328,11 @@ func (g *Guard) protectedInRepo(root, path string) bool {
 		}
 	}
 	return false
+}
+
+func holdsHome(root string) bool {
+	home, err := os.UserHomeDir()
+	return err != nil || inside(root, realPath(home))
 }
 
 const planNote = "plan mode is on: the user wants investigation only, so allow this only if it reads and changes nothing, on disk or anywhere else"

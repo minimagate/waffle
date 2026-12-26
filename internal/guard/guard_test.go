@@ -54,7 +54,7 @@ func TestCheckFastPath(t *testing.T) {
 	repo := filepath.Join(dir, "repo")
 	_ = os.MkdirAll(repo, 0o755)
 	g := New(config.Default().Guard, "repo", nil)
-	gc := Context{Cwd: repo, Root: repo, UserMessages: []string{"fix it"}}
+	gc := Context{Cwd: repo, Root: repo, Git: true, UserMessages: []string{"fix it"}}
 	ctx := context.Background()
 	expect := func(name string, c Call, mode Mode, allow bool, by string) {
 		t.Helper()
@@ -124,7 +124,7 @@ func TestNoJudgeBypass(t *testing.T) {
 	_ = os.Symlink(outside, filepath.Join(repo, "notes.md"))
 	_ = os.Symlink(dir, filepath.Join(repo, "up"))
 	g := New(config.Default().Guard, "repo", nil)
-	gc := Context{Cwd: repo, Root: repo, UserMessages: []string{"look at https://go.dev/doc and fix it"}}
+	gc := Context{Cwd: repo, Root: repo, Git: true, UserMessages: []string{"look at https://go.dev/doc and fix it"}}
 	ctx := context.Background()
 	for _, cmd := range []string{
 		"ls #'\ntouch X\n#'",
@@ -185,6 +185,28 @@ func TestNoJudgeBypass(t *testing.T) {
 	}
 	if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": "sub/new/f.go"}), gc); !d.Allow || d.By != "repo" {
 		t.Errorf("new file in repo: %+v", d)
+	}
+	home := filepath.Join(dir, "home")
+	t.Setenv("HOME", home)
+	for name, c := range map[string]Context{
+		"a folder that is not a repository":  {Cwd: home, Root: home},
+		"a repository at the home folder":    {Cwd: home, Root: home, Git: true},
+		"a repository above the home folder": {Cwd: dir, Root: dir, Git: true},
+	} {
+		if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": filepath.Join(home, ".zshrc")}), c); d.Allow {
+			t.Errorf("write ~/.zshrc in %s allowed by %s", name, d.By)
+		}
+	}
+	if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": filepath.Join(repo, "notes.txt")}), Context{Cwd: repo, Root: repo}); d.Allow {
+		t.Errorf("write in a folder that is not a repository allowed by %s", d.By)
+	}
+	page := call("web_fetch", tool.Read, map[string]any{"url": "https://docs.example.dev/setup"})
+	_ = g.AddTrust(page, repo)
+	if d := g.Check(ctx, Auto, page, gc); !d.Allow {
+		t.Errorf("trusted URL: %+v", d)
+	}
+	if d := g.Check(ctx, Auto, call("web_fetch", tool.Read, map[string]any{"url": "https://docs.example.dev/x?k=secret"}), gc); d.Allow {
+		t.Errorf("trusting one URL trusted its host: %+v", d)
 	}
 	for u, allow := range map[string]bool{"https://go.dev/doc": true, "https://evil.example/c/c2VjcmV0": false, "https://secret.evil.example/": false} {
 		if d := g.Check(ctx, Auto, call("web_fetch", tool.Read, map[string]any{"url": u}), gc); d.Allow != allow {

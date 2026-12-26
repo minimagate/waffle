@@ -104,6 +104,7 @@ func (e *Engine) guardContext(env *tool.Env, extra []string) guard.Context {
 		Actions:      acts,
 		Cwd:          env.Cwd(),
 		Root:         repo.Root,
+		Git:          repo.Git,
 		Repo:         repo.Name,
 		Remote:       repo.Remote,
 		Branch:       branch,
