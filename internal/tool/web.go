@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
@@ -209,6 +211,21 @@ func (WebFetchTool) Schema() json.RawMessage {
 	return Schema(`"url":{"type":"string"},"question":{"type":"string"}`, "url")
 }
 
+var fetchClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, _ := net.SplitHostPort(address)
+			if ip := net.ParseIP(host); ip != nil && (ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()) {
+				return fmt.Errorf("%s is a link-local address, which web_fetch never contacts", host)
+			}
+			return nil
+		}}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 20 * time.Second,
+	},
+}
+
 var blankLines = regexp.MustCompile(`\n{3,}`)
 
 func FetchMarkdown(ctx context.Context, env *Env, raw string) (string, error) {
@@ -224,7 +241,7 @@ func FetchMarkdown(ctx context.Context, env *Env, raw string) (string, error) {
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; waffle)")
 	req.Header.Set("Accept", "text/html,text/markdown,text/plain;q=0.9,*/*;q=0.5")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := fetchClient.Do(req)
 	if err != nil {
 		return "", err
 	}

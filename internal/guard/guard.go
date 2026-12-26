@@ -7,8 +7,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 	"github.com/michelangelogubinelli/waffle/internal/config"
@@ -78,6 +81,8 @@ type Guard struct {
 	protected []string
 }
 
+const MaxCommand = 6000
+
 type trustFile struct {
 	Commands []string `toml:"commands"`
 }
@@ -113,10 +118,7 @@ func New(cfg config.Guard, repo string, judge *Judge) *Guard {
 		g.allow = append(g.allow, a)
 	}
 	g.trustPath = filepath.Join(config.DataDir(), "trust", repo+".toml")
-	var tf trustFile
-	if _, err := toml.DecodeFile(g.trustPath, &tf); err == nil {
-		g.trust = tf.Commands
-	}
+	g.trust = g.loadTrust()
 	g.protected = []string{
 		filepath.Dir(config.GlobalPath()),
 		filepath.Join(config.DataDir(), "trust"),
@@ -130,46 +132,77 @@ func (g *Guard) Trust() []string {
 	return append([]string(nil), g.trust...)
 }
 
-func (g *Guard) AddTrust(call Call) error {
-	var add []string
-	if call.Effect == tool.Exec && call.Tool != "bash" {
-		add = append(add, call.Tool)
-	} else if call.Effect == tool.Exec {
-		for _, p := range Split(call.Command()).Parts {
-			add = append(add, p.Normalized())
-		}
-	} else {
-		add = append(add, call.Tool+":"+call.Path())
+func (g *Guard) loadTrust() []string {
+	var tf trustFile
+	if _, err := toml.DecodeFile(g.trustPath, &tf); err != nil {
+		return nil
 	}
+	var out []string
+	for _, t := range tf.Commands {
+		if broad(t) {
+			g.Warnings = append(g.Warnings, fmt.Sprintf("guard: trusted command %q ignored: it would let the agent run arbitrary code without the judge", t))
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+func trustKey(call Call, cwd string) []string {
+	switch {
+	case call.Tool == "bash":
+		var keys []string
+		for _, p := range Split(call.Command()).Parts {
+			keys = append(keys, p.Text)
+		}
+		return keys
+	case call.Tool == "web_fetch":
+		if u, err := url.Parse(call.Path()); err == nil && u.Host != "" {
+			return []string{"web_fetch:" + strings.ToLower(u.Host)}
+		}
+		return nil
+	case call.Effect == tool.Exec:
+		return []string{call.Tool}
+	}
+	return []string{call.Tool + ":" + resolvePath(cwd, call.Path())}
+}
+
+func (g *Guard) AddTrust(call Call, cwd string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for _, a := range add {
-		if a != "" && !containsStr(g.trust, a) {
-			g.trust = append(g.trust, a)
+	merged := g.loadTrust()
+	for _, t := range append(g.trust, trustKey(call, cwd)...) {
+		if t != "" && !slices.Contains(merged, t) {
+			merged = append(merged, t)
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(g.trustPath), 0o755); err != nil {
 		return err
 	}
-	f, err := os.Create(g.trustPath)
+	f, err := os.CreateTemp(filepath.Dir(g.trustPath), ".trust-*")
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	fmt.Fprintln(f, "# Commands I allowed always for this repo. Edit freely.")
-	return toml.NewEncoder(f).Encode(trustFile{Commands: g.trust})
-}
-
-func containsStr(xs []string, s string) bool {
-	for _, x := range xs {
-		if x == s {
-			return true
-		}
+	defer os.Remove(f.Name())
+	fmt.Fprintln(f, "# Calls I allowed always for this repo, matched exactly. Patterns belong in guard.allow in config.toml.")
+	if err := toml.NewEncoder(f).Encode(trustFile{Commands: merged}); err != nil {
+		f.Close()
+		return err
 	}
-	return false
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), g.trustPath); err != nil {
+		return err
+	}
+	g.trust = merged
+	return nil
 }
 
 func (g *Guard) matchAny(patterns []string, p Part) bool {
+	if len(p.Env) > 0 {
+		return false
+	}
 	for _, pat := range patterns {
 		if Wildcard(pat, p.Normalized()) || Wildcard(pat, p.Text) {
 			return true
@@ -192,15 +225,40 @@ func (g *Guard) denied(cmd string, parsed Parsed) string {
 	return ""
 }
 
-func inside(root, path string) bool {
+func relInside(root, path string) (string, bool) {
 	if root == "" {
-		return false
+		return "", false
 	}
-	if r, err := filepath.EvalSymlinks(root); err == nil {
-		root = r
+	root = realPath(root)
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		root, path = strings.ToLower(root), strings.ToLower(path)
 	}
 	rel, err := filepath.Rel(root, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
+}
+
+func inside(root, path string) bool {
+	_, ok := relInside(root, path)
+	return ok
+}
+
+func realPath(p string) string {
+	p = filepath.Clean(p)
+	var rest []string
+	for {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(append([]string{r}, rest...)...)
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return filepath.Join(append([]string{p}, rest...)...)
+		}
+		rest = append([]string{filepath.Base(p)}, rest...)
+		p = parent
+	}
 }
 
 func resolvePath(cwd, p string) string {
@@ -211,23 +269,17 @@ func resolvePath(cwd, p string) string {
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(cwd, p)
 	}
-	p = filepath.Clean(p)
-	if r, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
-		p = filepath.Join(r, filepath.Base(p))
-	}
-	return p
+	return realPath(p)
 }
 
 func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Decision {
 	switch call.Effect {
 	case tool.Read:
-		if call.Tool == "web_fetch" {
-			if u, err := url.Parse(call.Path()); err == nil && len(u.RawQuery) > 0 {
-				if mode == Plan {
-					return Decision{Allow: true, By: "plan"}
-				}
-				return g.judgeCall(ctx, call, gc, "a URL with a query string can carry data out")
+		if call.Tool == "web_fetch" && !userGave(call.Path(), gc.UserMessages) {
+			if g.trusted(trustKey(call, gc.Cwd)...) {
+				return Decision{Allow: true, By: "trust"}
 			}
+			return g.judgeCall(ctx, call, gc, "the agent chose this URL itself, and a URL's path, host or query can carry data out")
 		}
 		return Decision{Allow: true, By: "read"}
 	case tool.Agent:
@@ -251,7 +303,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if inside(gc.Root, path) && !g.protectedInRepo(gc.Root, path) {
 			return Decision{Allow: true, By: "repo"}
 		}
-		if g.trusted(call.Tool + ":" + path) {
+		if g.trusted(trustKey(call, gc.Cwd)...) {
 			return Decision{Allow: true, By: "trust"}
 		}
 		return g.judgeCall(ctx, call, gc, "")
@@ -266,6 +318,9 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 			return g.judgeCall(ctx, call, gc, "")
 		}
 		cmd := call.Command()
+		if utf8.RuneCountInString(cmd) > MaxCommand {
+			return Decision{Allow: false, By: "deny", Reason: fmt.Sprintf("the command is longer than %d characters, too long to judge whole; write it to a script in the scratchpad and run that, or split it", MaxCommand)}
+		}
 		parsed := Split(cmd)
 		if pat := g.denied(cmd, parsed); pat != "" {
 			return Decision{Allow: false, By: "deny", Reason: fmt.Sprintf("matches the deny rule %q", pat)}
@@ -283,7 +338,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 					if by == "readonly" {
 						by = "allow"
 					}
-				case mode == Auto && g.trusted(p.Normalized()):
+				case mode == Auto && (g.trusted(p.Text) || len(p.Env) == 0 && !WritesFiles(p) && g.trusted(p.Normalized())):
 					by = "trust"
 				default:
 					all = false
@@ -305,12 +360,29 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 }
 
 func (g *Guard) protectedInRepo(root, path string) bool {
-	if r, err := filepath.EvalSymlinks(root); err == nil {
-		root = r
+	rel, _ := relInside(root, path)
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if strings.EqualFold(parts[0], ".waffle") {
+		return true
 	}
-	rel, _ := filepath.Rel(root, path)
-	first := strings.Split(filepath.ToSlash(rel), "/")[0]
-	return first == ".git" || first == ".waffle"
+	for _, p := range parts {
+		if strings.EqualFold(p, ".git") {
+			return true
+		}
+	}
+	return false
+}
+
+func userGave(raw string, messages []string) bool {
+	if raw == "" {
+		return false
+	}
+	for _, m := range messages {
+		if strings.Contains(m, raw) {
+			return true
+		}
+	}
+	return false
 }
 
 func touchesProtected(cmd string, protected []string) bool {
@@ -333,15 +405,15 @@ func (g *Guard) matchTool(name string) bool {
 	return false
 }
 
-func (g *Guard) trusted(s string) bool {
+func (g *Guard) trusted(keys ...string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for _, t := range g.trust {
-		if t == s || (strings.Contains(t, "*") && Wildcard(t, s)) {
-			return true
+	for _, k := range keys {
+		if k == "" || !slices.Contains(g.trust, k) {
+			return false
 		}
 	}
-	return false
+	return len(keys) > 0
 }
 
 func (g *Guard) judgeCall(ctx context.Context, call Call, gc Context, note string) Decision {

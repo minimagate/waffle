@@ -135,7 +135,7 @@ func (TodoTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 type MemoryTool struct{}
 
 func (MemoryTool) Name() string   { return "memory" }
-func (MemoryTool) Effect() Effect { return Read }
+func (MemoryTool) Effect() Effect { return Exec }
 func (MemoryTool) Description() string {
 	return "Change your long-term memory now, when the user asks you to remember or forget something or corrects a note. Lasting things are otherwise saved by themselves after the session. remember saves one short line; forget removes the one note that contains the text. Scope user is about the person and how they work; project is about this repository."
 }

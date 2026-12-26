@@ -106,7 +106,7 @@ func Default() Config {
 		Guard: Guard{
 			Judge:    "go/glm-5.3-flash",
 			Fallback: "caramel",
-			Allow:    []string{"git status*", "git diff*", "git log*", "go test*", "go build*", "go vet*"},
+			Allow:    []string{"go test*", "go build*"},
 			Deny:     []string{"rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"},
 		},
 		Compact: Compact{Model: "butter", Threshold: 400000},

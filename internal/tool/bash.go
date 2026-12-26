@@ -1,7 +1,6 @@
 package tool
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -56,7 +55,7 @@ func (BashTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	cmd.Dir = env.Cwd()
 	cmd.Env = append(os.Environ(), "WAFFLE=1", "GIT_PAGER=cat", "PAGER=cat", "TERM=dumb", "NO_COLOR=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	var buf bytes.Buffer
+	var buf capped
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
 	cmd.Stdin = nil

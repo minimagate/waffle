@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/michelangelogubinelli/waffle/internal/model"
 )
@@ -163,10 +164,55 @@ func Clip(s string) string {
 	if len(s) <= OutputLimit {
 		return s
 	}
-	head := s[:OutputLimit*2/3]
-	tail := s[len(s)-OutputLimit/3:]
+	head := s[:runeStart(s, OutputLimit*2/3)]
+	tail := s[runeStart(s, len(s)-OutputLimit/3):]
 	cut := len(s) - len(head) - len(tail)
 	return fmt.Sprintf("%s\n\n[… %d characters cut …]\n\n%s", head, cut, tail)
+}
+
+func runeStart(s string, i int) int {
+	for i > 0 && i < len(s) && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return i
+}
+
+type capped struct {
+	mu    sync.Mutex
+	head  []byte
+	tail  []byte
+	total int
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := len(p)
+	c.total += n
+	if room := OutputLimit - len(c.head); room > 0 {
+		k := min(room, len(p))
+		c.head = append(c.head, p[:k]...)
+		p = p[k:]
+	}
+	c.tail = append(c.tail, p...)
+	if extra := len(c.tail) - OutputLimit; extra > 0 {
+		c.tail = append(c.tail[:0], c.tail[extra:]...)
+	}
+	return n, nil
+}
+
+func (c *capped) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	kept := len(c.head) + len(c.tail)
+	if cut := c.total - kept; cut > 0 {
+		tail := c.tail
+		for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+			tail = tail[1:]
+		}
+		return string(c.head) + fmt.Sprintf("\n\n[… %d bytes cut …]\n\n", cut) + string(tail)
+	}
+	return string(c.head) + string(c.tail)
 }
 
 func Schema(props string, required ...string) json.RawMessage {

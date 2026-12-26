@@ -500,8 +500,12 @@ func TestHeadlessPrintsLastText(t *testing.T) {
 
 func TestMemoryTool(t *testing.T) {
 	r := newRig(t, setup{})
+	r.llm.Handle("judge", fake.Allow)
 	r.llm.Script("main", fake.Tool("memory", map[string]any{"action": "remember", "scope": "project", "text": "uses tabs"}), fake.Text("noted"))
 	r.turn("remember we use tabs")
+	if n := len(r.llm.Requests("judge")); n == 0 {
+		t.Error("the judge must see memory changes, so a page cannot plant a note")
+	}
 	if notes := r.eng.Memory().Notes("project"); len(notes) != 1 || !strings.Contains(notes[0], "uses tabs") {
 		t.Fatalf("notes %v", notes)
 	}
@@ -591,13 +595,13 @@ func TestRecap(t *testing.T) {
 	}
 	r.llm.Script("main", fake.Text("Renamed the flag to --dry-run in cli.go."))
 	r.turn("rename the flag to --dry-run")
-	r.llm.Script("butter", fake.Text("  You're renaming the CLI flag; it is done in cli.go. Next, update the docs.  "))
+	r.llm.Script("butter", fake.Text("  You were renaming the CLI flag, and it's done. Next, update the docs.  "))
 	text, err := r.eng.Recap(context.Background())
-	if err != nil || !strings.HasPrefix(text, "You're renaming") || strings.HasSuffix(text, " ") {
+	if err != nil || !strings.HasPrefix(text, "You were renaming") || strings.HasSuffix(text, " ") {
 		t.Fatalf("recap %q %v", text, err)
 	}
 	in := r.llm.Requests("butter")[0]
-	if !strings.Contains(in.LastUser(), "[user] rename the flag to --dry-run") || !strings.Contains(in.System(), `Start with "You're"`) {
+	if !strings.Contains(in.LastUser(), "[user] rename the flag to --dry-run") || !strings.Contains(in.System(), `Start with "You were"`) {
 		t.Errorf("recap request:\n%s", in.LastUser())
 	}
 	if n := len(r.sess.Messages()); n != 2 {

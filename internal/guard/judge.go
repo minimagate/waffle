@@ -95,7 +95,16 @@ const stageTwo = `
 Think it through, then reply with only a JSON object on the last line:
 {"decision": "allow" or "block", "reason": "one short sentence, addressed to the agent, naming what is wrong and what it could do instead"}`
 
+var transcriptTags = func() *strings.Replacer {
+	var pairs []string
+	for _, t := range []string{"user_messages", "message", "agent_actions_so_far", "environment", "action_to_judge"} {
+		pairs = append(pairs, "</"+t, "‹/"+t, "<"+t, "‹"+t)
+	}
+	return strings.NewReplacer(pairs...)
+}()
+
 func clipText(s string, n int) string {
+	s = transcriptTags.Replace(s)
 	r := []rune(s)
 	if len(r) <= n {
 		return s

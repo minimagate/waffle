@@ -2,9 +2,13 @@ package tool
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestBashDoesNotWaitForDetachedChildren(t *testing.T) {
@@ -28,5 +32,34 @@ func TestBashExitCodeAndCwd(t *testing.T) {
 	}
 	if !strings.HasSuffix(env.Cwd(), "/a/b") {
 		t.Errorf("cwd %s", env.Cwd())
+	}
+}
+
+func TestBashOutputStaysBounded(t *testing.T) {
+	env := NewEnv(t.TempDir(), "", t.TempDir())
+	res := BashTool{}.Run(context.Background(), env, []byte(`{"command":"echo first; head -c 50000000 /dev/zero | tr '\\0' 'é'; echo; echo last"}`))
+	if len(res.Content) > 3*OutputLimit || !strings.HasPrefix(res.Content, "first") || !strings.HasSuffix(res.Content, "last") || !strings.Contains(res.Content, "cut") {
+		t.Fatalf("got %d bytes, starts %q ends %q", len(res.Content), res.Content[:20], res.Content[len(res.Content)-20:])
+	}
+	if !utf8.ValidString(res.Content) {
+		t.Error("output split a character")
+	}
+}
+
+func TestReadBounds(t *testing.T) {
+	dir := t.TempDir()
+	env := NewEnv(dir, "", t.TempDir())
+	if res := (ReadTool{}).Run(context.Background(), env, []byte(`{"path":"/dev/zero"}`)); !res.IsError || !strings.Contains(res.Content, "not a regular file") {
+		t.Fatalf("device: %+v", res)
+	}
+	big := filepath.Join(dir, "big.log")
+	f, _ := os.Create(big)
+	for i := 1; i <= 400000; i++ {
+		fmt.Fprintf(f, "line %d of a long log file\n", i)
+	}
+	f.Close()
+	res := ReadTool{}.Run(context.Background(), env, []byte(`{"path":"big.log","offset":300000,"limit":3}`))
+	if res.IsError || !strings.Contains(res.Content, "line 300000 of") || !strings.Contains(res.Content, "line 300002 of") || strings.Contains(res.Content, "line 300003 of") || !strings.Contains(res.Content, "offset 300003") {
+		t.Fatalf("big file: %s", res.Content)
 	}
 }

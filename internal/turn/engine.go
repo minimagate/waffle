@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/michelangelogubinelli/waffle/internal/agent"
@@ -273,27 +274,22 @@ func (e *Engine) startLocked(in client.Input) {
 		end, err := e.run(ctx, in)
 		cancel()
 		e.mu.Lock()
-		e.running = false
 		e.cancel = nil
-		var next *client.Input
-		switch {
-		case end == client.EndCancelled:
-		case len(e.steering) > 0:
-			next = &client.Input{Kind: client.Message}
-		case len(e.followUps) > 0:
-			n := e.followUps[0]
-			e.followUps = e.followUps[1:]
-			next = &n
-		}
 		e.mu.Unlock()
 		e.emit(client.Event{Kind: client.TurnEnd, End: end, Err: err})
 		close(done)
-		if next != nil {
-			e.mu.Lock()
-			if !e.running && len(next.Blocks)+len(e.steering) > 0 {
-				e.startLocked(*next)
-			}
-			e.mu.Unlock()
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		said := slices.ContainsFunc(e.steering, model.Block.Said)
+		switch {
+		case said || end != client.EndCancelled && len(e.steering) > 0:
+			e.startLocked(client.Input{Kind: client.Message})
+		case end != client.EndCancelled && len(e.followUps) > 0:
+			next := e.followUps[0]
+			e.followUps = e.followUps[1:]
+			e.startLocked(next)
+		default:
+			e.running = false
 		}
 	}()
 }

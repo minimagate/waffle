@@ -1,11 +1,13 @@
 package tool
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -58,7 +60,13 @@ func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		}
 		return Result{Content: Clip(sb.String()), Path: path}
 	}
+	if !st.Mode().IsRegular() {
+		return Errorf("%s is not a regular file", path)
+	}
 	if mt, ok := imageTypes[strings.ToLower(filepath.Ext(path))]; ok {
+		if st.Size() > maxImage {
+			return Errorf("%s is too large to view (%d bytes)", path, st.Size())
+		}
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return Errorf("%v", err)
@@ -66,6 +74,10 @@ func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		env.MarkRead(path)
 		return Result{Content: fmt.Sprintf("Image %s (%d bytes)", path, len(b)), Path: path,
 			Image: &model.Block{Type: model.Image, MediaType: mt, Data: base64.StdEncoding.EncodeToString(b), Path: path}}
+	}
+	if st.Size() > maxWhole {
+		env.MarkRead(path)
+		return readLines(path, in.Offset, in.Limit)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -98,12 +110,65 @@ func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	for i := start - 1; i < end; i++ {
 		l := lines[i]
 		if len(l) > 2000 {
-			l = l[:2000] + "…"
+			l = l[:runeStart(l, 2000)] + "…"
 		}
 		fmt.Fprintf(&sb, "%6d\t%s\n", i+1, l)
 	}
 	if end < len(lines) {
 		fmt.Fprintf(&sb, "\n(%d more lines; read with offset %d)", len(lines)-end, end+1)
+	}
+	return Result{Content: Clip(sb.String()), Path: path}
+}
+
+const (
+	maxImage = 20 << 20
+	maxWhole = 8 << 20
+)
+
+func readLines(path string, offset, limit int) Result {
+	f, err := os.Open(path)
+	if err != nil {
+		return Errorf("%v", err)
+	}
+	defer f.Close()
+	head := make([]byte, 8000)
+	n, _ := io.ReadFull(f, head)
+	if bytes.IndexByte(head[:n], 0) >= 0 {
+		return Result{Content: fmt.Sprintf("%s is a binary file", path), Path: path}
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return Errorf("%v", err)
+	}
+	start := max(offset, 1)
+	if limit <= 0 {
+		limit = 2000
+	}
+	r := bufio.NewReaderSize(f, 64<<10)
+	var sb strings.Builder
+	line := 0
+	for {
+		l, err := r.ReadString('\n')
+		if l == "" && err != nil {
+			break
+		}
+		line++
+		if line >= start+limit {
+			fmt.Fprintf(&sb, "\n(the file continues; read with offset %d)", line)
+			break
+		}
+		if line >= start {
+			l = strings.TrimRight(l, "\n")
+			if len(l) > 2000 {
+				l = l[:runeStart(l, 2000)] + "…"
+			}
+			fmt.Fprintf(&sb, "%6d\t%s\n", line, l)
+		}
+		if err != nil {
+			break
+		}
+	}
+	if sb.Len() == 0 {
+		return Errorf("offset %d is past the end (%d lines)", start, line)
 	}
 	return Result{Content: Clip(sb.String()), Path: path}
 }
@@ -258,7 +323,10 @@ func (GlobTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	}
 	var hits []hit
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return filepath.SkipAll
+		}
+		if err != nil {
 			return nil
 		}
 		if d.IsDir() && p != root && skipDirs[d.Name()] {

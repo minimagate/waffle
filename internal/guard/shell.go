@@ -1,12 +1,14 @@
 package guard
 
 import (
+	"regexp"
 	"strings"
 )
 
 type Part struct {
 	Text      string
 	Words     []string
+	Env       []string
 	Redirects []string
 }
 
@@ -15,24 +17,31 @@ type Parsed struct {
 	Dynamic bool
 }
 
+const (
+	toWords = iota
+	toOutput
+	toInput
+)
+
 func Split(cmd string) Parsed {
 	var p Parsed
 	var cur strings.Builder
 	var word strings.Builder
 	var words, redirects []string
 	inWord := false
-	pendingRedirect := false
+	pending := toWords
 	flushWord := func() {
 		if !inWord {
 			return
 		}
 		w := word.String()
-		if pendingRedirect {
+		switch pending {
+		case toOutput:
 			redirects = append(redirects, w)
-			pendingRedirect = false
-		} else {
+		case toWords:
 			words = append(words, w)
 		}
+		pending = toWords
 		word.Reset()
 		inWord = false
 	}
@@ -40,16 +49,21 @@ func Split(cmd string) Parsed {
 		flushWord()
 		t := strings.TrimSpace(cur.String())
 		if t != "" {
-			p.Parts = append(p.Parts, Part{Text: t, Words: words, Redirects: redirects})
+			env, rest := splitEnv(words)
+			p.Parts = append(p.Parts, Part{Text: t, Words: rest, Env: env, Redirects: redirects})
 		}
 		cur.Reset()
 		words, redirects = nil, nil
-		pendingRedirect = false
+		pending = toWords
 	}
 	r := []rune(cmd)
 	for i := 0; i < len(r); i++ {
 		c := r[i]
 		switch {
+		case c == '#' && !inWord:
+			for i+1 < len(r) && r[i+1] != '\n' {
+				i++
+			}
 		case c == '\\' && i+1 < len(r):
 			cur.WriteRune(c)
 			cur.WriteRune(r[i+1])
@@ -72,7 +86,7 @@ func Split(cmd string) Parsed {
 			for j < len(r) && r[j] != '"' {
 				if r[j] == '\\' {
 					j++
-				} else if r[j] == '`' || (r[j] == '$' && j+1 < len(r) && r[j+1] == '(') {
+				} else if r[j] == '`' || (r[j] == '$' && j+1 < len(r) && (r[j+1] == '(' || r[j+1] == '{')) {
 					p.Dynamic = true
 				}
 				j++
@@ -84,15 +98,12 @@ func Split(cmd string) Parsed {
 		case c == '`':
 			p.Dynamic = true
 			cur.WriteRune(c)
-		case c == '$' && i+1 < len(r) && (r[i+1] == '(' || r[i+1] == '{'):
+		case c == '$' && i+1 < len(r) && (r[i+1] == '(' || r[i+1] == '{' || r[i+1] == '\''):
 			p.Dynamic = true
 			cur.WriteRune(c)
 			word.WriteRune(c)
 			inWord = true
-		case c == '<' && i+1 < len(r) && r[i+1] == '(':
-			p.Dynamic = true
-			cur.WriteRune(c)
-		case c == '>' && i+1 < len(r) && r[i+1] == '(':
+		case (c == '<' || c == '>') && i+1 < len(r) && r[i+1] == '(':
 			p.Dynamic = true
 			cur.WriteRune(c)
 		case c == ';' || c == '\n':
@@ -108,62 +119,54 @@ func Split(cmd string) Parsed {
 			if i+1 < len(r) && r[i+1] == '&' {
 				i++
 			}
-		case c == '&':
+		case c == '&' && i+1 < len(r) && r[i+1] == '>':
+			flushWord()
+			cur.WriteString("&>")
+			i++
 			if i+1 < len(r) && r[i+1] == '>' {
-				flushWord()
-				cur.WriteString("&>")
+				cur.WriteRune('>')
 				i++
-				if i+1 < len(r) && r[i+1] == '>' {
-					cur.WriteRune('>')
-					i++
-				}
-				pendingRedirect = true
-				continue
 			}
-			if i > 0 && (r[i-1] == '>' || r[i-1] == '<') {
-				cur.WriteRune(c)
-				continue
-			}
+			pending = toOutput
+		case c == '&':
 			flushPart()
 		case c == '>' || c == '<':
-			isOut := c == '>'
-			cur.WriteRune(c)
-			prefix := word.String()
-			if inWord && (prefix == "1" || prefix == "2") {
+			if inWord && isDigits(word.String()) {
 				word.Reset()
 				inWord = false
 			} else {
 				flushWord()
 			}
+			op := string(c)
 			for i+1 < len(r) && (r[i+1] == '>' || r[i+1] == '<') {
 				i++
-				cur.WriteRune(r[i])
+				op += string(r[i])
+			}
+			if op == ">" && i+1 < len(r) && r[i+1] == '|' {
+				i++
+				op += "|"
+			}
+			cur.WriteString(op)
+			if strings.HasPrefix(op, "<<") && op != "<<<" {
+				p.Dynamic = true
 			}
 			if i+1 < len(r) && r[i+1] == '&' {
 				i++
 				cur.WriteRune('&')
 				j := i + 1
 				for j < len(r) && (r[j] >= '0' && r[j] <= '9' || r[j] == '-') {
-					cur.WriteRune(r[j])
 					j++
 				}
-				i = j - 1
-				continue
+				if j > i+1 && (j == len(r) || strings.ContainsRune(" \t\n;|&)<>", r[j])) {
+					cur.WriteString(string(r[i+1 : j]))
+					i = j - 1
+					continue
+				}
 			}
-			if isOut {
-				pendingRedirect = true
+			if strings.Contains(op, ">") {
+				pending = toOutput
 			} else {
-				pendingRedirect = false
-				for i+1 < len(r) && r[i+1] == ' ' {
-					i++
-					cur.WriteRune(' ')
-				}
-				j := i + 1
-				for j < len(r) && r[j] != ' ' && r[j] != ';' && r[j] != '|' && r[j] != '&' {
-					cur.WriteRune(r[j])
-					j++
-				}
-				i = j - 1
+				pending = toInput
 			}
 		case c == ' ' || c == '\t':
 			flushWord()
@@ -175,22 +178,32 @@ func Split(cmd string) Parsed {
 		}
 	}
 	flushPart()
-	for i := range p.Parts {
-		p.Parts[i].Words = stripEnvAssignments(p.Parts[i].Words)
-	}
 	return p
 }
 
-func stripEnvAssignments(words []string) []string {
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func splitEnv(words []string) (env, rest []string) {
 	for len(words) > 0 {
 		w := words[0]
 		eq := strings.IndexByte(w, '=')
 		if eq <= 0 || strings.ContainsAny(w[:eq], "/.-") {
 			break
 		}
+		env = append(env, w)
 		words = words[1:]
 	}
-	return words
+	return env, words
 }
 
 func (p Part) Normalized() string {
@@ -208,10 +221,10 @@ func WritesFiles(p Part) bool {
 
 var readOnly = map[string]bool{
 	"ls": true, "cat": true, "head": true, "tail": true, "wc": true, "pwd": true, "echo": true,
-	"which": true, "type": true, "file": true, "stat": true, "du": true, "df": true, "tree": true,
-	"rg": true, "grep": true, "egrep": true, "fgrep": true, "date": true, "uname": true, "whoami": true,
+	"which": true, "type": true, "stat": true, "du": true, "df": true,
+	"grep": true, "egrep": true, "fgrep": true, "date": true, "uname": true, "whoami": true,
 	"basename": true, "dirname": true, "realpath": true, "readlink": true, "diff": true, "cmp": true,
-	"sort": true, "uniq": true, "cut": true, "tr": true, "nl": true, "less": true, "true": true, "false": true,
+	"cut": true, "tr": true, "nl": true, "less": true, "true": true, "false": true,
 	"jq": true, "printf": true, "test": true, "[": true, "hostname": true, "sw_vers": true, "id": true,
 	"md5": true, "shasum": true, "sha256sum": true, "md5sum": true, "column": true, "comm": true, "cd": true,
 	"sleep": true, "seq": true, "expr": true, "uptime": true, "ps": true, "lsof": false,
@@ -222,14 +235,14 @@ var readOnlySub = map[string]map[string]bool{
 		"blame": true, "describe": true, "shortlog": true, "reflog": true, "grep": true, "ls-tree": true,
 		"cat-file": true, "merge-base": true, "rev-list": true, "whatchanged": true, "worktree": false},
 	"go":    {"version": true, "env": true, "list": true, "doc": true, "vet": true},
-	"cargo": {"tree": true, "metadata": true},
+	"cargo": {"metadata": true},
 	"npm":   {"ls": true, "list": true, "view": true, "outdated": true},
 	"gh":    {"status": true},
 	"brew":  {"list": true, "info": true, "search": true},
 }
 
 func IsReadOnly(p Part) bool {
-	if len(p.Words) == 0 || WritesFiles(p) {
+	if len(p.Words) == 0 || len(p.Env) > 0 || WritesFiles(p) {
 		return false
 	}
 	name := p.Words[0]
@@ -239,57 +252,152 @@ func IsReadOnly(p Part) bool {
 	}
 	switch name {
 	case "find":
-		for _, a := range args {
-			switch a {
-			case "-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fprintf", "-fls", "-fprint0":
-				return false
-			}
-		}
-		return true
+		return !anyArg(args, "-exec", "-execdir", "-delete", "-ok", "-okdir", "-fprint", "-fprintf", "-fls", "-fprint0")
+	case "sort":
+		return !anyArg(args, "-o*", "--output*", "--compress-program*") && !shortFlag(args, 'o')
+	case "uniq":
+		return len(operands(args)) <= 1
+	case "tree":
+		return !anyArg(args, "-o*")
+	case "file":
+		return !anyArg(args, "-C", "--compile")
+	case "rg":
+		return !anyArg(args, "--pre*")
 	case "sed":
-		hasN := false
-		for _, a := range args {
-			if a == "-i" || strings.HasPrefix(a, "-i") || a == "--in-place" || strings.HasPrefix(a, "--in-place") {
-				return false
-			}
-			if a == "-n" {
-				hasN = true
-			}
-		}
-		return hasN
+		return sedPrints(args)
 	case "git":
-		sub := firstNonFlag(args)
-		if sub == "branch" {
-			for _, a := range args[1:] {
-				if !(a == "-a" || a == "-r" || a == "-v" || a == "-vv" || a == "--list" || a == "--show-current" || a == "--all" || strings.HasPrefix(a, "--contains") || strings.HasPrefix(a, "--merged") || strings.HasPrefix(a, "--format")) {
-					return false
-				}
-			}
-			return true
-		}
-		if sub == "remote" {
-			return len(args) == 1 || (len(args) == 2 && args[1] == "-v")
-		}
-		if sub == "stash" {
-			return len(args) >= 2 && (args[1] == "list" || args[1] == "show")
-		}
-		if sub == "config" {
-			for _, a := range args[1:] {
-				if a == "--get" || a == "--list" || a == "-l" || strings.HasPrefix(a, "--get") {
-					return true
-				}
-			}
+		return gitReadOnly(args)
+	case "go":
+		if anyArg(args, "-toolexec*", "-exec*", "-vettool*", "-overlay*", "-w", "-u") {
 			return false
 		}
-		return readOnlySub["git"][sub]
 	}
 	if subs, ok := readOnlySub[name]; ok {
 		return subs[firstNonFlag(args)]
 	}
-	if len(args) == 1 && (args[0] == "--version" || args[0] == "-v" || args[0] == "-V" || args[0] == "--help" || args[0] == "version") {
+	if len(args) == 1 && !strings.ContainsRune(name, '/') && (args[0] == "--version" || args[0] == "-v" || args[0] == "-V" || args[0] == "--help" || args[0] == "version") {
 		return true
 	}
 	return false
+}
+
+func anyArg(args []string, patterns ...string) bool {
+	for _, a := range args {
+		for _, pat := range patterns {
+			if a == pat || strings.HasSuffix(pat, "*") && strings.HasPrefix(a, strings.TrimSuffix(pat, "*")) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func shortFlag(args []string, flag rune) bool {
+	for _, a := range args {
+		if len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsRune(a[1:], flag) {
+			return true
+		}
+	}
+	return false
+}
+
+func operands(args []string) []string {
+	var out []string
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") || a == "-" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+var sedPrint = regexp.MustCompile(`^\s*((\d+|\$|/[^/;]*/)(\s*,\s*(\d+|\$|/[^/;]*/|[+~]\d+))?)?\s*!?\s*p\s*$`)
+
+func sedPrints(args []string) bool {
+	quiet := false
+	var scripts, rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-n" || a == "--quiet" || a == "--silent":
+			quiet = true
+		case a == "-e" && i+1 < len(args):
+			scripts = append(scripts, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--expression="):
+			scripts = append(scripts, strings.TrimPrefix(a, "--expression="))
+		case a == "-E" || a == "-r" || a == "-s" || a == "-u" || a == "-z" || a == "--posix":
+		case strings.HasPrefix(a, "-") && a != "-":
+			return false
+		default:
+			rest = append(rest, a)
+		}
+	}
+	if len(scripts) == 0 && len(rest) > 0 {
+		scripts, rest = rest[:1], rest[1:]
+	}
+	if !quiet || len(scripts) == 0 {
+		return false
+	}
+	for _, sc := range scripts {
+		for _, cmd := range strings.Split(sc, ";") {
+			if !sedPrint.MatchString(cmd) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+var gitConfigRead = map[string]bool{"--get": true, "--get-all": true, "--get-regexp": true, "--get-urlmatch": true, "--list": true, "-l": true,
+	"--global": true, "--local": true, "--system": true, "--show-origin": true, "--show-scope": true, "--name-only": true, "-z": true, "--null": true,
+	"--includes": true, "--no-includes": true, "--bool": true, "--int": true, "--path": true}
+
+func gitReadOnly(args []string) bool {
+	for i, a := range args {
+		if a == "-c" || strings.HasPrefix(a, "--config-env") || strings.HasPrefix(a, "--exec-path") {
+			return false
+		}
+		if !strings.HasPrefix(a, "-") && (i == 0 || (args[i-1] != "-C" && args[i-1] != "--git-dir" && args[i-1] != "--work-tree")) {
+			break
+		}
+	}
+	if anyArg(args, "--output*", "--ext-diff", "-O*", "--open-files-in-pager*") {
+		return false
+	}
+	sub := firstNonFlag(args)
+	rest := args
+	for i, a := range args {
+		if a == sub {
+			rest = args[i+1:]
+			break
+		}
+	}
+	switch sub {
+	case "branch":
+		for _, a := range rest {
+			if !(a == "-a" || a == "-r" || a == "-v" || a == "-vv" || a == "--list" || a == "--show-current" || a == "--all" || strings.HasPrefix(a, "--contains") || strings.HasPrefix(a, "--merged") || strings.HasPrefix(a, "--format")) {
+				return false
+			}
+		}
+		return true
+	case "remote":
+		return len(rest) == 0 || (len(rest) == 1 && rest[0] == "-v")
+	case "stash":
+		return len(rest) >= 1 && (rest[0] == "list" || rest[0] == "show")
+	case "config":
+		reads := false
+		for _, a := range rest {
+			if strings.HasPrefix(a, "-") {
+				if !gitConfigRead[a] && !strings.HasPrefix(a, "--type=") {
+					return false
+				}
+				reads = reads || strings.HasPrefix(a, "--get") || a == "--list" || a == "-l"
+			}
+		}
+		return reads && len(operands(rest)) <= 2
+	}
+	return readOnlySub["git"][sub]
 }
 
 func firstNonFlag(args []string) string {
