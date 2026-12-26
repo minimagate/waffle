@@ -74,7 +74,7 @@ func wrapWords(words []recapWord, w int) [][]recapWord {
 		if wd.glue {
 			gap = 0
 		}
-		if len(cur) > 0 && used+gap+ww > w && !wd.glue {
+		if len(cur) > 0 && used+gap+ww > w {
 			lines, cur, used = append(lines, cur), nil, 0
 		}
 		if len(cur) > 0 {
@@ -90,8 +90,8 @@ func wrapWords(words []recapWord, w int) [][]recapWord {
 
 func (m *model) recapBlock(text string) block {
 	words := recapWords("recap: " + text + " (ui.recap = 0 turns these off)")
-	prose, code := m.th.faint.Italic(true), m.th.dim
 	return func(w int) string {
+		prose, code := m.th.faint.Italic(true), m.th.dim
 		var lines []string
 		for _, line := range wrapWords(words, max(10, w-gutterWidth-1)) {
 			var sb strings.Builder

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 type pickItem struct {
@@ -36,7 +37,7 @@ func (p *picker) view(th theme, width, height int) string {
 	start := max(0, p.sel-visible+1)
 	col := 0
 	for _, it := range p.items {
-		col = max(col, len([]rune(it.label)))
+		col = max(col, ansi.StringWidth(it.label))
 	}
 	col = min(col, max(10, width-20))
 	for i := start; i < len(p.items) && i < start+visible; i++ {
@@ -46,7 +47,7 @@ func (p *picker) view(th theme, width, height int) string {
 			mark = "• "
 		}
 		label := clip(it.label, col)
-		label += strings.Repeat(" ", max(0, col-len([]rune(label))))
+		label += strings.Repeat(" ", max(0, col-ansi.StringWidth(label)))
 		if i == p.sel {
 			lines = append(lines, margin+th.soft.Render(markUser)+" "+mark+th.bold.Render(label)+"  "+th.dim.Render(it.hint))
 		} else {

@@ -60,6 +60,15 @@ func (t *transcript) resized(width int) tea.Cmd {
 	return tea.Batch(clearScreen(), settle)
 }
 
+func (t *transcript) forceReflow(width int) tea.Cmd {
+	if t.width == 0 || len(t.blocks)+len(t.queue) == 0 {
+		return nil
+	}
+	t.gen++
+	t.blank = true
+	return t.reflow(reflowMsg(t.gen), width)
+}
+
 func (t *transcript) reflow(gen reflowMsg, width int) tea.Cmd {
 	if int(gen) != t.gen || (width == t.width && !t.blank) {
 		return nil

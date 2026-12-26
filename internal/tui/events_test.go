@@ -1,6 +1,11 @@
 package tui
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/minimagate/waffle/internal/client"
+)
 
 func TestFreeHueTakesLowestUnused(t *testing.T) {
 	l := liveTurn{agents: map[string]*liveAgent{}}
@@ -46,5 +51,41 @@ func TestAgentHuesSkipLightBlueAndPink(t *testing.T) {
 				t.Fatalf("agent hues include %s", h)
 			}
 		}
+	}
+}
+
+func TestDuplicateIDsAndFencesAndShortHome(t *testing.T) {
+	l := liveTurn{tools: map[string]*client.Call{}, agents: map[string]*liveAgent{}}
+	l.order = addUniqueID(l.order, "c1")
+	l.order = addUniqueID(l.order, "c1")
+	if len(l.order) != 1 {
+		t.Fatalf("duplicate order entry: %v", l.order)
+	}
+	l.dropTool("c1")
+	if len(l.order) != 0 {
+		t.Fatalf("leftover order entry: %v", l.order)
+	}
+	m := &model{th: newTheme(true), live: liveTurn{tools: map[string]*client.Call{}, agents: map[string]*liveAgent{}}, titles: map[string]string{}, sent: map[string][]string{}}
+	m.recordSent("a\tb", "pasted")
+	if raw, ok := m.popSent("a   b"); !ok || raw != "pasted" {
+		t.Fatalf("sanitized m.sent lookup failed: %q %v", raw, ok)
+	}
+	m.live.stream.WriteString("````md\n\n```\ncode\n```\n\n````\n\n")
+	m.printParagraphs()
+	if m.live.stream.Len() != 0 {
+		t.Fatalf("nested fence split prematurely: %q", m.live.stream.String())
+	}
+	m.live.stream.WriteString("~~~sh\n\necho hi\n")
+	m.printParagraphs()
+	if !strings.Contains(m.live.stream.String(), "echo hi") {
+		t.Fatalf("tilde fence split prematurely: %q", m.live.stream.String())
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if got := shortHome(home); got != "~" {
+		t.Fatalf("shortHome(home) = %q, want ~", got)
+	}
+	if out := shimmerBetween("e\u0301x", m.introAt, m.th.shimmer, m.th.glint); !strings.Contains(out, "e\u0301") {
+		t.Fatalf("shimmer split combining grapheme: %q", out)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/ansi"
 	"charm.land/glamour/v2/styles"
+	xansi "github.com/charmbracelet/x/ansi"
 )
 
 type markdown struct {
@@ -41,7 +42,7 @@ func (md *markdown) render(text string, width int, dark bool) string {
 	return strings.Join(lines, "\n")
 }
 
-func blank(line string) bool { return strings.TrimSpace(stripANSI(line)) == "" }
+func blank(line string) bool { return strings.TrimSpace(xansi.Strip(line)) == "" }
 
 func markdownStyle(dark bool) ansi.StyleConfig {
 	cfg := styles.DarkStyleConfig

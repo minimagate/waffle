@@ -10,11 +10,6 @@ import (
 	"github.com/minimagate/waffle/internal/client"
 )
 
-type liveTool struct {
-	call  *client.Call
-	start time.Time
-}
-
 type liveAgent struct {
 	name  string
 	title string
@@ -37,7 +32,7 @@ type liveTurn struct {
 	stream     strings.Builder
 	view       liveView
 	reason     strings.Builder
-	tools      map[string]*liveTool
+	tools      map[string]*client.Call
 	order      []string
 	agents     map[string]*liveAgent
 	agentOrder []string
@@ -45,12 +40,26 @@ type liveTurn struct {
 
 func (l *liveTurn) dropTool(id string) {
 	delete(l.tools, id)
-	for i, o := range l.order {
-		if o == id {
-			l.order = append(l.order[:i], l.order[i+1:]...)
-			break
+	l.order = removeID(l.order, id)
+}
+
+func removeID(ids []string, id string) []string {
+	out := ids[:0]
+	for _, o := range ids {
+		if o != id {
+			out = append(out, o)
 		}
 	}
+	return out
+}
+
+func addUniqueID(ids []string, id string) []string {
+	for _, o := range ids {
+		if o == id {
+			return ids
+		}
+	}
+	return append(ids, id)
 }
 
 func clean(ev client.Event) client.Event {
@@ -112,8 +121,8 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 			l.todo = activeTodo(ev.Call.Args)
 		}
 		if ev.Call.Name != "agent" {
-			l.tools[ev.Call.ID] = &liveTool{call: ev.Call, start: time.Now()}
-			l.order = append(l.order, ev.Call.ID)
+			l.tools[ev.Call.ID] = ev.Call
+			l.order = addUniqueID(l.order, ev.Call.ID)
 		}
 	case client.ToolEnd:
 		l.dropTool(ev.Call.ID)
@@ -132,8 +141,10 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		m.flushText()
 		l.dropTool(ev.Call.ID)
 		hook := ev.Result != nil && ev.Result.By == "hook"
-		l.blocked = !hook
-		m.term.block = "Blocked " + m.callText(ev.Call) + ": " + ev.Reason
+		if !hook {
+			l.blocked = true
+			m.term.block = "Blocked " + m.callText(ev.Call) + ": " + ev.Reason
+		}
 		m.print(m.blockedBlock(ev.Call, ev.Reason, hook, true))
 	case client.Notice:
 		m.flushText()
@@ -148,7 +159,13 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		m.files.paths = nil
 		m.flushText()
 		l.working, l.compacting, l.todo = false, false, ""
-		l.tools, l.order = map[string]*liveTool{}, nil
+		l.tools, l.order = map[string]*client.Call{}, nil
+		if ev.End == client.EndCancelled {
+			l.blocked, m.term.block = false, ""
+		}
+		if len(m.sent) == 0 && len(l.agents) == 0 {
+			m.pastes.byTag = nil
+		}
 		m.turnEnded(ev.End, ev.Err)
 		switch ev.End {
 		case client.EndError:
@@ -179,7 +196,7 @@ func (m *model) onAgentEvent(ev client.Event) tea.Cmd {
 	case client.AgentStart:
 		a := &liveAgent{name: ev.Agent, title: agentTitle(ev), start: time.Now(), hue: l.freeHue(len(m.th.hues))}
 		l.agents[ev.Child] = a
-		l.agentOrder = append(l.agentOrder, ev.Child)
+		l.agentOrder = addUniqueID(l.agentOrder, ev.Child)
 		m.print(m.sentBlock(a))
 		return m.agentStatus(ev.Child, a, tea.ProgramStateWorking, "")
 	case client.ToolStart:
@@ -188,6 +205,8 @@ func (m *model) onAgentEvent(ev client.Event) tea.Cmd {
 			a.last = ev.Call
 			return m.agentStatus(ev.Child, a, tea.ProgramStateWorking, m.toolTitle(ev.Call.Name)+" "+sanitize(client.Summary(ev.Call.Name, ev.Call.Args), true))
 		}
+	case client.Notice:
+		m.print(m.noteBlock(agent.DisplayName(ev.Agent) + ": " + ev.Text))
 	case client.CallBlocked:
 		m.print(m.blockedBlock(ev.Call, agent.DisplayName(ev.Agent)+": "+ev.Reason, ev.Result != nil && ev.Result.By == "hook", false))
 	case client.AgentEnd:
@@ -196,15 +215,11 @@ func (m *model) onAgentEvent(ev client.Event) tea.Cmd {
 			a = &liveAgent{name: ev.Agent, title: agentTitle(ev), start: time.Now()}
 		}
 		delete(l.agents, ev.Child)
-		for i, id := range l.agentOrder {
-			if id == ev.Child {
-				l.agentOrder = append(l.agentOrder[:i], l.agentOrder[i+1:]...)
-				break
-			}
-		}
-		ok := ev.Err == nil && ev.End != client.EndCancelled && ev.End != client.EndError
-		m.print(m.agentDoneBlock(a, time.Since(a.start), ok))
-		if strings.TrimSpace(ev.Text) != "" {
+		l.agentOrder = removeID(l.agentOrder, ev.Child)
+		ok := ev.Err == nil && ev.End == client.EndDone
+		hasText := strings.TrimSpace(ev.Text) != ""
+		m.print(m.agentDoneBlock(a, time.Since(a.start), ok, hasText))
+		if hasText {
 			m.lastFull = m.agentAnswerBlock(a, ev.Text)
 		}
 		return m.agentStatus(ev.Child, a, tea.ProgramStateClear, "")
@@ -229,13 +244,36 @@ func (m *model) flushReasoning() {
 	m.lastFull = m.thoughtBlock(t, 0)
 }
 
-func (m *model) echo(text string) {
-	key := strings.TrimSpace(text)
-	raw, ok := m.sent[key]
-	if !ok {
-		raw = key
+func (m *model) recordSent(text, raw string) {
+	key := strings.TrimSpace(sanitize(text, true))
+	m.sent[key] = append(m.sent[key], raw)
+}
+
+func (m *model) popSent(text string) (string, bool) {
+	key := strings.TrimSpace(sanitize(text, true))
+	q := m.sent[key]
+	if len(q) == 0 {
+		return key, false
 	}
-	delete(m.sent, key)
+	raw := q[0]
+	if len(q) == 1 {
+		delete(m.sent, key)
+	} else {
+		m.sent[key] = q[1:]
+	}
+	return raw, true
+}
+
+func (m *model) peekSent(text string) string {
+	key := strings.TrimSpace(sanitize(text, true))
+	if q := m.sent[key]; len(q) > 0 {
+		return q[0]
+	}
+	return text
+}
+
+func (m *model) echo(text string) {
+	raw, _ := m.popSent(text)
 	m.print(m.userBlock(raw))
 }
 
@@ -258,6 +296,7 @@ func (m *model) flushText() {
 		m.printReply(t)
 	}
 	m.live.stream.Reset()
+	m.live.view = liveView{}
 	m.live.outChars = 0
 	m.live.replying = false
 }
@@ -267,9 +306,29 @@ func (m *model) printReply(text string) {
 	m.live.replying = true
 }
 
+func fenceMarker(line string) (byte, int) {
+	if len(line) < 3 {
+		return 0, 0
+	}
+	ch := line[0]
+	if ch != '`' && ch != '~' {
+		return 0, 0
+	}
+	n := 0
+	for n < len(line) && line[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0
+	}
+	return ch, n
+}
+
 func (m *model) printParagraphs() {
 	s := m.live.stream.String()
-	cut, fence := -1, false
+	cut := -1
+	var fenceChar byte
+	fenceLen := 0
 	for i := 0; i < len(s); {
 		j := strings.IndexByte(s[i:], '\n')
 		if j < 0 {
@@ -277,10 +336,14 @@ func (m *model) printParagraphs() {
 		}
 		line := strings.TrimSpace(s[i : i+j])
 		i += j + 1
-		if strings.HasPrefix(line, "```") {
-			fence = !fence
+		if ch, n := fenceMarker(line); ch != 0 {
+			if fenceLen == 0 {
+				fenceChar, fenceLen = ch, n
+			} else if ch == fenceChar && n >= fenceLen && strings.TrimSpace(line[n:]) == "" {
+				fenceChar, fenceLen = 0, 0
+			}
 		}
-		if !fence && line == "" {
+		if fenceLen == 0 && line == "" {
 			cut = i
 		}
 	}
@@ -293,6 +356,7 @@ func (m *model) printParagraphs() {
 	rest := s[cut:]
 	m.live.stream.Reset()
 	m.live.stream.WriteString(rest)
+	m.live.view = liveView{}
 }
 
 func (l *liveTurn) freeHue(n int) int {

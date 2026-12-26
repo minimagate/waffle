@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/rivo/uniseg"
 )
 
 const workFrame = 80 * time.Millisecond
@@ -57,19 +58,22 @@ func (m *model) hue(i int) color.Color { return m.th.hues[i%len(m.th.hues)] }
 
 func shimmerBetween(word string, since time.Time, from, to color.Color) string {
 	base, glint := rgb(from), rgb(to)
-	runes := []rune(word)
+	var clusters []string
+	for g := uniseg.NewGraphemes(word); g.Next(); {
+		clusters = append(clusters, g.Str())
+	}
 	const period, sigma = 2200 * time.Millisecond, 1.6
 	t := float64(time.Since(since)%period) / float64(period)
-	pos := -4 + t*float64(len(runes)+8)
+	pos := -4 + t*float64(len(clusters)+8)
 	var b strings.Builder
-	for i, r := range runes {
+	for i, cl := range clusters {
 		d := float64(i) - pos
 		k := math.Exp(-d * d / (2 * sigma * sigma))
 		var c [3]uint8
 		for j := range c {
 			c[j] = uint8(math.Round(base[j] + (glint[j]-base[j])*k))
 		}
-		b.WriteString(lipgloss.NewStyle().Foreground(color.RGBA{c[0], c[1], c[2], 0xff}).Render(string(r)))
+		b.WriteString(lipgloss.NewStyle().Foreground(color.RGBA{c[0], c[1], c[2], 0xff}).Render(cl))
 	}
 	return b.String()
 }

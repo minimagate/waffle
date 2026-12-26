@@ -38,8 +38,9 @@ func (m *model) promptBox() string {
 		}
 		return m.shaded(lines, m.width)
 	}
-	hit := strings.ReplaceAll(m.history.find(m.search.query, m.search.skip), "\n", " ")
-	line := "search " + m.search.query + "  " + clip(hit, m.width-len([]rune(m.search.query))-16)
+	hit := sanitize(m.history.find(m.search.query, m.search.skip), true)
+	hit = strings.ReplaceAll(hit, "\n", " ")
+	line := "search " + m.search.query + "  " + clip(hit, m.width-ansi.StringWidth(m.search.query)-16)
 	return m.shaded([]string{m.th.box().Render(line)}, m.width)
 }
 
@@ -61,8 +62,11 @@ func (m *model) onKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "alt+enter":
 		return m.submit(true), true
 	case "esc":
-		if m.live.working {
+		switch {
+		case m.live.working:
 			m.restore(m.eng.Cancel())
+		case m.compactCancel != nil:
+			m.compactCancel()
 		}
 		return nil, true
 	case "shift+tab":
@@ -97,6 +101,8 @@ func (m *model) onKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			m.input.Reset()
 		case m.live.working:
 			m.restore(m.eng.Cancel())
+		case m.compactCancel != nil:
+			m.compactCancel()
 		case time.Since(m.quitAt) < 2*time.Second:
 			return tea.Quit, true
 		default:
@@ -184,7 +190,13 @@ func (m *model) submit(followUp bool) tea.Cmd {
 	case client.Bang:
 		return m.bang(in.Text)
 	}
-	m.sent[strings.TrimSpace(text)] = raw
+	if m.live.compacting {
+		m.print(m.noteBlock("compacting; press esc first"))
+		m.input.SetValue(raw)
+		m.input.MoveToEnd()
+		return nil
+	}
+	m.recordSent(text, raw)
 	if followUp {
 		m.eng.FollowUp(in)
 	} else {
@@ -198,10 +210,8 @@ func (m *model) restore(queued []string) {
 		return
 	}
 	for i, q := range queued {
-		key := strings.TrimSpace(q)
-		if raw, ok := m.sent[key]; ok {
+		if raw, ok := m.popSent(q); ok {
 			queued[i] = raw
-			delete(m.sent, key)
 		}
 	}
 	m.returned += len(queued)

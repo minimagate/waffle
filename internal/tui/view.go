@@ -42,7 +42,9 @@ func (m *model) activity() []string {
 	}
 	var calls []string
 	for _, id := range m.live.order {
-		calls = append(calls, m.callLine(m.live.tools[id].call, running, m.width, ""))
+		if c := m.live.tools[id]; c != nil {
+			calls = append(calls, m.callLine(c, running, m.width, ""))
+		}
 	}
 	if len(calls) > 0 {
 		groups = append(groups, strings.Join(calls, "\n"))
@@ -51,7 +53,9 @@ func (m *model) activity() []string {
 		groups = append(groups, m.workingLine())
 	}
 	for _, id := range m.live.agentOrder {
-		groups = append(groups, m.agentLine(m.live.agents[id]))
+		if a := m.live.agents[id]; a != nil {
+			groups = append(groups, m.agentLine(a))
+		}
 	}
 	if p := m.pending(); p != "" {
 		groups = append(groups, p)
@@ -60,9 +64,11 @@ func (m *model) activity() []string {
 }
 
 type liveView struct {
-	size, width int
-	first       bool
-	text        string
+	raw   string
+	width int
+	first bool
+	dark  bool
+	text  string
 }
 
 func (m *model) streaming() string {
@@ -71,8 +77,8 @@ func (m *model) streaming() string {
 		return ""
 	}
 	first := !m.live.replying
-	if v := m.live.view; v.size != len(t) || v.width != m.width || v.first != first {
-		m.live.view = liveView{size: len(t), width: m.width, first: first, text: m.replyBlock(t, first)(m.width)}
+	if v := m.live.view; v.raw != t || v.width != m.width || v.first != first || v.dark != m.th.dark {
+		m.live.view = liveView{raw: t, width: m.width, first: first, dark: m.th.dark, text: m.replyBlock(t, first)(m.width)}
 	}
 	lines := strings.Split(m.live.view.text, "\n")
 	if room := max(4, m.height-12); len(lines) > room {
@@ -98,12 +104,7 @@ func (m *model) pending() string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *model) unsent(text string) string {
-	if raw, ok := m.sent[strings.TrimSpace(text)]; ok {
-		return raw
-	}
-	return text
-}
+func (m *model) unsent(text string) string { return m.peekSent(text) }
 
 func (m *model) agentLine(a *liveAgent) string {
 	info := " · " + elapsed(time.Since(a.start))

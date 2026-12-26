@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/minimagate/waffle/internal/agent"
 	"github.com/minimagate/waffle/internal/client"
 	"github.com/minimagate/waffle/internal/tool"
@@ -48,7 +49,7 @@ func (m *model) thoughtBlock(text string, limit int) block {
 		if more > 0 {
 			s += "\n" + m.more(more)
 		}
-		return indent(s, margin, margin)
+		return s
 	}
 }
 
@@ -76,7 +77,7 @@ func (m *model) doneBlock(took time.Duration, cancelled bool) block {
 	}
 }
 
-func (m *model) outputBlock(head, out string) block {
+func (m *model) outputBlock(out string) block {
 	return func(w int) string {
 		body, more := collapse(out, 8)
 		var lines []string
@@ -86,16 +87,12 @@ func (m *model) outputBlock(head, out string) block {
 		if more > 0 {
 			lines = append(lines, m.more(more))
 		}
-		s := detail(strings.Join(lines, "\n"))
-		if head != "" {
-			s = head + "\n" + s
-		}
-		return s
+		return detail(strings.Join(lines, "\n"))
 	}
 }
 
 func (m *model) agentLead(mark string, w int, lead, title, tail string) string {
-	room := max(10, w-lipgloss.Width(stripANSI(lead))-lipgloss.Width(stripANSI(tail))-8)
+	room := max(10, w-lipgloss.Width(lead)-lipgloss.Width(tail)-8)
 	line := margin + mark + " " + lead
 	if title != "" {
 		line += m.th.faint.Render(" · ") + m.th.dim.Render(clip(title, room))
@@ -115,7 +112,7 @@ func (m *model) sentBlock(a *liveAgent) block {
 	}
 }
 
-func (m *model) agentDoneBlock(a *liveAgent, took time.Duration, ok bool) block {
+func (m *model) agentDoneBlock(a *liveAgent, took time.Duration, ok, hasText bool) block {
 	steps := a.steps
 	return func(w int) string {
 		mark, word := m.th.ok.Render(markItem), " is back"
@@ -123,7 +120,10 @@ func (m *model) agentDoneBlock(a *liveAgent, took time.Duration, ok bool) block 
 			mark, word = m.th.fail.Render(markItem), " stopped"
 		}
 		head := m.agentLead(mark, w, m.th.bold.Render(agent.DisplayName(a.name))+word, a.title, "")
-		info := m.th.soft.Render("took "+elapsed(took)+" · "+plural(steps, "step")) + m.th.faint.Render(" · ctrl+o to read")
+		info := m.th.soft.Render("took " + elapsed(took) + " · " + plural(steps, "step"))
+		if hasText {
+			info += m.th.faint.Render(" · ctrl+o to read")
+		}
 		return head + "\n" + detail(info)
 	}
 }
@@ -131,7 +131,7 @@ func (m *model) agentDoneBlock(a *liveAgent, took time.Duration, ok bool) block 
 func (m *model) agentAnswerBlock(a *liveAgent, text string) block {
 	return func(w int) string {
 		body := m.md.render(strings.TrimSpace(text), max(20, w-detailWidth), m.th.dark)
-		return m.agentLead(markItem, w, m.th.bold.Render(agent.DisplayName(a.name)), a.title, "") + "\n" + detail(body)
+		return m.agentLead(m.th.soft.Render(markItem), w, m.th.bold.Render(agent.DisplayName(a.name)), a.title, "") + "\n" + detail(body)
 	}
 }
 
@@ -231,7 +231,7 @@ func (m *model) toolBlock(call *client.Call, res *client.Result) block {
 	return func(w int) string {
 		head := m.callLine(call, st, w, tail)
 		body := m.toolBody(call, res, w)
-		if strings.TrimSpace(stripANSI(body)) == "" {
+		if strings.TrimSpace(ansi.Strip(body)) == "" {
 			return head
 		}
 		if res.Diff != "" {

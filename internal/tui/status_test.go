@@ -10,7 +10,7 @@ import (
 )
 
 func statusModel() *model {
-	return &model{live: liveTurn{tools: map[string]*liveTool{}, agents: map[string]*liveAgent{}}, titles: map[string]string{}}
+	return &model{live: liveTurn{tools: map[string]*client.Call{}, agents: map[string]*liveAgent{}}, titles: map[string]string{}}
 }
 
 func TestProgramStatusSaysWhatIsRunning(t *testing.T) {
@@ -24,7 +24,7 @@ func TestProgramStatusSaysWhatIsRunning(t *testing.T) {
 		t.Fatalf("got %q, want the active todo", st.Message)
 	}
 	args, _ := json.Marshal(map[string]string{"command": "go test\n./..."})
-	m.live.tools["c1"] = &liveTool{call: &client.Call{ID: "c1", Name: "bash", Args: args}}
+	m.live.tools["c1"] = &client.Call{ID: "c1", Name: "bash", Args: args}
 	m.live.order = []string{"c1"}
 	if st := m.programStatus(); st.Message != "Run go test ./..." {
 		t.Fatalf("got %q, want the running command on one line", st.Message)
@@ -88,5 +88,23 @@ func TestAgentRecordIsAValidChildID(t *testing.T) {
 		if got := agentRecord(in); got != want {
 			t.Errorf("agentRecord(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestProgramStatusErrorOverridesBlockedAndHookDoesNotSetBlocked(t *testing.T) {
+	m := statusModel()
+	m.focused = true
+	m.live.blocked, m.term.block = true, "Blocked Run(x)"
+	m.term.ended, m.term.said = tea.ProgramStateError, "boom"
+	if st := m.programStatus(); st.State != tea.ProgramStateError || st.Message != "boom" {
+		t.Fatalf("got %+v, want error", st)
+	}
+	m.onEvent(client.Event{Kind: client.TurnEnd, End: client.EndCancelled})
+	if m.live.blocked || m.programStatus().State != tea.ProgramStateIdle {
+		t.Fatalf("cancelled turn left blocked state: %+v", m.programStatus())
+	}
+	m.onEvent(client.Event{Kind: client.CallBlocked, Call: &client.Call{ID: "c1", Name: "bash"}, Reason: "no", Result: &client.Result{By: "hook"}})
+	if m.live.blocked {
+		t.Fatal("hook block must not set guard blocked state")
 	}
 }

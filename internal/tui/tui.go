@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/minimagate/waffle/internal/client"
 	wm "github.com/minimagate/waffle/internal/model"
 	"github.com/minimagate/waffle/internal/session"
@@ -41,17 +43,18 @@ type model struct {
 	started       bool
 	quitAt        time.Time
 	next          []string
-	sent          map[string]string
+	sent          map[string][]string
 	returned      int
 	titles        map[string]string
 	term          terminalStatus
 
-	out      transcript
-	intro    bool
-	recap    recapState
-	introAt  time.Time
-	live     liveTurn
-	lastFull block
+	out           transcript
+	intro         bool
+	recap         recapState
+	introAt       time.Time
+	live          liveTurn
+	compactCancel context.CancelFunc
+	lastFull      block
 
 	input   textarea.Model
 	history history
@@ -69,6 +72,9 @@ func Run(eng *turn.Engine, opt Options) (int, []string) {
 	out := &syncedOutput{File: os.Stdout}
 	_, err := tea.NewProgram(m, tea.WithOutput(out), tea.WithEnvironment(ResumeEnv(opt.Resume))).Run()
 	out.release()
+	for _, id := range m.live.agentOrder {
+		fmt.Print(ansi.ClearProgramStatusID(agentRecord(id)))
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
 		return 1, nil
@@ -93,8 +99,8 @@ func newModel(eng *turn.Engine, opt Options) *model {
 		saying:  newSaying(opt.DataDir),
 		history: loadHistory(opt.DataDir),
 		files:   fileIndex{root: eng.Repo().Root, cwd: opt.Cwd},
-		live:    liveTurn{tools: map[string]*liveTool{}, agents: map[string]*liveAgent{}},
-		sent:    map[string]string{},
+		live:    liveTurn{tools: map[string]*client.Call{}, agents: map[string]*liveAgent{}},
+		sent:    map[string][]string{},
 		titles:  map[string]string{},
 	}
 	m.term.title = eng.Session().LastMarker(session.MarkTitle, "")
@@ -129,7 +135,7 @@ func (m *model) print(b block) {
 }
 
 func (m *model) busy() bool {
-	return m.live.working || m.live.compacting || len(m.live.agents) > 0
+	return m.live.working || m.live.compacting || len(m.live.order) > 0 || len(m.live.agents) > 0
 }
 
 func (m *model) Init() tea.Cmd {
@@ -210,7 +216,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
+		changed := m.th.dark != msg.IsDark()
 		m.setTheme(msg.IsDark())
+		m.live.view = liveView{}
+		if changed && m.started {
+			cmds = append(cmds, m.out.forceReflow(m.width))
+		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.input.SetWidth(max(10, m.width-gutterWidth-1))
@@ -242,6 +253,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case noteMsg:
 		m.print(m.noteBlock(string(msg)))
 	case compactedMsg:
+		if m.compactCancel != nil {
+			m.compactCancel()
+			m.compactCancel = nil
+		}
 		if !m.live.working {
 			m.live.compacting = false
 		}
@@ -252,7 +267,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.print(m.noteBlock(msg.err.Error()))
 		} else {
-			m.print(m.outputBlock("", msg.out))
+			m.print(m.outputBlock(msg.out))
 			m.lastFull = m.fullBlock(msg.out)
 		}
 	case tea.PasteMsg:

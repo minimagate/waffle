@@ -60,10 +60,16 @@ func (m *model) command(in client.Input) tea.Cmd {
 			note(busy)
 			return nil
 		}
+		ctx, cancel := context.WithCancel(context.Background())
+		m.compactCancel = cancel
 		m.live.compacting, m.live.at, m.live.base = true, time.Now(), m.eng.Usage()
 		eng := m.eng
-		return func() tea.Msg { return compactedMsg{eng.Compact(context.Background())} }
+		return func() tea.Msg { return compactedMsg{eng.Compact(ctx)} }
 	case "/rewind":
+		if m.busy() {
+			note(busy)
+			return nil
+		}
 		r, err := m.eng.Rewind()
 		if err != nil {
 			note(err.Error())
@@ -78,6 +84,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 		}
 		note(fmt.Sprintf("rewound before %q · %s", clip(r.Text, 50), files))
 		m.input.SetValue(r.Text)
+		m.input.MoveToEnd()
 	case "/tree":
 		m.pickTree(false)
 	case "/fork":
@@ -108,7 +115,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 		if len(made) > 0 {
 			note("created " + strings.Join(made, ", "))
 		}
-		m.sent[strings.TrimSpace(in.Text)] = "/waffle"
+		m.recordSent(in.Text, "/waffle")
 		m.eng.Submit(in)
 	case "/copy":
 		text := lastReply(m.eng.Session().Messages())
@@ -196,7 +203,7 @@ func (m *model) pickTier() {
 	cur := m.eng.Model().Tier
 	var items []pickItem
 	for _, t := range wm.TierOrder {
-		items = append(items, pickItem{label: strings.ToUpper(t[:1]) + t[1:], value: t, current: t == cur, hint: tierHints[t]})
+		items = append(items, pickItem{label: tierLabel(&wm.Model{Tier: t}), value: t, current: t == cur, hint: tierHints[t]})
 	}
 	m.picker = &picker{title: "Model", items: items, onPick: func(it pickItem) tea.Cmd {
 		return m.setTier(it.value)
@@ -214,7 +221,7 @@ func (m *model) pickTree(fork bool) {
 		if fork && !n.OnPath {
 			continue
 		}
-		items = append(items, pickItem{label: strings.Repeat("  ", n.Depth) + n.Text, value: n.Entry.ID, current: n.OnPath, hint: n.Entry.Time.Local().Format("15:04")})
+		items = append(items, pickItem{label: sanitize(strings.Repeat("  ", n.Depth)+n.Text, true), value: n.Entry.ID, current: n.OnPath, hint: n.Entry.Time.Local().Format("15:04")})
 	}
 	if len(items) == 0 {
 		m.print(m.noteBlock("no messages yet"))
@@ -261,7 +268,7 @@ func (m *model) pickSession() {
 		if title == "" {
 			title = "(empty)"
 		}
-		items = append(items, pickItem{label: title, value: s.ID, current: s.ID == m.eng.Session().ID, hint: s.Time.Local().Format("Jan 2 15:04")})
+		items = append(items, pickItem{label: sanitize(title, true), value: s.ID, current: s.ID == m.eng.Session().ID, hint: s.Time.Local().Format("Jan 2 15:04")})
 	}
 	m.picker = &picker{title: "Resume a session", items: items, onPick: func(it pickItem) tea.Cmd {
 		if it.value == m.eng.Session().ID {

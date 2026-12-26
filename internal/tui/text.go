@@ -107,8 +107,6 @@ func wrapPlain(text string, width int) []string {
 	return out
 }
 
-func stripANSI(s string) string { return ansi.Strip(s) }
-
 func elapsed(d time.Duration) string {
 	s := max(0, int(d/time.Second))
 	switch {
@@ -142,7 +140,10 @@ func human(n int) string {
 
 func shortHome(p string) string {
 	if h, err := os.UserHomeDir(); err == nil {
-		if rel, err := filepath.Rel(h, p); err == nil && !strings.HasPrefix(rel, "..") {
+		if rel, err := filepath.Rel(h, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			if rel == "." {
+				return "~"
+			}
 			return "~/" + rel
 		}
 	}

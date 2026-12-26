@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/minimagate/waffle/internal/client"
 )
 
@@ -25,19 +26,27 @@ type menu struct {
 
 func (mn *menu) move(d int) { mn.sel = (mn.sel + d + len(mn.items)) % len(mn.items) }
 
+const maxMenuRows = 10
+
 func (mn *menu) view(th theme, width int) string {
+	visible := min(len(mn.items), maxMenuRows)
+	start := max(0, min(mn.sel-visible+1, len(mn.items)-visible))
 	w := 0
-	for _, it := range mn.items {
-		w = max(w, len([]rune(it.label)))
+	for _, it := range mn.items[start : start+visible] {
+		w = max(w, ansi.StringWidth(it.label))
 	}
-	lines := make([]string, len(mn.items))
-	for i, it := range mn.items {
-		label := it.label + strings.Repeat(" ", w-len([]rune(it.label)))
+	w = min(w, max(12, width/2))
+	lines := make([]string, visible)
+	for k := range visible {
+		i := start + k
+		it := mn.items[i]
+		label := clip(it.label, w)
+		label += strings.Repeat(" ", max(0, w-ansi.StringWidth(label)))
 		hint := clip(it.hint, max(0, width-w-8))
 		if i == mn.sel {
-			lines[i] = bodyIndent + th.bold.Render(label) + "  " + th.dim.Render(hint)
+			lines[k] = bodyIndent + th.bold.Render(label) + "  " + th.dim.Render(hint)
 		} else {
-			lines[i] = bodyIndent + th.dim.Render(label) + "  " + th.faint.Render(hint)
+			lines[k] = bodyIndent + th.dim.Render(label) + "  " + th.faint.Render(hint)
 		}
 	}
 	return strings.Join(lines, "\n")

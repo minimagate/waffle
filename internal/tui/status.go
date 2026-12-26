@@ -32,6 +32,8 @@ func (m *model) programStatus() *tea.ProgramStatus {
 	switch {
 	case m.busy():
 		st.State, st.Message = tea.ProgramStateWorking, m.doing()
+	case m.term.ended == tea.ProgramStateError:
+		st.State, st.Message = m.term.ended, m.term.said
 	case m.live.blocked:
 		st.State, st.Kind, st.Message = tea.ProgramStateBlocked, tea.ProgramStatusKindPermission, m.term.block
 	case m.term.asks:
@@ -46,8 +48,9 @@ func (m *model) programStatus() *tea.ProgramStatus {
 func (m *model) doing() string {
 	l := &m.live
 	if n := len(l.order); n > 0 {
-		c := l.tools[l.order[n-1]].call
-		return m.toolTitle(c.Name) + " " + sanitize(client.Summary(c.Name, c.Args), true)
+		if c := l.tools[l.order[n-1]]; c != nil {
+			return m.toolTitle(c.Name) + " " + sanitize(client.Summary(c.Name, c.Args), true)
+		}
 	}
 	switch {
 	case l.compacting:
@@ -57,6 +60,9 @@ func (m *model) doing() string {
 	}
 	for _, id := range l.agentOrder {
 		a := l.agents[id]
+		if a == nil {
+			continue
+		}
 		if a.title == "" {
 			return agent.DisplayName(a.name) + " is working"
 		}

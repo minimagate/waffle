@@ -19,7 +19,7 @@ func (m *model) leadToken(text string) string {
 	word, _, _ := strings.Cut(firstLine(t), " ")
 	if name, ok := strings.CutPrefix(strings.TrimRight(word, ",:;."), "@"); ok {
 		for _, a := range m.eng.Agents() {
-			if a.Name == name {
+			if strings.EqualFold(a.Name, name) {
 				return "@" + name
 			}
 		}
