@@ -39,7 +39,7 @@ The **judge** is Jev, a decision model on OpenRouter (`OPENROUTER_API_KEY`): one
 `~/.config/waffle/config.toml`. Everything is optional. A repo's `.waffle/config.toml` may only add `guard.deny` and `guard.block`.
 
 ```toml
-skills = "~/Github/skills"
+skills = "~/.waffle"
 
 [tiers]
 caramel = "go/deepseek-v4.1-flash"
@@ -73,7 +73,7 @@ command = "gofmt -l \"$WAFFLE_PATH\""
 - **Hooks:** a shell command with the event as JSON on stdin and `WAFFLE_EVENT`, `WAFFLE_TOOL`, `WAFFLE_PATH`, `WAFFLE_SESSION` set. Exit 0 is silent, except that `session_start` output joins the prompt. Exit 2 speaks to the agent: `before_tool` blocks the call with the output as the reason, `after_tool` appends it to the result, `turn_end` makes the agent continue (three times at most). Other exits show as a note. Hooks are global only.
 - **Commands:** `<skills>/commands/<name>.md` or `<repo>/.waffle/commands/<name>.md` become `/name`; `$ARGUMENTS` takes the rest of the line, or it is appended.
 - **Agents:** `<skills>/agents/<name>.md` or `<repo>/.waffle/agents/<name>.md`, frontmatter `name`, `description`, `model`, `effort`, `tools`, `skills`, `context: fresh|fork`. The agent tool only accepts the listed names, forgiving case. No agent gets the `memory` tool, and none can start another.
-- **Skills:** `SKILL.md` folders under the skills root. Those in `core/` and `skills/` are listed in the prompt with their descriptions; the rest are named and loaded on demand. Skills written for Claude Code work as they are: the prompt maps its tool names to Waffle's.
+- **Skills:** `SKILL.md` folders under the skills root, `~/.waffle` by default, laid out like a repo's `.waffle/`: `skills/`, `agents/`, `commands/`. Those in `core/` and `skills/` are listed in the prompt with their descriptions; the rest are named and loaded on demand. Skills written for Claude Code work as they are: the prompt maps its tool names to Waffle's.
 
 ## Memory, compaction and scratchpad
 

@@ -90,7 +90,7 @@ const DefaultTier = "caramel"
 
 func Default() Config {
 	return Config{
-		Skills: "~/Github/skills",
+		Skills: "~/.waffle",
 		Tiers: map[string]string{
 			"butter":  "go/hy4-flash",
 			"caramel": "go/deepseek-v4.1-flash",
