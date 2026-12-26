@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/session"
 )
 
 func TestUpdate(t *testing.T) {

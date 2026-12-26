@@ -1,4 +1,4 @@
-<img src="assets/waffle.svg" width="72" alt="">
+<img src="assets/waffle.svg" width="80" alt="Waffle">
 
 # Waffle
 
@@ -30,7 +30,17 @@ The **judge** is Jev, a decision model on OpenRouter (`OPENROUTER_API_KEY`): one
 
 ## Install
 
-Waffle runs on macOS and Linux and builds with Go 1.27.5 or later. From a checkout, `go install ./cmd/waffle` installs it; `scripts/release` vets and tests the tree, then builds tarballs for macOS and Linux on arm64 and amd64 into `dist/<version>/` with their `SHA256SUMS`. `waffle -version` prints the version, and [CHANGELOG.md](CHANGELOG.md) lists what changed.
+Waffle runs on macOS and Linux, on arm64 and amd64. Any one of these:
+
+```sh
+brew install minimagate/waffle/waffle
+curl -fsSL https://raw.githubusercontent.com/minimagate/waffle/main/install.sh | sh
+go install github.com/minimagate/waffle/cmd/waffle@latest
+```
+
+The script puts the binary in `~/.local/bin` (`WAFFLE_INSTALL_DIR` changes it, `WAFFLE_VERSION` pins one) after checking it against the release's `SHA256SUMS`. `waffle -update` replaces the binary with the newest release the same way; Homebrew installs update with `brew upgrade waffle`. `waffle -version` prints the version, and [CHANGELOG.md](CHANGELOG.md) lists what changed. In Rex, run `waffle -setup rex` once: see [the terminal](docs/clients.md#the-terminal).
+
+Building needs Go 1.27.5 or later: `go install ./cmd/waffle` from a checkout. `scripts/release` vets and tests the tree, then builds tarballs for macOS and Linux on arm64 and amd64 into `dist/<version>/` with their `SHA256SUMS`; `scripts/publish` pushes the tagged release to GitHub with them and updates the Homebrew tap, `minimagate/homebrew-waffle`, with the formula `scripts/formula` prints.
 
 The defaults read three keys from the environment:
 
@@ -40,11 +50,11 @@ The defaults read three keys from the environment:
 
 ## Using it
 
-- `waffle` opens the TUI; `waffle -p "task"` runs one turn headless; `-c` continues, `-r id` resumes, and `-r` alone picks a session to resume. Each session is named by the helper tier at its first message, and a clean exit prints the command that resumes it.
+- `waffle` opens the TUI; `waffle -p "task"` runs one turn headless, and `-json` with it streams every event as a JSON line for scripts and editors; `-c` continues, `-r id` resumes, and `-r` alone picks a session to resume. Each session is named by the helper tier at its first message, and a clean exit prints the command that resumes it.
 - Enter sends. While Waffle works, Enter steers the current turn and Alt+Enter queues a follow-up; Esc stops and puts queued messages back in the prompt.
 - `!cmd` runs a command yourself, `&path` attaches a file, `@agent task` sends an agent, `/jobs` lists agents and background commands, `/stop [id]` stops them, `/help` lists commands.
 - The transcript prints into the terminal's scrollback and stays: replies stream paragraph by paragraph, thinking prints as a short faint note once it ends (ctrl+o shows it all), edits show a syntax-highlighted diff. Waffle checks in with you while it works instead of chaining silent tool calls.
-- In a terminal that supports it, such as Rex, the tab shows a short name for the session and whether Waffle is working, done or blocked, and what it is doing; after a restart the terminal can bring the session back. See [docs/clients.md](docs/clients.md#the-terminal).
+- In a terminal that supports it, such as Rex, the tab shows a short name for the session and whether Waffle is working, done, waiting on your answer or blocked, what it and each subagent are doing; after a restart the terminal can bring the session back. See [docs/clients.md](docs/clients.md#the-terminal).
 - `/waffle` sets a repo up: it creates `.waffle/` (config, agents, commands, skills) and has the agent write `WAFFLE.md` from the code. Waffle reads `AGENTS.md` (or `CLAUDE.md`) first, then `WAFFLE.md` for what is specific to Waffle.
 
 ## Config

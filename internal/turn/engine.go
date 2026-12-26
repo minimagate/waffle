@@ -8,17 +8,17 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/michelangelogubinelli/waffle/internal/agent"
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	"github.com/michelangelogubinelli/waffle/internal/guard"
-	"github.com/michelangelogubinelli/waffle/internal/hook"
-	"github.com/michelangelogubinelli/waffle/internal/knowledge"
-	"github.com/michelangelogubinelli/waffle/internal/mcp"
-	"github.com/michelangelogubinelli/waffle/internal/memory"
-	"github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/session"
-	"github.com/michelangelogubinelli/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/agent"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/guard"
+	"github.com/minimagate/waffle/internal/hook"
+	"github.com/minimagate/waffle/internal/knowledge"
+	"github.com/minimagate/waffle/internal/mcp"
+	"github.com/minimagate/waffle/internal/memory"
+	"github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/tool"
 )
 
 const (

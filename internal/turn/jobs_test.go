@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/fake"
-	"github.com/michelangelogubinelli/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/fake"
+	"github.com/minimagate/waffle/internal/tool"
 )
 
 func TestFinishedAgentTakesAFollowUp(t *testing.T) {

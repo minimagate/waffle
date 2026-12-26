@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/mcp"
-	"github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/mcp"
+	"github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/tool"
 )
 
 func (e *Engine) Tools() []tool.Tool { return e.toolSet().List() }

@@ -3,8 +3,8 @@ package turn
 import (
 	"errors"
 
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	"github.com/michelangelogubinelli/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/session"
 )
 
 func (e *Engine) Rewind() (session.Rewound, error) {

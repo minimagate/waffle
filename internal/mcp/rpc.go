@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/model"
 )
 
 const protocolVersion = "2025-06-18"

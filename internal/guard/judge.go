@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/model"
 )
 
 type Resolver func(ctx context.Context, name string) (*model.Model, error)

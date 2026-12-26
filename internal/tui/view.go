@@ -7,8 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/michelangelogubinelli/waffle/internal/agent"
-	"github.com/michelangelogubinelli/waffle/internal/guard"
+	"github.com/minimagate/waffle/internal/agent"
+	"github.com/minimagate/waffle/internal/guard"
 )
 
 func (m *model) View() tea.View {

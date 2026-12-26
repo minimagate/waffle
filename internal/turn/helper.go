@@ -6,10 +6,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	"github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
-	"github.com/michelangelogubinelli/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/prompt"
+	"github.com/minimagate/waffle/internal/session"
 )
 
 func latest(s string, n int) string {

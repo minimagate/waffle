@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/config"
 )
 
 func TestRun(t *testing.T) {

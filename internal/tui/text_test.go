@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/michelangelogubinelli/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/client"
 )
 
 func TestSanitizeKeepsTerminalSafe(t *testing.T) {

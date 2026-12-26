@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/model"
 )
 
 type Kind string

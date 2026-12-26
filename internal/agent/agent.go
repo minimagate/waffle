@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	"github.com/michelangelogubinelli/waffle/internal/knowledge"
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
+	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/knowledge"
+	"github.com/minimagate/waffle/internal/prompt"
 )
 
 type Definition struct {

@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	"github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/tool"
 )
 
 const connectTimeout = 30 * time.Second

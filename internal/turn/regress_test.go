@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/fake"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/fake"
 )
 
 func orphans(req fake.Request) []string {

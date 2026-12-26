@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	wm "github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/client"
+	wm "github.com/minimagate/waffle/internal/model"
 )
 
 func statusModel() *model {
@@ -52,10 +52,41 @@ func TestLastSaidTakesTheReplysFirstLine(t *testing.T) {
 		{Role: wm.Assistant, Blocks: []wm.Block{{Type: wm.Text, Text: "**Fixed** the `login` redirect.\n\nDetails follow."}}},
 		{Role: wm.User, Blocks: []wm.Block{{Type: wm.Text, Text: "thanks"}}},
 	}
-	if got := lastSaid(msgs); got != "Fixed the login redirect." {
-		t.Fatalf("got %q", got)
+	if got, asks := lastSaid(msgs); got != "Fixed the login redirect." || asks {
+		t.Fatalf("got %q, %v", got, asks)
 	}
-	if got := lastSaid(nil); got != "Done" {
-		t.Fatalf("got %q, want Done", got)
+	if got, asks := lastSaid(nil); got != "Done" || asks {
+		t.Fatalf("got %q, %v, want Done", got, asks)
+	}
+}
+
+func TestAReplyEndingInAQuestionWaitsOnTheUser(t *testing.T) {
+	msgs := []wm.Message{{Role: wm.Assistant, Blocks: []wm.Block{{Type: wm.Text, Text: "Both fixes are in.\n\nThe tests pass. Should I **ship** it?"}}}}
+	got, asks := lastSaid(msgs)
+	if !asks || got != "Should I ship it?" {
+		t.Fatalf("got %q, %v, want the question", got, asks)
+	}
+	m := statusModel()
+	m.term.said, m.term.asks = got, true
+	if st := m.programStatus(); st.State != tea.ProgramStateBlocked || st.Kind != tea.ProgramStatusKindQuestion || st.Message != "Should I ship it?" {
+		t.Fatalf("got %+v, want blocked on a question", st)
+	}
+	m.seen()
+	if st := m.programStatus(); st.State != tea.ProgramStateIdle {
+		t.Fatalf("got %+v, want idle once seen", st)
+	}
+}
+
+func TestAgentRecordIsAValidChildID(t *testing.T) {
+	cases := map[string]string{
+		"20261226-221541-b1f977": "agent/20261226-221541-b1f977",
+		"a b/c":                  "agent/a-b-c",
+		"":                       "agent/agent",
+		"0123456789abcdefghijklmnopqrstuvwxyzXYZ": "agent/789abcdefghijklmnopqrstuvwxyzXYZ",
+	}
+	for in, want := range cases {
+		if got := agentRecord(in); got != want {
+			t.Errorf("agentRecord(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

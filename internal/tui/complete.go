@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/michelangelogubinelli/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/client"
 )
 
 type menuItem struct {

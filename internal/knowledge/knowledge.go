@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
-	"github.com/michelangelogubinelli/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/prompt"
+	"github.com/minimagate/waffle/internal/tool"
 )
 
 type Skill struct {

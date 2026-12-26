@@ -15,7 +15,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/model"
 )
 
 type ReadTool struct{}

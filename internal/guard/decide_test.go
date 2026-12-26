@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/model"
 )
 
 func TestJudgeDecides(t *testing.T) {

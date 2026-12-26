@@ -8,9 +8,9 @@ import (
 	"unicode"
 
 	"charm.land/lipgloss/v2"
-	"github.com/michelangelogubinelli/waffle/internal/agent"
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/agent"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/tool"
 )
 
 func (m *model) noteBlock(s string) block {

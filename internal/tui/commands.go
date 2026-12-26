@@ -8,11 +8,11 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	wm "github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/session"
-	"github.com/michelangelogubinelli/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/config"
+	wm "github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/tool"
 )
 
 type noteMsg string

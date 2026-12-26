@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
-	"github.com/michelangelogubinelli/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/prompt"
+	"github.com/minimagate/waffle/internal/session"
 )
 
 type Completer func(ctx context.Context, req model.Request) (model.Reply, error)

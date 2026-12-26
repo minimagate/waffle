@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
+	"github.com/minimagate/waffle/internal/prompt"
 )
 
 const repoConfig = `# Waffle settings for this repository, shared with everyone who works on it.

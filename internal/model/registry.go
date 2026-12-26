@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/michelangelogubinelli/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/config"
 )
 
 var TierOrder = []string{"butter", "caramel", "maple"}

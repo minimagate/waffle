@@ -3,8 +3,8 @@ package turn
 import (
 	"strings"
 
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/knowledge"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/knowledge"
 )
 
 func (e *Engine) Commands() []knowledge.Command { return e.opt.Knowledge.Commands() }

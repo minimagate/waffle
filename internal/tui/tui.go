@@ -8,10 +8,10 @@ import (
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	wm "github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/session"
-	"github.com/michelangelogubinelli/waffle/internal/turn"
+	"github.com/minimagate/waffle/internal/client"
+	wm "github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/turn"
 )
 
 type Options struct {

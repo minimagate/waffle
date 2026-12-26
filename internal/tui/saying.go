@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
-	"github.com/michelangelogubinelli/waffle/internal/greetings"
+	"github.com/minimagate/waffle/internal/greetings"
 )
 
 const (

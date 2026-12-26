@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	"github.com/michelangelogubinelli/waffle/internal/fake"
-	"github.com/michelangelogubinelli/waffle/internal/knowledge"
-	"github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/session"
-	"github.com/michelangelogubinelli/waffle/internal/turn"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/fake"
+	"github.com/minimagate/waffle/internal/knowledge"
+	"github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/turn"
 )
 
 type rig struct {

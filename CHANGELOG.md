@@ -2,6 +2,12 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.15
+
+Waffle is public at github.com/minimagate/waffle, under the MIT license. Install it with Homebrew (`brew install minimagate/waffle/waffle`), the install script or `go install`, and keep it current with `waffle -update`. The icon is the pixel waffle from the header.
+
+When a reply ends with a question, Rex shows Waffle as waiting on you rather than done. Each running subagent shows in the tab too, with what it is running. `waffle -setup rex` writes Rex's trust rule, skill and hook in one go, and `waffle -p "task" -json` streams every event as a JSON line, ending with the reply, the session and the cost.
+
 ## 0.10.0-beta.14
 
 Waffle tells the terminal what it is doing, like other coding agents. The tab is named after the session, and Rex shows whether Waffle is working, done, blocked or failed, with what it is running right now or the first line of its reply. After a restart, Rex can bring the session back with `waffle -r <id>` once you trust it with a `resume.trust.waffle` rule.

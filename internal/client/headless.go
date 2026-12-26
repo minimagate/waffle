@@ -53,16 +53,10 @@ func Headless(core Core, in Input, out, errOut io.Writer, verbose bool) int {
 			if t := strings.TrimSpace(text.String()); t != "" {
 				fmt.Fprintln(out, t)
 			}
-			switch ev.End {
-			case EndError:
+			if ev.End == EndError {
 				fmt.Fprintf(errOut, "error: %v\n", ev.Err)
-				return 1
-			case EndCancelled:
-				return 130
-			case EndBlocked:
-				return 3
 			}
-			return 0
+			return exitCode(ev.End)
 		}
 	}
 	return 1

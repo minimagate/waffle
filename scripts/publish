@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version=$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/model/version.go)
+tag=v$version
+out=dist/$version
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse "$tag^{commit}" 2>/dev/null)" ]; then
+  echo "publish: tag $tag the release commit first" >&2
+  exit 1
+fi
+if [ ! -f "$out/SHA256SUMS" ]; then
+  echo "publish: run scripts/release first" >&2
+  exit 1
+fi
+
+git push origin main "$tag"
+
+notes=$(awk -v v="## $version" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md | sed '/./,$!d')
+pre=()
+case $version in *-*) pre=(--prerelease) ;; esac
+gh release create "$tag" "$out"/*.tar.gz "$out/SHA256SUMS" --repo minimagate/waffle --title "Waffle $version" --notes "$notes" "${pre[@]}"
+
+tap=$(mktemp -d)
+trap 'rm -rf "$tap"' EXIT
+gh repo clone minimagate/homebrew-waffle "$tap" -- --quiet
+mkdir -p "$tap/Formula"
+scripts/formula > "$tap/Formula/waffle.rb"
+git -C "$tap" add Formula/waffle.rb
+git -C "$tap" commit --quiet -m "waffle $version"
+git -C "$tap" push --quiet origin HEAD
+
+echo "published waffle $version"

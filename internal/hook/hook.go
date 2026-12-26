@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/config"
 )
 
 type Event string

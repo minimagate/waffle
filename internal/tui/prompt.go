@@ -9,8 +9,8 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/guard"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/guard"
 )
 
 func newInput() textarea.Model {

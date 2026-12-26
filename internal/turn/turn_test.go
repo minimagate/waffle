@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	"github.com/michelangelogubinelli/waffle/internal/fake"
-	"github.com/michelangelogubinelli/waffle/internal/guard"
-	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/fake"
+	"github.com/minimagate/waffle/internal/guard"
+	"github.com/minimagate/waffle/internal/model"
 )
 
 func TestPlainReply(t *testing.T) {

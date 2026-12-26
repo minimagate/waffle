@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -11,15 +12,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	"github.com/michelangelogubinelli/waffle/internal/guard"
-	"github.com/michelangelogubinelli/waffle/internal/knowledge"
-	"github.com/michelangelogubinelli/waffle/internal/memory"
-	"github.com/michelangelogubinelli/waffle/internal/model"
-	"github.com/michelangelogubinelli/waffle/internal/session"
-	"github.com/michelangelogubinelli/waffle/internal/tui"
-	"github.com/michelangelogubinelli/waffle/internal/turn"
+	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/guard"
+	"github.com/minimagate/waffle/internal/knowledge"
+	"github.com/minimagate/waffle/internal/memory"
+	"github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/tui"
+	"github.com/minimagate/waffle/internal/turn"
 )
 
 func main() {
@@ -34,7 +35,10 @@ func run() int {
 		tier       = flag.String("model", "", "tier or provider/model slug for the main agent")
 		plan       = flag.Bool("plan", false, "start in plan mode")
 		verbose    = flag.Bool("v", false, "headless: print tool calls to stderr")
+		jsonOut    = flag.Bool("json", false, "headless: print every event as a JSON line, then a result line")
+		setup      = flag.String("setup", "", "set up an integration and exit: \"rex\" teaches Rex to show, resume and brief Waffle")
 		version    = flag.Bool("version", false, "print the version")
+		upgrade    = flag.Bool("update", false, "replace this binary with the newest release and exit")
 		showPrompt = flag.Bool("print-prompt", false, "print the main agent's system prompt and exit")
 		check      = flag.String("guard", "", "judge one bash command with the guard, as if I had asked for it in -p, and exit")
 		prefill    = flag.String("prefill", "", "start the TUI with this text in the prompt")
@@ -46,6 +50,9 @@ func run() int {
 	if *version {
 		fmt.Println("waffle", model.Version)
 		return 0
+	}
+	if *upgrade {
+		return update()
 	}
 	if *reflect != "" {
 		return reflectSessions(*reflect)
@@ -68,6 +75,9 @@ func run() int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
 		return 2
+	}
+	if *setup != "" {
+		return setUp(*setup, cfg)
 	}
 	ctx := context.Background()
 	var sess *session.Session
@@ -152,6 +162,17 @@ func run() int {
 		if in.Kind != client.Message {
 			fmt.Fprintln(os.Stderr, "waffle: -p takes a message, not a command")
 			return 2
+		}
+		if *jsonOut {
+			code, text := client.Stream(eng, in, os.Stdout)
+			u := eng.Usage()
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
+				"type": "result", "exit": code, "text": text, "session": sess.ID,
+				"usage": map[string]any{"in": u.In, "out": u.Out, "cost": u.Cost},
+			})
+			eng.Close()
+			remember(eng.Memory(), sess)
+			return code
 		}
 		code := client.Headless(eng, in, os.Stdout, os.Stderr, *verbose)
 		if *verbose {

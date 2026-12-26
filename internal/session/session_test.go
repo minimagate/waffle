@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/model"
 )
 
 func call(id string) model.Message {

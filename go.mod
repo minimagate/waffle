@@ -1,4 +1,4 @@
-module github.com/michelangelogubinelli/waffle
+module github.com/minimagate/waffle
 
 go 1.27.5
 

@@ -6,8 +6,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/michelangelogubinelli/waffle/internal/agent"
-	"github.com/michelangelogubinelli/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/agent"
+	"github.com/minimagate/waffle/internal/client"
 )
 
 type liveTool struct {
@@ -74,8 +74,7 @@ func clean(ev client.Event) client.Event {
 func (m *model) onEvent(ev client.Event) tea.Cmd {
 	ev = clean(ev)
 	if ev.Agent != "" {
-		m.onAgentEvent(ev)
-		return nil
+		return m.onAgentEvent(ev)
 	}
 	l := &m.live
 	switch ev.Kind {
@@ -174,7 +173,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 	return nil
 }
 
-func (m *model) onAgentEvent(ev client.Event) {
+func (m *model) onAgentEvent(ev client.Event) tea.Cmd {
 	l := &m.live
 	switch ev.Kind {
 	case client.AgentStart:
@@ -182,10 +181,12 @@ func (m *model) onAgentEvent(ev client.Event) {
 		l.agents[ev.Child] = a
 		l.agentOrder = append(l.agentOrder, ev.Child)
 		m.print(m.sentBlock(a))
+		return m.agentStatus(ev.Child, a, tea.ProgramStateWorking, "")
 	case client.ToolStart:
 		if a, ok := l.agents[ev.Child]; ok {
 			a.steps++
 			a.last = ev.Call
+			return m.agentStatus(ev.Child, a, tea.ProgramStateWorking, m.toolTitle(ev.Call.Name)+" "+sanitize(client.Summary(ev.Call.Name, ev.Call.Args), true))
 		}
 	case client.CallBlocked:
 		m.print(m.blockedBlock(ev.Call, agent.DisplayName(ev.Agent)+": "+ev.Reason, ev.Result != nil && ev.Result.By == "hook", false))
@@ -206,7 +207,9 @@ func (m *model) onAgentEvent(ev client.Event) {
 		if strings.TrimSpace(ev.Text) != "" {
 			m.lastFull = m.agentAnswerBlock(a, ev.Text)
 		}
+		return m.agentStatus(ev.Child, a, tea.ProgramStateClear, "")
 	}
+	return nil
 }
 
 func agentTitle(ev client.Event) string {

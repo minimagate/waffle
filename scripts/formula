@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+version=$(sed -n 's/^var Version = "\(.*\)"$/\1/p' internal/model/version.go)
+sums=dist/$version/SHA256SUMS
+if [ ! -f "$sums" ]; then
+  echo "formula: run scripts/release first; $sums is missing" >&2
+  exit 1
+fi
+sum() { awk -v f="waffle-$version-$1.tar.gz" '$2 == f { print $1 }' "$sums"; }
+url="https://github.com/minimagate/waffle/releases/download/v$version"
+
+cat <<RUBY
+class Waffle < Formula
+  desc "Lean coding agent for the terminal"
+  homepage "https://github.com/minimagate/waffle"
+  version "$version"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "$url/waffle-$version-darwin-arm64.tar.gz"
+      sha256 "$(sum darwin-arm64)"
+    end
+    on_intel do
+      url "$url/waffle-$version-darwin-amd64.tar.gz"
+      sha256 "$(sum darwin-amd64)"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "$url/waffle-$version-linux-arm64.tar.gz"
+      sha256 "$(sum linux-arm64)"
+    end
+    on_intel do
+      url "$url/waffle-$version-linux-amd64.tar.gz"
+      sha256 "$(sum linux-amd64)"
+    end
+  end
+
+  def install
+    bin.install "waffle"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/waffle -version")
+  end
+end
+RUBY

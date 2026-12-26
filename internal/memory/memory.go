@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
+	"github.com/minimagate/waffle/internal/prompt"
 )
 
 const (

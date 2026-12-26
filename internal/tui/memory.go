@@ -3,7 +3,7 @@ package tui
 import (
 	"strings"
 
-	"github.com/michelangelogubinelli/waffle/internal/memory"
+	"github.com/minimagate/waffle/internal/memory"
 )
 
 type memoryView struct {

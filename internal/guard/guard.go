@@ -14,8 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
-	"github.com/michelangelogubinelli/waffle/internal/config"
-	"github.com/michelangelogubinelli/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/tool"
 )
 
 type Mode string

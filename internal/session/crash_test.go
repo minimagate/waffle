@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/model"
 )
 
 func TestOpenAfterCrashMidWrite(t *testing.T) {
