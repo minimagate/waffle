@@ -40,7 +40,7 @@ The TUI is a Bubble Tea program in two parts.
 | `layout.go`, `text.go`, `tint.go` | Indents, text helpers, prompt tinting |
 | `palette.go`, `theme.go` | Every colour, dark and light, and the styles built from them |
 
-Every colour lives in `palette.go`: neutrals with a faint cool undertone, status, diff, accent, the working shimmer (pure grey), the syntax colours for diffs and the order of agent hues. Every hued colour shares the accent's lightness and saturation in OKLCH, except the diff rose and green; gold and light blue sit slightly brighter so they do not turn mustard or teal. `theme.go` turns the palette into styles and a chroma style; nothing else names a colour.
+Every colour lives in `palette.go`: neutrals with a faint cool undertone, status, diff, accent, the working shimmer (pure grey), the syntax colours for diffs and the order of agent hues. Every hued colour shares the accent's lightness and saturation in OKLCH, diff lines included; gold and light blue sit slightly brighter so they do not turn mustard or teal. `theme.go` turns the palette into styles and a chroma style; nothing else names a colour.
 
 Marks: `◆` is the user, `➜` (dimmed) an agent reply, `⏺` a tool call or event coloured by its outcome, `✻` the end of a turn. Each running subagent takes the first free hue, warm first (gold, orange, bourbon, then blue, light blue, pink), for its spinner and name shimmer.
 

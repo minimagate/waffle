@@ -21,7 +21,7 @@ type syntax struct {
 var darkPalette = palette{
 	dim: "#99999d", faint: "#66666a", soft: "#808084", value: "#b3b3b7",
 	ok: "#1cc38a", warn: "#fda431", fail: "#f65b66",
-	add: "#86c9a5", del: "#ec8fa0", addBg: "#1d3b30", delBg: "#4a2530",
+	add: "#32d29c", del: "#fb718c", addBg: "#024331", delBg: "#591d2e",
 	accent: "#7f94f5", box: "#2b2b2e", codeBlock: "#8a8a8e",
 	shimmer: "#999999", glint: "#d6d6d6",
 	syntax: syntax{
@@ -37,7 +37,7 @@ var darkPalette = palette{
 var lightPalette = palette{
 	dim: "#6b6c70", faint: "#95969a", soft: "#7c7d81", value: "#55565a",
 	ok: "#04754b", warn: "#b26401", fail: "#9f0237",
-	add: "#3a7d5e", del: "#b0445e", addBg: "#d5eee0", delBg: "#f8d9e0",
+	add: "#047554", del: "#ad2751", addBg: "#cdf2e0", delBg: "#ffd9e0",
 	accent: "#2f45b8", box: "#f0f0f2", codeBlock: "#58585c",
 	shimmer: "#6b6b6b", glint: "#2e2e2e",
 	syntax: syntax{
