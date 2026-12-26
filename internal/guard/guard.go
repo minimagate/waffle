@@ -214,29 +214,42 @@ func inside(root, path string) bool {
 
 func realPath(p string) string {
 	p = filepath.Clean(p)
-	var rest []string
-	for hops := 0; ; {
-		if r, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(append([]string{r}, rest...)...)
-		}
-		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			target, err := os.Readlink(p)
-			if hops++; err != nil || hops > 40 {
-				return "/dev/null/unresolved"
+	vol := filepath.VolumeName(p)
+	root := vol + string(filepath.Separator)
+	rest := strings.Split(strings.TrimPrefix(p[len(vol):], string(filepath.Separator)), string(filepath.Separator))
+	cur := root
+	for hops := 0; len(rest) > 0; {
+		c := rest[0]
+		rest = rest[1:]
+		switch c {
+		case "", ".":
+			continue
+		case "..":
+			if cur != root {
+				cur = filepath.Dir(cur)
 			}
-			if !filepath.IsAbs(target) {
-				target = filepath.Join(filepath.Dir(p), target)
-			}
-			p = filepath.Clean(target)
 			continue
 		}
-		parent := filepath.Dir(p)
-		if parent == p {
-			return filepath.Join(append([]string{p}, rest...)...)
+		next := filepath.Join(cur, c)
+		fi, err := os.Lstat(next)
+		if err != nil {
+			return filepath.Join(append([]string{next}, rest...)...)
 		}
-		rest = append([]string{filepath.Base(p)}, rest...)
-		p = parent
+		if fi.Mode()&os.ModeSymlink == 0 {
+			cur = next
+			continue
+		}
+		target, err := os.Readlink(next)
+		if hops++; err != nil || hops > 40 {
+			return "/dev/null/unresolved"
+		}
+		if filepath.IsAbs(target) {
+			v := filepath.VolumeName(target)
+			cur, target = v+string(filepath.Separator), target[len(v):]
+		}
+		rest = append(strings.Split(target, string(filepath.Separator)), rest...)
 	}
+	return cur
 }
 
 func resolvePath(cwd, p string) string {

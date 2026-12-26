@@ -126,6 +126,10 @@ func TestNoJudgeBypass(t *testing.T) {
 	_ = os.Symlink("../.zshenv", filepath.Join(repo, "dangling.md"))
 	_ = os.Symlink("../nowhere/deeper", filepath.Join(repo, "gone"))
 	_ = os.Symlink("loop", filepath.Join(repo, "loop"))
+	_ = os.MkdirAll(filepath.Join(repo, "d1", "d2"), 0o755)
+	_ = os.MkdirAll(filepath.Join(repo, "c"), 0o755)
+	_ = os.Symlink("../../c", filepath.Join(repo, "d1", "d2", "a"))
+	_ = os.Symlink("../../LaunchAgents/evil.plist", filepath.Join(repo, "c", "l"))
 	g := New(config.Default().Guard, "repo", nil)
 	gc := Context{Cwd: repo, Root: repo, Git: true, UserMessages: []string{"look at https://go.dev/doc and fix it"}}
 	ctx := context.Background()
@@ -181,7 +185,7 @@ func TestNoJudgeBypass(t *testing.T) {
 			t.Errorf("web_fetch %v allowed by %s without the judge", args, d.By)
 		}
 	}
-	for _, p := range []string{"notes.md", ".GIT/config", ".Git/hooks/pre-commit", "sub/.git/config", "up/victim", "up/new/dir/f", "dangling.md", "gone/f.txt", "loop"} {
+	for _, p := range []string{"notes.md", ".GIT/config", ".Git/hooks/pre-commit", "sub/.git/config", "up/victim", "up/new/dir/f", "dangling.md", "gone/f.txt", "loop", "d1/d2/a/l"} {
 		if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": p}), gc); d.Allow {
 			t.Errorf("write %s allowed by %s", p, d.By)
 		}
