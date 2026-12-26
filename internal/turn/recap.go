@@ -9,7 +9,7 @@ import (
 	"github.com/michelangelogubinelli/waffle/internal/session"
 )
 
-const recapPrompt = `The user stepped away from a coding session and is coming back. Catch them up the way a teammate would at their desk: warm, plain and short.
+const recapPrompt = `The user stepped away from a coding session and is coming back. Catch them up the way a chill teammate would at their desk: easy, warm and short.
 
 Write one or two short sentences, at most 40 words, plain text with no markdown. Start with "You were" and say in everyday words what they were doing and how far it got. If there is an obvious next step, end with a sentence starting "Next," that names it.
 
