@@ -45,11 +45,11 @@ func blank(line string) bool { return strings.TrimSpace(stripANSI(line)) == "" }
 
 func markdownStyle(dark bool) ansi.StyleConfig {
 	cfg := styles.DarkStyleConfig
-	code, inline := "245", "#B1B9F9"
 	if !dark {
 		cfg = styles.LightStyleConfig
-		code, inline = "240", "#5A64C8"
 	}
+	p := paletteFor(dark)
+	code, inline := p.codeBlock, p.accent
 	neutral(reflect.ValueOf(&cfg).Elem())
 	zero := uint(0)
 	cfg.Document.Margin = &zero

@@ -48,10 +48,7 @@ func (m *model) spinner(since time.Time) string {
 }
 
 func (m *model) shimmer(word string, since time.Time) string {
-	base, glint := 0x99, 0xd6
-	if !m.th.dark {
-		base, glint = 0x6b, 0x2e
-	}
+	base, glint := rgb(m.th.shimmer), rgb(m.th.glint)
 	runes := []rune(word)
 	const period, sigma = 2200 * time.Millisecond, 1.6
 	t := float64(time.Since(since)%period) / float64(period)
@@ -60,8 +57,11 @@ func (m *model) shimmer(word string, since time.Time) string {
 	for i, r := range runes {
 		d := float64(i) - pos
 		k := math.Exp(-d * d / (2 * sigma * sigma))
-		v := uint8(math.Round(float64(base) + float64(glint-base)*k))
-		b.WriteString(lipgloss.NewStyle().Foreground(color.RGBA{v, v, v, 0xff}).Render(string(r)))
+		var c [3]uint8
+		for j := range c {
+			c[j] = uint8(math.Round(base[j] + (glint[j]-base[j])*k))
+		}
+		b.WriteString(lipgloss.NewStyle().Foreground(color.RGBA{c[0], c[1], c[2], 0xff}).Render(string(r)))
 	}
 	return b.String()
 }
@@ -82,4 +82,9 @@ func (m *model) workingLine() string {
 		items = items[:len(items)-1]
 	}
 	return margin + m.spinner(m.live.at) + " " + strings.Join(items, sep)
+}
+
+func rgb(c color.Color) [3]float64 {
+	r, g, b, _ := c.RGBA()
+	return [3]float64{float64(r >> 8), float64(g >> 8), float64(b >> 8)}
 }

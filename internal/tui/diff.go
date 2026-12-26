@@ -9,7 +9,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
 )
@@ -71,11 +70,7 @@ func (m *model) highlight(path string, lines []string) [][]span {
 	if lexer == nil {
 		return plain()
 	}
-	name := "monokai"
-	if !m.th.dark {
-		name = "monokailight"
-	}
-	style := styles.Get(name)
+	style := m.th.code
 	it, err := chroma.Coalesce(lexer).Tokenise(nil, strings.Join(lines, "\n")+"\n")
 	if err != nil {
 		return plain()
@@ -188,9 +183,9 @@ func (m *model) diff(diff, path string, w, limit int) string {
 		num, sign := m.th.faint, lipgloss.NewStyle()
 		switch r.kind {
 		case '+':
-			bg, num, sign = m.th.addBg, m.th.ok, m.th.ok
+			bg, num, sign = m.th.addBg, m.th.add, m.th.add
 		case '-':
-			bg, num, sign = m.th.delBg, m.th.fail, m.th.fail
+			bg, num, sign = m.th.delBg, m.th.del, m.th.del
 		}
 		paint := func(st lipgloss.Style) lipgloss.Style {
 			if bg != nil {

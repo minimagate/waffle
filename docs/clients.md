@@ -37,6 +37,9 @@ The TUI is a Bubble Tea program in two parts.
 | `view.go`, `working.go`, `header.go` | The live area |
 | `prompt.go`, `history.go`, `complete.go`, `picker.go` | Typing: keys, history and search, completion of `/`, `@` and `&`, pickers |
 | `commands.go` | Built-in commands |
-| `layout.go`, `text.go`, `theme.go`, `tint.go` | Indents, text helpers, colours |
+| `layout.go`, `text.go`, `tint.go` | Indents, text helpers, prompt tinting |
+| `palette.go`, `theme.go` | Every colour, dark and light, and the styles built from them |
+
+Every colour lives in `palette.go`: neutrals, status, diff, accent, the working shimmer and the syntax colours for diffs. `theme.go` turns the palette into styles and a chroma style; nothing else names a colour.
 
 Commands that need a fresh process, `/new`, `/resume` and `/fork`, quit the TUI with new arguments, and `cmd/waffle` re-executes itself with them. After five idle minutes (`ui.recap`) the TUI asks the helper tier for a one-line recap of where things stand.
