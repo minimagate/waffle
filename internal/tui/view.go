@@ -18,11 +18,6 @@ func (m *model) View() tea.View {
 	parts := m.footer()
 	above := 0
 	groups := m.activity()
-	if len(groups) == 0 && m.picker == nil {
-		if s := m.sayingLine(); s != "" {
-			groups = append(groups, s)
-		}
-	}
 	if m.intro {
 		groups = append([]string{m.liveHeader()}, groups...)
 	}

@@ -90,12 +90,9 @@ func TestOccasions(t *testing.T) {
 		{Moment{Now: local(2027, 1, 4, 9)}, []string{"first monday", "monday morning", "new year's week"}, nil},
 		{Moment{Now: local(2027, 4, 30, 9)}, []string{"month's end"}, nil},
 		{Moment{Now: local(2027, 5, 2, 9), FirstRun: true}, []string{"first run"}, nil},
-		{Moment{Now: local(2027, 5, 2, 9), FirstRun: true, Turns: 1}, nil, []string{"first run"}},
 		{Moment{Now: local(2027, 5, 2, 9), Away: 20 * day}, []string{"long away"}, []string{"away", "first today"}},
 		{Moment{Now: local(2027, 5, 2, 9), Away: 10 * time.Hour}, []string{"first today"}, []string{"away"}},
 		{Moment{Now: local(2027, 5, 2, 23), Away: 2 * time.Hour}, nil, []string{"first today"}},
-		{Moment{Now: local(2027, 5, 2, 23), Session: 4 * time.Hour}, []string{"marathon session", "late and long"}, []string{"long session"}},
-		{Moment{Now: local(2027, 5, 2, 15), LastTurn: 7 * time.Minute}, []string{"long turn"}, []string{"marathon turn"}},
 	}
 	for _, c := range cases {
 		got := active(c.m)
@@ -133,7 +130,7 @@ func TestEveryHourOfTheYearHasAFreshLine(t *testing.T) {
 	start := local(2027, 1, 1, 0)
 	var recent []string
 	for h := 0; h < 366*24; h += 5 {
-		m := Moment{Now: start.Add(time.Duration(h) * time.Hour), Session: time.Duration(h%300) * time.Minute, Turns: h % 30}
+		m := Moment{Now: start.Add(time.Duration(h) * time.Hour), Away: time.Duration(h%500) * time.Hour}
 		line := Pick(m, recent, r)
 		if line == "" || strings.ContainsAny(line, "{}") || len(line) > 72 {
 			t.Fatalf("%v: bad line %q", m.Now, line)

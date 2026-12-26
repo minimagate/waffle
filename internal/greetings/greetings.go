@@ -13,9 +13,6 @@ type Moment struct {
 	South    bool
 	FirstRun bool
 	Away     time.Duration
-	Session  time.Duration
-	Turns    int
-	LastTurn time.Duration
 }
 
 type rule struct {
@@ -80,18 +77,8 @@ func fill(line string, m Moment) string {
 		"{month}", m.Now.Month().String(),
 		"{weekday}", m.Now.Weekday().String(),
 		"{days}", strconv.Itoa(int(m.Away.Hours()/24)),
-		"{hours}", hoursWord(m.Session),
 		"{animal}", lunarAnimal(m.Now),
 	).Replace(line)
-}
-
-var numberWords = []string{"Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"}
-
-func hoursWord(d time.Duration) string {
-	if h := int(d.Hours()); h < len(numberWords) {
-		return numberWords[h]
-	}
-	return strconv.Itoa(int(d.Hours()))
 }
 
 type period int

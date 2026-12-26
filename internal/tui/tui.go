@@ -161,7 +161,7 @@ func (m *model) start() {
 		return
 	}
 	m.started = true
-	m.saying.next(0)
+	m.saying.next()
 	if len(m.opt.Warnings) == 0 && !m.opt.Resumed {
 		m.intro, m.introAt = true, time.Now()
 		return
@@ -207,7 +207,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case printedMsg:
 		m.out.printed()
 	case tickMsg:
-		if !m.busy() {
+		if m.intro {
 			m.saying.drift()
 		}
 		cmds = append(cmds, m.tick(), m.maybeRecap())

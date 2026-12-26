@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.13
+
+The greeting belongs to the opening screen: it sits under the header and stays there in the scrollback once the chat starts, instead of following the prompt.
+
 ## 0.10.0-beta.12
 
 The greeting sits flush left, in line with the prompt mark and the status line.

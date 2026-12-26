@@ -43,8 +43,6 @@ func all(conds ...func(Moment) bool) func(Moment) bool {
 
 func night(m Moment) bool { h := m.Now.Hour(); return h >= 21 || h < 4 }
 
-func greeting(m Moment) bool { return m.Turns == 0 }
-
 type season int
 
 const (
@@ -109,22 +107,14 @@ func lastDayOfMonth(m Moment) bool {
 }
 
 func awayFor(from, to time.Duration) func(Moment) bool {
-	return func(m Moment) bool { return m.Turns == 0 && m.Away >= from && m.Away < to }
+	return func(m Moment) bool { return m.Away >= from && m.Away < to }
 }
 
 func firstToday(m Moment) bool {
-	if m.Turns != 0 || m.Away <= 0 || m.Away >= 3*24*time.Hour {
+	if m.Away <= 0 || m.Away >= 3*24*time.Hour {
 		return false
 	}
 	return !sameDay(m.Now, m.Now.Add(-m.Away))
-}
-
-func sessionLonger(d time.Duration) func(Moment) bool {
-	return func(m Moment) bool { return m.Session >= d }
-}
-
-func lastTurnLonger(from, to time.Duration) func(Moment) bool {
-	return func(m Moment) bool { return m.LastTurn >= from && m.LastTurn < to }
 }
 
 const day = 24 * time.Hour
@@ -149,7 +139,7 @@ var anytime = []string{
 }
 
 var rules = []rule{
-	{"first run", 1000, func(m Moment) bool { return m.FirstRun && greeting(m) }, []string{
+	{"first run", 1000, func(m Moment) bool { return m.FirstRun }, []string{
 		"Welcome. The iron is warm and the batter's ready.",
 		"Hello. Pull up a chair, we'll figure it out together.",
 		"First waffle of many, I hope.",
@@ -169,35 +159,6 @@ var rules = []rule{
 		"First session of the day. No rush.",
 		"Morning. Let's start with something small.",
 		"A new day, a clean iron.",
-	}},
-
-	{"long turn", 10, lastTurnLonger(5*time.Minute, 15*time.Minute), []string{
-		"That was a long one. Worth the wait, I hope.",
-		"Slow bake, golden edges.",
-		"Long turn done. Take a breath.",
-	}},
-	{"marathon turn", 14, lastTurnLonger(15*time.Minute, 1<<62), []string{
-		"That took a while. Thanks for your patience.",
-		"A marathon of a turn. Time to look it over.",
-	}},
-	{"long session", 6, all(sessionLonger(90*time.Minute), func(m Moment) bool { return m.Session < 3*time.Hour }), []string{
-		"Over an hour and a half in. A stretch might help.",
-		"Long session. Water, maybe?",
-		"You've been at it a while. Steady work.",
-	}},
-	{"marathon session", 12, sessionLonger(3 * time.Hour), []string{
-		"{hours} hours in. You've earned a break.",
-		"Marathon session. Remember to eat something.",
-		"{hours} hours. Your back would like a stretch.",
-	}},
-	{"many turns", 5, func(m Moment) bool { return m.Turns >= 25 }, []string{
-		"Lots of back and forth. We're getting somewhere.",
-		"Many turns in. Good rhythm.",
-	}},
-	{"late and long", 10, all(sessionLonger(45*time.Minute), at(lateNight, smallHours)), []string{
-		"It's late and you've been going a while. Tomorrow is fine too.",
-		"The best ideas sometimes wait until morning.",
-		"Late, and deep in it. Save, then sleep?",
 	}},
 
 	{"small hours", 3, at(smallHours), []string{

@@ -7,7 +7,7 @@ import (
 
 func (m *model) headerBlock() block {
 	text := m.header(m.th.bold.Render("Waffle"))
-	return func(int) string { return text }
+	return func(w int) string { return m.withGreeting(text, 1, w) }
 }
 
 func (m *model) header(name string) string {
@@ -30,8 +30,9 @@ const introShimmer = 4400 * time.Millisecond
 func (m *model) shimmering() bool { return m.intro && time.Since(m.introAt) < introShimmer }
 
 func (m *model) liveHeader() string {
-	if !m.shimmering() {
-		return m.header(m.th.bold.Render("Waffle"))
+	name := m.th.bold.Render("Waffle")
+	if m.shimmering() {
+		name = m.shimmer("Waffle", m.introAt)
 	}
-	return m.header(m.shimmer("Waffle", m.introAt))
+	return m.withGreeting(m.header(name), float64(time.Since(m.saying.at))/float64(sayingFade), m.width)
 }
