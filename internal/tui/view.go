@@ -29,14 +29,9 @@ func (m *model) View() tea.View {
 	v := tea.NewView(strings.Join(parts, "\n") + m.out.parity())
 	v.Cursor = m.promptCursor(above)
 	v.ReportFocus = true
-	v.WindowTitle = "Waffle · " + m.eng.Repo().Name
-	state := tea.ProgramStateIdle
-	if m.busy() {
-		state = tea.ProgramStateWorking
-	} else if m.live.blocked {
-		state = tea.ProgramStateBlocked
-	}
-	v.ProgramStatus = &tea.ProgramStatus{State: state, App: "waffle"}
+	v.WindowTitle = m.windowTitle()
+	v.ProgramStatus = m.programStatus()
+	v.ProgramResume = m.programResume()
 	return v
 }
 

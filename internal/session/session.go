@@ -61,6 +61,7 @@ const (
 	MarkMode   MarkerType = "mode"
 	MarkModel  MarkerType = "model"
 	MarkUsage  MarkerType = "usage"
+	MarkTitle  MarkerType = "title"
 )
 
 type MarkerData struct {
@@ -246,7 +247,8 @@ func List(dataDir, cwd string) ([]Info, error) {
 		}
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 0, 1<<20), 1<<26)
-		for i := 0; sc.Scan() && i < 40; i++ {
+		named := false
+		for i := 0; sc.Scan() && i < 200 && !named; i++ {
 			var en Entry
 			if json.Unmarshal(sc.Bytes(), &en) != nil {
 				continue
@@ -262,11 +264,16 @@ func List(dataDir, cwd string) ([]Info, error) {
 				}
 				continue
 			}
-			if en.Kind == Message {
+			switch en.Kind {
+			case Marker:
+				var md MarkerData
+				if json.Unmarshal(en.Data, &md) == nil && md.Type == MarkTitle && md.Text != "" {
+					info.Title, named = firstLine(md.Text, 70), true
+				}
+			case Message:
 				var m model.Message
-				if json.Unmarshal(en.Data, &m) == nil && m.Role == model.User && m.Said() != "" {
+				if info.Title == "" && json.Unmarshal(en.Data, &m) == nil && m.Role == model.User && m.Said() != "" {
 					info.Title = firstLine(m.Said(), 70)
-					break
 				}
 			}
 		}

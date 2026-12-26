@@ -84,9 +84,11 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		l.working, l.blocked, l.compacting = true, false, false
 		l.at, l.base, l.outChars = time.Now(), m.eng.Usage(), 0
 		l.verb = pickVerb(l.verb)
+		m.seen()
 		if ev.Text != "" {
 			m.echo(ev.Text)
 		}
+		return m.askTitle()
 	case client.Steered:
 		m.flushText()
 		if ev.Text != "" {
@@ -132,6 +134,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		l.dropTool(ev.Call.ID)
 		hook := ev.Result != nil && ev.Result.By == "hook"
 		l.blocked = !hook
+		m.term.block = "Blocked " + m.callText(ev.Call) + ": " + ev.Reason
 		m.print(m.blockedBlock(ev.Call, ev.Reason, hook, true))
 	case client.Notice:
 		m.flushText()
@@ -147,6 +150,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		m.flushText()
 		l.working, l.compacting, l.todo = false, false, ""
 		l.tools, l.order = map[string]*liveTool{}, nil
+		m.turnEnded(ev.End, ev.Err)
 		switch ev.End {
 		case client.EndError:
 			m.print(m.errorBlock(errText(ev.Err)))

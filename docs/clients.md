@@ -35,6 +35,7 @@ The TUI is a Bubble Tea program in two parts.
 | `blocks.go`, `diff.go`, `markdown.go`, `recap.go`, `memory.go` | Rendering each kind of block |
 | `transcript.go`, `output.go` | Printing to scrollback and synced output |
 | `view.go`, `working.go`, `header.go` | The live area |
+| `status.go` | What the terminal is told: the tab title, the program status and the resume command |
 | `prompt.go`, `history.go`, `complete.go`, `picker.go` | Typing: keys, history and search, completion of `/`, `@` and `&`, pickers |
 | `commands.go` | Built-in commands |
 | `layout.go`, `text.go`, `tint.go` | Indents, text helpers, prompt tinting |
@@ -45,3 +46,19 @@ Every colour lives in `palette.go`: neutrals with a faint cool undertone, status
 Marks: `◆` is the user, `➜` (dimmed) an agent reply, `⏺` a tool call or event coloured by its outcome, `✻` the end of a turn. Each running subagent takes the first free hue, warm first (gold, orange, bourbon, then blue, light blue, pink), for its spinner and name shimmer.
 
 Commands that need a fresh process, `/new`, `/resume` and `/fork`, quit the TUI with new arguments, and `cmd/waffle` re-executes itself with them. After five idle minutes (`ui.recap`) the TUI asks the helper tier for a one-line recap of where things stand.
+
+## The terminal
+
+Waffle tells the terminal what it is doing, the way other coding agents do, so a terminal like Rex can show it in its tabs and session list.
+
+- **Tab title.** At the first message the helper tier names the session in a few words and saves the name as a `title` marker; until then the title is `Waffle · <repo>`. A resumed session keeps its name, and one from before names was introduced is named on resume. `session.List` shows the name in the `/resume` picker, falling back to the first message.
+- **Program status** ([OSC 7501](https://www.superlogical.com/rex/docs/build/program-status)), as `app=waffle`: `working` with what is happening now (the running tool call, else the active todo, a subagent, compacting, writing or thinking), `done` with the first line of the reply once a turn ends, `error` with the error, and `blocked` (permission) when the guard blocked a call in the last turn. A key press or the pane gaining focus turns `done` and `error` back to `idle`; a cancelled turn is `idle`.
+- **Resume** ([OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume)): when the terminal sets `OSC7577_TOKEN`, Waffle reports `waffle -r <session>` in its directory, again after `/new`, `/resume` and `/fork`, and clears it on `/exit` or a double Ctrl+C. It takes the token out of its own environment at start, so tools, hooks, MCP servers and memory reflection never see it. Rex resumes only programs it trusts: `rex.set("resume.trust.waffle", { command = { "waffle", "-r", rex.match.name } })` in `init.lua`.
+- **Resuming by hand.** A clean exit prints `waffle -r <session>`. `waffle -r` with no id opens the `/resume` picker for the directory, `waffle -c` continues the latest session there, and `waffle -r last` the latest anywhere.
+- **The agent knows it is in Rex** the way Claude Code does, with two pieces of user config: Rex's skill stub as `~/.waffle/core/rex/SKILL.md` (copy the one `rex skill setup` writes for Claude Code), and a `session_start` hook whose output joins the prompt:
+
+```toml
+[[hooks]]
+event = "session_start"
+command = "[ -z \"$REX_BLOCK\" ] || rex __internal session-start --agent waffle --feature-session-naming=false 2>/dev/null || true"
+```

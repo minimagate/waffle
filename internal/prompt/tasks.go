@@ -1,5 +1,9 @@
 package prompt
 
+const Title = `Name this coding session for the user's terminal tab, so they can tell it apart from their other sessions at a glance.
+
+Reply with only the name: 2 to 6 words, sentence case, no quotes and no final period. Say what the work is about, such as "Fix the login redirect" or "Billing export to CSV". When the session has no real task yet, name what the user asked.`
+
 const Recap = `The user stepped away from a coding session and is coming back. Catch them up warmly and briefly.
 
 Write one or two short sentences, at most 40 words, plain text. Start with "You were" and say what they were doing and how far it got. If there is an obvious next step, end with a sentence starting "Next," that names it. Talk about the work, not the machinery: no paths, flags or tool names unless one is the point. ` + plain

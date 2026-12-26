@@ -149,3 +149,27 @@ func TestPrunedKeepsShortAndAgentResults(t *testing.T) {
 		t.Fatalf("image %+v", m.Blocks[3])
 	}
 }
+
+func TestListPrefersTheSessionTitle(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Create(dir, Meta{Cwd: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = s.AppendMessage(model.UserText("can you look at why the login page sends me back home"))
+	list, _ := List(dir, dir)
+	if len(list) != 1 || list[0].Title != "can you look at why the login page sends me back home" {
+		t.Fatalf("got %+v, want the first message before a title exists", list)
+	}
+	_, _ = s.Append(Marker, MarkerData{Type: MarkTitle, Text: "Fix the login redirect"})
+	_, _ = s.AppendMessage(call("c1"))
+	_, _ = s.AppendMessage(result("c1"))
+	list, _ = List(dir, dir)
+	if len(list) != 1 || list[0].Title != "Fix the login redirect" {
+		t.Fatalf("got %+v, want the saved title", list)
+	}
+	if got := len(s.Messages()); got != 3 {
+		t.Fatalf("the title marker changed the messages: got %d, want 3", got)
+	}
+	s.Close()
+}

@@ -29,7 +29,7 @@ func main() {
 func run() int {
 	var (
 		prompt     = flag.String("p", "", "run one turn headless and print the answer")
-		resume     = flag.String("r", "", "resume a session by id, or \"last\"")
+		resume     = flag.String("r", "", "resume a session by id, or \"last\"; alone, pick one")
 		cont       = flag.Bool("c", false, "continue the latest session in this directory")
 		tier       = flag.String("model", "", "tier or provider/model slug for the main agent")
 		plan       = flag.Bool("plan", false, "start in plan mode")
@@ -40,7 +40,9 @@ func run() int {
 		prefill    = flag.String("prefill", "", "start the TUI with this text in the prompt")
 		reflect    = flag.String("reflect", "", "update memory from a finished session; waffle runs this by itself")
 	)
-	flag.Parse()
+	flagArgs, pick := bareResume(os.Args[1:])
+	_ = flag.CommandLine.Parse(flagArgs)
+	resumeToken := tui.TakeResumeToken()
 	if *version {
 		fmt.Println("waffle", model.Version)
 		return 0
@@ -160,7 +162,7 @@ func run() int {
 		remember(eng.Memory(), sess)
 		return code
 	}
-	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines(), Recap: cfg.UI.RecapAfter()})
+	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines(), Recap: cfg.UI.RecapAfter(), Resume: resumeToken, Pick: pick})
 	eng.Close()
 	remember(eng.Memory(), sess)
 	if next == nil {
@@ -176,7 +178,7 @@ func run() int {
 	if *tier != "" {
 		args = append(args, "-model", *tier)
 	}
-	if err := syscall.Exec(self, append(args, next...), os.Environ()); err != nil {
+	if err := syscall.Exec(self, append(args, next...), tui.ResumeEnv(resumeToken)); err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
 		return 1
 	}
@@ -234,4 +236,16 @@ func reflectSessions(id string) int {
 		}
 	}
 	return code
+}
+
+func bareResume(args []string) ([]string, bool) {
+	for i, a := range args {
+		if a == "--" {
+			break
+		}
+		if (a == "-r" || a == "--r") && (i == len(args)-1 || strings.HasPrefix(args[i+1], "-")) {
+			return append(append([]string{}, args[:i]...), args[i+1:]...), true
+		}
+	}
+	return args, false
 }

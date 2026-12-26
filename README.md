@@ -13,7 +13,7 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 | Model | A tier (butter, caramel, maple) pointing at an OpenAI-compatible endpoint | `internal/model` |
 | Agent | Instructions, a tier and a tool list; the main agent and every subagent | `internal/agent` |
 | Knowledge | What Waffle knows: instructions, skills, commands | `internal/knowledge` |
-| Prompt | The main prompt and the prompts for agents, recaps, memory, compaction, pages and repo setup, in one place; the judge's prompt stays with the guard | `internal/prompt` |
+| Prompt | The main prompt and the prompts for agents, recaps, session titles, memory, compaction, pages and repo setup, in one place; the judge's prompt stays with the guard | `internal/prompt` |
 | Memory | Notes, the journal and the reflection that keeps them current | `internal/memory` |
 | Tool | A named action with a schema and an effect: built in, or from an MCP server | `internal/tool`, `internal/mcp` |
 | Session | The append-only JSONL tree of what happened, with snapshots and a scratchpad | `internal/session` |
@@ -40,10 +40,11 @@ The defaults read three keys from the environment:
 
 ## Using it
 
-- `waffle` opens the TUI; `waffle -p "task"` runs one turn headless; `-c` continues, `-r id` resumes.
+- `waffle` opens the TUI; `waffle -p "task"` runs one turn headless; `-c` continues, `-r id` resumes, and `-r` alone picks a session to resume. Each session is named by the helper tier at its first message, and a clean exit prints the command that resumes it.
 - Enter sends. While Waffle works, Enter steers the current turn and Alt+Enter queues a follow-up; Esc stops and puts queued messages back in the prompt.
 - `!cmd` runs a command yourself, `&path` attaches a file, `@agent task` sends an agent, `/jobs` lists agents and background commands, `/stop [id]` stops them, `/help` lists commands.
 - The transcript prints into the terminal's scrollback and stays: replies stream paragraph by paragraph, thinking prints as a short faint note once it ends (ctrl+o shows it all), edits show a syntax-highlighted diff. Waffle checks in with you while it works instead of chaining silent tool calls.
+- In a terminal that supports it, such as Rex, the tab shows a short name for the session and whether Waffle is working, done or blocked, and what it is doing; after a restart the terminal can bring the session back. See [docs/clients.md](docs/clients.md#the-terminal).
 - `/waffle` sets a repo up: it creates `.waffle/` (config, agents, commands, skills) and has the agent write `WAFFLE.md` from the code. Waffle reads `AGENTS.md` (or `CLAUDE.md`) first, then `WAFFLE.md` for what is specific to Waffle.
 
 ## Config

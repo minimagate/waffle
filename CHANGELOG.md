@@ -2,6 +2,12 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.14
+
+Waffle tells the terminal what it is doing, like other coding agents. The tab is named after the session, and Rex shows whether Waffle is working, done, blocked or failed, with what it is running right now or the first line of its reply. After a restart, Rex can bring the session back with `waffle -r <id>` once you trust it with a `resume.trust.waffle` rule.
+
+Sessions are named by a model call at the first message, and the name is saved: it shows in the tab and in the `/resume` picker, and survives a resume. `waffle -r` with no id opens the picker, and quitting prints `waffle -r <id>` so you can come back. With Rex's skill and its `session_start` hook in your config, Waffle knows it runs in Rex, like Claude Code.
+
 ## 0.10.0-beta.13
 
 The greeting belongs to the opening screen: it sits under the header and stays there in the scrollback once the chat starts, instead of following the prompt.

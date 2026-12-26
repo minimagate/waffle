@@ -45,6 +45,32 @@ func (e *Engine) Recap(ctx context.Context) (string, error) {
 	return strings.TrimSpace(reply.Text), nil
 }
 
+func (e *Engine) Title(ctx context.Context) (string, error) {
+	msgs := e.opt.Session.Messages()
+	if len(msgs) == 0 {
+		return "", nil
+	}
+	m, err := e.opt.Registry.Resolve(ctx, config.HelperTier)
+	if err != nil {
+		return "", err
+	}
+	reply, err := m.Complete(ctx, model.Request{
+		System:   prompt.Title,
+		Messages: []model.Message{model.UserText("<session>\n" + latest(session.Render(msgs, 400), 8000) + "</session>")},
+		Session:  e.opt.Session.ID + "-title",
+		Effort:   lowEffort(m),
+	})
+	e.addUsage(m, reply.Usage, false)
+	if err != nil {
+		return "", err
+	}
+	title, _, _ := strings.Cut(strings.Trim(strings.TrimSpace(reply.Text), "\"'`."), "\n")
+	if title = strings.TrimSpace(title); title != "" {
+		_, err = e.opt.Session.Append(session.Marker, session.MarkerData{Type: session.MarkTitle, Text: title})
+	}
+	return title, err
+}
+
 func (e *Engine) askPage(ctx context.Context, question, page string) (string, error) {
 	m, err := e.opt.Registry.Resolve(ctx, config.HelperTier)
 	if err != nil {

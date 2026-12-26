@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/michelangelogubinelli/waffle/internal/client"
 	wm "github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/michelangelogubinelli/waffle/internal/session"
 	"github.com/michelangelogubinelli/waffle/internal/turn"
 )
 
@@ -22,6 +23,8 @@ type Options struct {
 	Prefill  string
 	Thinking int
 	Recap    time.Duration
+	Resume   string
+	Pick     bool
 }
 
 type eventsMsg []client.Event
@@ -41,6 +44,7 @@ type model struct {
 	sent          map[string]string
 	returned      int
 	titles        map[string]string
+	term          terminalStatus
 
 	out      transcript
 	intro    bool
@@ -63,11 +67,17 @@ func Run(eng *turn.Engine, opt Options) (int, []string) {
 	m := newModel(eng, opt)
 	fmt.Print(clearAll)
 	out := &syncedOutput{File: os.Stdout}
-	_, err := tea.NewProgram(m, tea.WithOutput(out)).Run()
+	_, err := tea.NewProgram(m, tea.WithOutput(out), tea.WithEnvironment(ResumeEnv(opt.Resume))).Run()
 	out.release()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
 		return 1, nil
+	}
+	if m.next == nil {
+		clearResume(opt.Resume)
+		if len(eng.Session().Messages()) > 0 {
+			fmt.Println(m.th.faint.Render("Resume this session with: waffle -r " + eng.Session().ID))
+		}
 	}
 	return 0, m.next
 }
@@ -87,6 +97,7 @@ func newModel(eng *turn.Engine, opt Options) *model {
 		sent:    map[string]string{},
 		titles:  map[string]string{},
 	}
+	m.term.title = eng.Session().LastMarker(session.MarkTitle, "")
 	m.setTheme(true)
 	if opt.Prefill != "" {
 		m.input.SetValue(opt.Prefill)
@@ -122,7 +133,11 @@ func (m *model) busy() bool {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.wait(), m.tick(), tea.RequestBackgroundColor)
+	var title tea.Cmd
+	if m.opt.Resumed {
+		title = m.askTitle()
+	}
+	return tea.Batch(m.wait(), m.tick(), tea.RequestBackgroundColor, title)
 }
 
 func (m *model) tick() tea.Cmd {
@@ -162,6 +177,9 @@ func (m *model) start() {
 	}
 	m.started = true
 	m.saying.next()
+	if m.opt.Pick {
+		defer m.pickSession()
+	}
 	if len(m.opt.Warnings) == 0 && !m.opt.Resumed {
 		m.intro, m.introAt = true, time.Now()
 		return
@@ -202,6 +220,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, m.out.reflow(msg, m.width))
 	case tea.FocusMsg:
 		m.focused = true
+		m.seen()
 	case tea.BlurMsg:
 		m.focused = false
 	case printedMsg:
@@ -213,6 +232,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, m.tick(), m.maybeRecap())
 	case recapMsg:
 		m.onRecap(msg)
+	case titleMsg:
+		m.onTitle(msg)
 	case eventsMsg:
 		for _, ev := range msg {
 			cmds = append(cmds, m.onEvent(ev))
@@ -243,6 +264,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.recap.idle.IsZero() && !m.recap.asked {
 			m.recap.idle = time.Now()
 		}
+		m.seen()
 		cmds = append(cmds, m.onKeyPress(msg))
 	default:
 		var c tea.Cmd
