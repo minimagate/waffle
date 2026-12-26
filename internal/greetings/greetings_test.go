@@ -31,18 +31,40 @@ func TestTurningsLandOnTheRightDay(t *testing.T) {
 }
 
 func TestMoonPhases(t *testing.T) {
-	for _, full := range []time.Time{
-		time.Date(2024, 1, 25, 17, 54, 0, 0, time.UTC),
-		time.Date(2026, 12, 24, 1, 28, 0, 0, time.UTC),
-		time.Date(2030, 6, 15, 18, 41, 0, 0, time.UTC),
-	} {
-		if !fullMoon(full) {
-			t.Errorf("%v should be a full moon, age %.2f", full, moonAge(full))
+	cases := []struct {
+		at   time.Time
+		full bool
+	}{
+		{time.Date(2024, 1, 25, 17, 54, 0, 0, time.UTC), true},
+		{time.Date(2024, 4, 8, 18, 21, 0, 0, time.UTC), false},
+		{time.Date(2026, 12, 24, 1, 28, 0, 0, time.UTC), true},
+	}
+	for _, c := range cases {
+		got := nearestPhase(c.at.Add(5*24*time.Hour), c.full)
+		if d := absDur(got.Sub(c.at)); d > 10*time.Minute {
+			t.Errorf("phase near %v: got %v", c.at, got)
+		}
+		if c.full && (!fullMoon(c.at) || newMoon(c.at)) || !c.full && (!newMoon(c.at) || fullMoon(c.at)) {
+			t.Errorf("%v: wrong phase flags", c.at)
 		}
 	}
-	eclipse := time.Date(2024, 4, 8, 18, 21, 0, 0, time.UTC)
-	if !newMoon(eclipse) || fullMoon(eclipse) {
-		t.Errorf("%v should be a new moon, age %.2f", eclipse, moonAge(eclipse))
+}
+
+func TestLunarNewYear(t *testing.T) {
+	want := map[int]string{
+		2020: "01-25 Rat", 2021: "02-12 Ox", 2022: "02-01 Tiger", 2023: "01-22 Rabbit",
+		2024: "02-10 Dragon", 2025: "01-29 Snake", 2026: "02-17 Horse", 2027: "02-06 Goat",
+		2028: "01-26 Monkey", 2029: "02-13 Rooster", 2030: "02-03 Dog", 2031: "01-23 Pig",
+		2032: "02-11 Rat", 2033: "01-31 Ox", 2034: "02-19 Tiger", 2035: "02-08 Rabbit", 2036: "01-28 Dragon",
+	}
+	for year, w := range want {
+		day := lunarNewYearOf(year)
+		if got := day.Format("01-02") + " " + lunarAnimal(day); got != w {
+			t.Errorf("%d: got %s, want %s", year, got, w)
+		}
+	}
+	if got := lunarAnimal(time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)); got != "Horse" {
+		t.Errorf("before the new year the animal is still the old one, got %s", got)
 	}
 }
 

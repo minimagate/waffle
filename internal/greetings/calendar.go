@@ -91,32 +91,10 @@ func afterTurning(north, south turning, from, to int) func(Moment) bool {
 	}
 }
 
-var lunarNewYears = map[int]struct {
-	day    time.Time
-	animal string
-}{
-	2027: {time.Date(2027, 2, 6, 0, 0, 0, 0, time.UTC), "Goat"},
-	2028: {time.Date(2028, 1, 26, 0, 0, 0, 0, time.UTC), "Monkey"},
-	2029: {time.Date(2029, 2, 13, 0, 0, 0, 0, time.UTC), "Rooster"},
-	2030: {time.Date(2030, 2, 3, 0, 0, 0, 0, time.UTC), "Dog"},
-	2031: {time.Date(2031, 1, 23, 0, 0, 0, 0, time.UTC), "Pig"},
-	2032: {time.Date(2032, 2, 11, 0, 0, 0, 0, time.UTC), "Rat"},
-	2033: {time.Date(2033, 1, 31, 0, 0, 0, 0, time.UTC), "Ox"},
-	2034: {time.Date(2034, 2, 19, 0, 0, 0, 0, time.UTC), "Tiger"},
-	2035: {time.Date(2035, 2, 8, 0, 0, 0, 0, time.UTC), "Rabbit"},
-	2036: {time.Date(2036, 1, 28, 0, 0, 0, 0, time.UTC), "Dragon"},
-}
-
 func lunarDaysIn(m Moment) int {
-	ny, ok := lunarNewYears[m.Now.Year()]
-	if !ok {
-		return -1
-	}
 	y, mo, d := m.Now.Date()
-	return int(time.Date(y, mo, d, 0, 0, 0, 0, time.UTC).Sub(ny.day).Hours() / 24)
+	return int(time.Date(y, mo, d, 0, 0, 0, 0, time.UTC).Sub(lunarNewYearOf(y)).Hours() / 24)
 }
-
-func lunarAnimal(t time.Time) string { return lunarNewYears[t.Year()].animal }
 
 func lunarNewYear(from, to int) func(Moment) bool {
 	return func(m Moment) bool { d := lunarDaysIn(m); return d >= from && d <= to }
