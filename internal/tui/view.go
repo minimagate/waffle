@@ -17,20 +17,21 @@ func (m *model) View() tea.View {
 	}
 	parts := m.footer()
 	above := 0
-	groups := m.activity()
-	if m.intro {
-		groups = append([]string{m.liveHeader()}, groups...)
-	}
-	if len(groups) > 0 {
+	if groups := m.activity(); len(groups) > 0 {
 		live := strings.Join(groups, "\n\n") + "\n"
 		above = strings.Count(live, "\n") + 1
 		parts = append([]string{live}, parts...)
 	}
 	body := strings.Join(parts, "\n")
-	if pad := m.height - m.out.rows - strings.Count(body, "\n") - 1; pad > 0 && !m.out.blank {
-		body = strings.Repeat("\n", pad) + body
-		above += pad
+	top := ""
+	if m.intro {
+		top = m.liveHeader() + "\n\n"
 	}
+	if pad := m.height - m.out.rows - strings.Count(top+body, "\n") - 1; pad > 0 && !m.out.blank {
+		top += strings.Repeat("\n", pad)
+	}
+	body = top + body
+	above += strings.Count(top, "\n")
 	v := tea.NewView(body + m.out.parity())
 	v.Cursor = m.promptCursor(above)
 	v.ReportFocus = true
