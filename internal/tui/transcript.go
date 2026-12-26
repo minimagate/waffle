@@ -25,7 +25,6 @@ type transcript struct {
 	width    int
 	gen      int
 	blank    bool
-	rows     int
 }
 
 func (t *transcript) add(b block) { t.queue = append(t.queue, b) }
@@ -57,7 +56,7 @@ func (t *transcript) resized(width int) tea.Cmd {
 	}
 	gen := t.gen
 	settle := tea.Tick(reflowDelay, func(time.Time) tea.Msg { return reflowMsg(gen) })
-	t.blank, t.rows = true, 0
+	t.blank = true
 	return tea.Batch(clearScreen(), settle)
 }
 
@@ -71,7 +70,7 @@ func (t *transcript) reflow(gen reflowMsg, width int) tea.Cmd {
 	t.blocks = append(t.blocks, t.queue...)
 	t.queue = nil
 	t.width = width
-	t.blank, t.rows = false, 0
+	t.blank = false
 	return tea.Sequence(clearScreen(), t.println(render(t.blocks, width)))
 }
 
@@ -85,7 +84,6 @@ func clearScreen() tea.Cmd {
 
 func (t *transcript) println(text string) tea.Cmd {
 	t.printing = true
-	t.rows += strings.Count(text, "\n") + 1
 	return tea.Sequence(tea.Println(text), func() tea.Msg { return printedMsg{} })
 }
 
