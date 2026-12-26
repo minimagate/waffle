@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.6
+
+Links in replies are drawn in the deep blue accent with no underline, and stay clickable.
+
 ## 0.10.0-beta.5
 
 The header sits one column in from the left edge, so the waffle no longer touches the side of the window.

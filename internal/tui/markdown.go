@@ -61,6 +61,12 @@ func markdownStyle(dark bool) ansi.StyleConfig {
 	cfg.CodeBlock.Color = &code
 	cfg.CodeBlock.Chroma = nil
 	cfg.CodeBlock.Theme = ""
+	off := false
+	for _, s := range []*ansi.StylePrimitive{&cfg.Link, &cfg.LinkText} {
+		s.Color = &inline
+		s.Underline = &off
+		s.Bold = &off
+	}
 	cfg.H1.Prefix = "# "
 	cfg.H1.Suffix = ""
 	return cfg
