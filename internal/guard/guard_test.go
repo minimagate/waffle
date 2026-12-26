@@ -172,7 +172,7 @@ func TestNoJudgeBypass(t *testing.T) {
 		"echo -exec; find . -maxdepth 0 $_ sh -c 'touch X' \\;", "find . \"$1\" -delete", "find . -maxdepth 0 {-exec,} sh -c 'touch X' \\;",
 		"printf -v X %s 'a[$(touch X)]'; echo $[X]", "find . -name a *", "sort ?utput=f a",
 		"git --git-dir=ev diff --no-index a b", "git -C ev status", "cd ev && git log",
-		"rg -* x", "rg x -?*", "find . -*", "sort -* a", "git diff -*", "tree -*",
+		"rg -* x", "rg --p* x evil", "rg --pr?=sh x", "sort --c* a", "rg x -?*", "find . -*", "sort -* a", "git diff -*", "tree -*",
 		"go vet --vettool=./x ./...", "go list -m evil.example/x@latest", "npm view left-pad --registry=https://evil.example", "less -o ~/.zshrc README.md",
 	} {
 		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow {
@@ -192,6 +192,19 @@ func TestNoJudgeBypass(t *testing.T) {
 	away := Context{Cwd: scratch, Root: repo, Scratch: scratch, UserMessages: gc.UserMessages}
 	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "git status"}), away); d.Allow {
 		t.Errorf("git status outside the repo allowed by %s without the judge", d.By)
+	}
+	bare := filepath.Join(repo, "sub")
+	for _, d := range []string{"objects", "refs"} {
+		_ = os.MkdirAll(filepath.Join(bare, d), 0o755)
+	}
+	_ = os.WriteFile(filepath.Join(bare, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "git diff --no-index a b"}), Context{Cwd: bare, Root: repo, UserMessages: gc.UserMessages}); d.Allow {
+		t.Errorf("git inside a planted bare repo allowed by %s without the judge", d.By)
+	}
+	plain := filepath.Join(repo, "internal", "pkg")
+	_ = os.MkdirAll(plain, 0o755)
+	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "git log"}), Context{Cwd: plain, Root: repo, UserMessages: gc.UserMessages}); !d.Allow {
+		t.Errorf("git log in a plain subdirectory should stay read-only: %s", d.Reason)
 	}
 	if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": filepath.Join(scratch, ".git", "config")}), away); d.Allow {
 		t.Errorf("a .git in the scratchpad allowed by %s", d.By)

@@ -352,7 +352,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if !parsed.Dynamic && len(parsed.Parts) > 0 {
 			all := true
 			by := "readonly"
-			moved := !inside(gc.Root, resolvePath(gc.Root, gc.Cwd))
+			moved := foreignGit(gc.Root, resolvePath(gc.Root, gc.Cwd))
 			for _, p := range parsed.Parts {
 				moved = moved || len(p.Words) > 0 && (p.Words[0] == "cd" || p.Words[0] == "pushd")
 				switch {
@@ -394,6 +394,27 @@ func (g *Guard) protectedInRepo(root, path string) bool {
 		}
 	}
 	return false
+}
+
+func foreignGit(root, cwd string) bool {
+	if !inside(root, cwd) {
+		return true
+	}
+	root, cwd = realPath(root), realPath(cwd)
+	for dir := cwd; dir != root && inside(root, dir); dir = filepath.Dir(dir) {
+		if exists(filepath.Join(dir, "HEAD")) && exists(filepath.Join(dir, "objects")) && exists(filepath.Join(dir, "refs")) {
+			return true
+		}
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	return false
+}
+
+func exists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
 }
 
 func userGave(raw string, messages []string) bool {

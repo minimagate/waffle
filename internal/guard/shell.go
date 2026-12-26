@@ -181,7 +181,7 @@ func Split(cmd string) Parsed {
 			flushWord()
 			cur.WriteRune(c)
 		default:
-			if (c == '*' || c == '?' || c == '[' && i+1 < len(r) && r[i+1] != ' ') && strings.Trim(word.String(), "-") == "" {
+			if (c == '*' || c == '?' || c == '[' && i+1 < len(r) && r[i+1] != ' ') && (word.Len() == 0 || strings.HasPrefix(word.String(), "-")) {
 				risky = true
 			}
 			if c == '{' && braceExpands(r[i+1:]) {
