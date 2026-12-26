@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -270,7 +271,9 @@ func Key(envName, cmd string) (string, error) {
 		}
 	}
 	if cmd != "" {
-		out, err := exec.Command("sh", "-c", cmd).Output()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		out, err := exec.CommandContext(ctx, "sh", "-c", cmd).Output()
+		cancel()
 		if v := strings.TrimSpace(string(out)); err == nil && v != "" {
 			return v, nil
 		}

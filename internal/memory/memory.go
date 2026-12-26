@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -81,8 +82,7 @@ func (m *Memory) Remember(scope, note string) (int, error) {
 	if note == "" {
 		return 0, errors.New("the note is empty")
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.lock()()
 	notes := m.Notes(scope)
 	if has(notes, note) {
 		return len(notes), nil
@@ -107,8 +107,7 @@ func (m *Memory) Forget(scope, text string) (int, error) {
 	if text == "" {
 		return 0, errors.New("say which note to forget")
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.lock()()
 	notes := m.Notes(scope)
 	var keep, hits []string
 	for _, n := range notes {
@@ -163,15 +162,47 @@ func (m *Memory) saveNotes(scope string, notes []string) error {
 	return write(p, sb.String())
 }
 
+func (m *Memory) lock() func() {
+	m.mu.Lock()
+	var f *os.File
+	if os.MkdirAll(m.dir, 0o755) == nil {
+		if lf, err := os.OpenFile(filepath.Join(m.dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o644); err == nil {
+			if syscall.Flock(int(lf.Fd()), syscall.LOCK_EX) == nil {
+				f = lf
+			} else {
+				lf.Close()
+			}
+		}
+	}
+	return func() {
+		if f != nil {
+			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+			f.Close()
+		}
+		m.mu.Unlock()
+	}
+}
+
 func write(path, body string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(body); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(f.Name(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func (m *Memory) Journal() []Entry {
@@ -189,8 +220,7 @@ func (m *Memory) Journal() []Entry {
 }
 
 func (m *Memory) Record(e Entry) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.lock()()
 	var list []Entry
 	for _, old := range m.Journal() {
 		if old.Session != e.Session {
@@ -220,14 +250,12 @@ func (m *Memory) reflected() map[string]string {
 }
 
 func (m *Memory) Reflected(session, leaf string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.lock()()
 	return m.reflected()[session] == leaf
 }
 
 func (m *Memory) markReflected(session, leaf string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer m.lock()()
 	st := m.reflected()
 	st[session] = leaf
 	b, _ := json.MarshalIndent(st, "", "  ")

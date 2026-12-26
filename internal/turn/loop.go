@@ -264,7 +264,7 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 		return model.Block{Type: model.ToolResult, CallID: c.CallID, Name: c.Name, Text: text, IsError: isErr}
 	}
 	if c.IsError {
-		msg := "The arguments were not valid JSON and could not be repaired: " + truncate(c.Text, 500) + "\nSend the call again with valid JSON."
+		msg := c.Text
 		r.emit(client.Event{Kind: client.ToolStart, Call: ev})
 		r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: msg, IsError: true}})
 		return outcome{block: result(msg, true)}

@@ -10,7 +10,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 var Version = "0.4.0"
@@ -205,7 +207,7 @@ func (m *Model) open(ctx context.Context, req Request) (*http.Response, error) {
 		if req.Session != "" {
 			hr.Header.Set("x-opencode-session", req.Session)
 		}
-		resp, err := http.DefaultClient.Do(hr)
+		resp, err := httpClient.Do(hr)
 		if err != nil {
 			last = err
 			if !retryable(err) {
@@ -257,10 +259,37 @@ type chunk struct {
 			ListCost *float64 `json:"list_cost"`
 		} `json:"opencode"`
 	} `json:"usage"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+	Error json.RawMessage `json:"error"`
 }
+
+func providerError(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var obj struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &obj) == nil && obj.Message != "" {
+		return obj.Message
+	}
+	return string(raw)
+}
+
+const StallTimeout = 2 * time.Minute
+
+var ErrStalled = errors.New("the model stopped sending data for 2 minutes")
+
+var ErrCut = errors.New("the model's reply stopped before it finished")
+
+var httpClient = &http.Client{Transport: func() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = StallTimeout
+	return t
+}()}
 
 func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 	resp, err := m.open(ctx, req)
@@ -279,9 +308,17 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 				return false
 			}
 		}
+		var stalled atomic.Bool
+		idle := time.AfterFunc(StallTimeout, func() {
+			stalled.Store(true)
+			resp.Body.Close()
+		})
+		defer idle.Stop()
+		finished := false
 		sc := bufio.NewScanner(resp.Body)
 		sc.Buffer(make([]byte, 0, 1<<16), 1<<24)
 		for sc.Scan() {
+			idle.Reset(StallTimeout)
 			line := sc.Text()
 			if !strings.HasPrefix(line, "data:") {
 				continue
@@ -294,8 +331,8 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 			if err := json.Unmarshal([]byte(data), &c); err != nil {
 				continue
 			}
-			if c.Error != nil {
-				send(Delta{Err: errors.New(c.Error.Message)})
+			if msg := providerError(c.Error); msg != "" {
+				send(Delta{Err: errors.New(msg)})
 				return
 			}
 			for _, ch := range c.Choices {
@@ -315,8 +352,11 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 						return
 					}
 				}
-				if ch.FinishReason != "" && !send(Delta{Finish: ch.FinishReason}) {
-					return
+				if ch.FinishReason != "" {
+					finished = true
+					if !send(Delta{Finish: ch.FinishReason}) {
+						return
+					}
 				}
 			}
 			if c.Usage != nil {
@@ -334,8 +374,14 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 				}
 			}
 		}
-		if err := sc.Err(); err != nil && ctx.Err() == nil {
+		switch err := sc.Err(); {
+		case ctx.Err() != nil:
+		case stalled.Load():
+			send(Delta{Err: ErrStalled})
+		case err != nil:
 			send(Delta{Err: err})
+		case !finished:
+			send(Delta{Err: ErrCut})
 		}
 	}()
 	return out, nil
@@ -364,6 +410,7 @@ func (r Reply) Message(provider string) Message {
 type Accumulator struct {
 	text, reasoning strings.Builder
 	calls           []*CallDelta
+	byIndex         map[int]*CallDelta
 	usage           Usage
 	finish          string
 }
@@ -372,10 +419,15 @@ func (a *Accumulator) Add(d Delta) {
 	a.text.WriteString(d.Text)
 	a.reasoning.WriteString(d.Reasoning)
 	if d.Call != nil {
-		for len(a.calls) <= d.Call.Index {
-			a.calls = append(a.calls, &CallDelta{Index: len(a.calls)})
+		if a.byIndex == nil {
+			a.byIndex = map[int]*CallDelta{}
 		}
-		c := a.calls[d.Call.Index]
+		c := a.byIndex[d.Call.Index]
+		if c == nil || d.Call.ID != "" && c.ID != "" && d.Call.ID != c.ID {
+			c = &CallDelta{Index: d.Call.Index}
+			a.byIndex[d.Call.Index] = c
+			a.calls = append(a.calls, c)
+		}
 		if d.Call.ID != "" {
 			c.ID = d.Call.ID
 		}
@@ -402,15 +454,31 @@ func (a *Accumulator) Reply() Reply {
 		if id == "" {
 			id = fmt.Sprintf("call_%d_%d", time.Now().UnixNano(), i)
 		}
-		args, ok := RepairJSON(c.Args)
-		b := Block{Type: ToolCall, CallID: id, Name: c.Name, Args: args}
-		if !ok {
-			b.IsError = true
-			b.Text = c.Args
+		b := Block{Type: ToolCall, CallID: id, Name: c.Name}
+		switch args, ok := RepairJSON(c.Args); {
+		case a.finish == "length" && !json.Valid([]byte(c.Args)):
+			b.Args, b.IsError = json.RawMessage("{}"), true
+			b.Text = "The reply hit the model's output limit in the middle of this call, so it did not run. Send it again in smaller pieces, for example a shorter write followed by edits."
+		case !ok:
+			b.Args, b.IsError = args, true
+			b.Text = "The arguments were not valid JSON and could not be repaired: " + clipArgs(c.Args) + "\nSend the call again with valid JSON."
+		default:
+			b.Args = args
 		}
 		r.Calls = append(r.Calls, b)
 	}
 	return r
+}
+
+func clipArgs(s string) string {
+	if len(s) <= 500 {
+		return s
+	}
+	n := 500
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
 }
 
 func (m *Model) Complete(ctx context.Context, req Request) (Reply, error) {

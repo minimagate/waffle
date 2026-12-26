@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/michelangelogubinelli/waffle/internal/config"
@@ -127,15 +128,29 @@ func matches(patterns []string, name string) bool {
 	return false
 }
 
+const maxOutput = 20000
+
 func run(ctx context.Context, c config.Hook, p Payload) (string, int, error) {
 	timeout := defaultTimeout
 	if c.Timeout > 0 {
 		timeout = time.Duration(c.Timeout) * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	own, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
+	run, stop := context.WithCancel(own)
+	defer stop()
+	go func() {
+		select {
+		case <-ctx.Done():
+			stop()
+		case <-run.Done():
+		}
+	}()
 	in, _ := json.Marshal(p)
-	cmd := exec.CommandContext(ctx, "sh", "-c", c.Command)
+	cmd := exec.CommandContext(run, "sh", "-c", c.Command)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
 	cmd.Dir = p.Cwd
 	cmd.Stdin = bytes.NewReader(in)
 	cmd.Env = append(os.Environ(), "WAFFLE_EVENT="+string(p.Event), "WAFFLE_SESSION="+p.Session, "WAFFLE_TOOL="+p.Tool, "WAFFLE_PATH="+argPath(p.Args))
@@ -143,8 +158,11 @@ func run(ctx context.Context, c config.Hook, p Payload) (string, int, error) {
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
 	err := cmd.Run()
-	text := strings.TrimSpace(buf.String())
-	if ctx.Err() == context.DeadlineExceeded {
+	text := clip(strings.TrimSpace(buf.String()), maxOutput)
+	switch {
+	case ctx.Err() != nil:
+		return text, -1, errors.New("stopped")
+	case own.Err() != nil:
 		return text, -1, fmt.Errorf("timed out after %s", timeout)
 	}
 	var exit *exec.ExitError

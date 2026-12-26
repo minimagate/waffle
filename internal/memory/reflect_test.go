@@ -3,8 +3,10 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,5 +101,48 @@ func TestPendingCatchesUpIdleSessions(t *testing.T) {
 	got := m.Pending(data, "/repo", time.Hour)
 	if len(got) != 1 || got[0] != idle {
 		t.Fatalf("pending %v, want [%s]", got, idle)
+	}
+}
+
+func TestReflectDropsTheNoteItSaw(t *testing.T) {
+	data := t.TempDir()
+	m := New(data, "acme")
+	for _, n := range []string{"alpha", "bravo", "charlie", "delta"} {
+		_, _ = m.Remember("project", n)
+	}
+	s, _ := session.Create(data, session.Meta{Cwd: "/x", Repo: "acme"})
+	defer s.Close()
+	_, _ = s.AppendMessage(model.UserText("charlie is gone now"))
+	complete := func(ctx context.Context, req model.Request) (model.Reply, error) {
+		_, _ = New(data, "acme").Forget("project", "alpha")
+		return model.Reply{Text: `{"journal": "x", "user": {}, "project": {"add": [], "drop": [3]}}`}, nil
+	}
+	if err := m.Reflect(context.Background(), complete, s); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range m.Notes("project") {
+		got = append(got, stripDate(n))
+	}
+	if strings.Join(got, ",") != "bravo,delta" {
+		t.Errorf("notes %v", got)
+	}
+}
+
+func TestConcurrentWritersKeepEveryNote(t *testing.T) {
+	data := t.TempDir()
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := New(data, "acme").Remember("user", fmt.Sprintf("note %d", i)); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := len(New(data, "acme").Notes("user")); n != 20 {
+		t.Errorf("%d of 20 notes survived", n)
 	}
 }

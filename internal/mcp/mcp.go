@@ -130,6 +130,18 @@ func (h *Hub) Close() {
 	wg.Wait()
 }
 
+func handshake(ctx context.Context, c conn) error {
+	init := map[string]any{
+		"protocolVersion": protocolVersion,
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "waffle", "version": model.Version},
+	}
+	if err := c.call(ctx, "initialize", init, nil); err != nil {
+		return fmt.Errorf("initialize: %w", err)
+	}
+	return c.notify("notifications/initialized", nil)
+}
+
 func connect(ctx context.Context, name string, cfg config.MCP, dir string) (*server, []tool.Tool, error) {
 	var c conn
 	switch {
@@ -155,18 +167,12 @@ func connect(ctx context.Context, name string, cfg config.MCP, dir string) (*ser
 	default:
 		return nil, nil, fmt.Errorf("set command or url")
 	}
-	init := map[string]any{
-		"protocolVersion": protocolVersion,
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "waffle", "version": model.Version},
-	}
-	if err := c.call(ctx, "initialize", init, nil); err != nil {
-		c.close()
-		return nil, nil, fmt.Errorf("initialize: %w", err)
-	}
-	if err := c.notify("notifications/initialized", nil); err != nil {
+	if err := handshake(ctx, c); err != nil {
 		c.close()
 		return nil, nil, err
+	}
+	if h, ok := c.(*httpConn); ok {
+		h.reinit = func(ctx context.Context) error { return handshake(ctx, h) }
 	}
 	srv := &server{name: name, conn: c}
 	var list []remote

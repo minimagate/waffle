@@ -29,6 +29,7 @@ type Reply struct {
 	Error     string
 	Chunk     int
 	Hang      bool
+	Cut       bool
 	Delay     time.Duration
 }
 
@@ -283,6 +284,9 @@ func (p *Provider) chat(w http.ResponseWriter, r *http.Request) {
 		half := len(args) / 2
 		delta(map[string]any{"tool_calls": []any{map[string]any{"index": i, "id": id, "function": map[string]any{"name": c.Name, "arguments": args[:half]}}}})
 		delta(map[string]any{"tool_calls": []any{map[string]any{"index": i, "function": map[string]any{"arguments": args[half:]}}}})
+	}
+	if rep.Cut {
+		return
 	}
 	finish := rep.Finish
 	if finish == "" {

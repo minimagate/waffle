@@ -63,9 +63,10 @@ func (m *Memory) Reflect(ctx context.Context, complete Completer, sess *session.
 	if !said {
 		return m.markReflected(sess.ID, leaf)
 	}
+	shown := map[string][]string{"user": m.Notes("user"), "project": m.Notes("project")}
 	reply, err := complete(ctx, model.Request{
 		System:   reflectPrompt,
-		Messages: []model.Message{model.UserText(m.reflectInput(msgs))},
+		Messages: []model.Message{model.UserText(m.reflectInput(shown, msgs))},
 		Session:  sess.ID + "-memory",
 	})
 	if err != nil {
@@ -75,10 +76,10 @@ func (m *Memory) Reflect(ctx context.Context, complete Completer, sess *session.
 	if err != nil {
 		return err
 	}
-	if err := m.apply("user", r.User); err != nil {
+	if err := m.apply("user", r.User, shown["user"]); err != nil {
 		return err
 	}
-	if err := m.apply("project", r.Project); err != nil {
+	if err := m.apply("project", r.Project, shown["project"]); err != nil {
 		return err
 	}
 	if j := strings.TrimSpace(r.Journal); j != "" {
@@ -89,7 +90,7 @@ func (m *Memory) Reflect(ctx context.Context, complete Completer, sess *session.
 	return m.markReflected(sess.ID, leaf)
 }
 
-func (m *Memory) reflectInput(msgs []model.Message) string {
+func (m *Memory) reflectInput(shown map[string][]string, msgs []model.Message) string {
 	var sb strings.Builder
 	numbered := func(title string, notes []string) {
 		fmt.Fprintf(&sb, "<%s_notes>\n", title)
@@ -98,8 +99,8 @@ func (m *Memory) reflectInput(msgs []model.Message) string {
 		}
 		fmt.Fprintf(&sb, "</%s_notes>\n\n", title)
 	}
-	numbered("user", m.Notes("user"))
-	numbered("project", m.Notes("project"))
+	numbered("user", shown["user"])
+	numbered("project", shown["project"])
 	if j := m.Journal(); len(j) > 0 {
 		fmt.Fprintf(&sb, "<previous_journal_entry>\n%s\n</previous_journal_entry>\n\n", j[len(j)-1].Text)
 	}
@@ -121,20 +122,20 @@ func parseReflection(text string) (reflection, error) {
 	return r, err
 }
 
-func (m *Memory) apply(scope string, c change) error {
+func (m *Memory) apply(scope string, c change, shown []string) error {
 	if len(c.Add) == 0 && len(c.Drop) == 0 {
 		return nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	notes := m.Notes(scope)
-	drop := map[int]bool{}
+	defer m.lock()()
+	drop := map[string]bool{}
 	for _, d := range c.Drop {
-		drop[d-1] = true
+		if d >= 1 && d <= len(shown) {
+			drop[shown[d-1]] = true
+		}
 	}
 	var keep []string
-	for i, n := range notes {
-		if !drop[i] {
+	for _, n := range m.Notes(scope) {
+		if !drop[n] {
 			keep = append(keep, n)
 		}
 	}

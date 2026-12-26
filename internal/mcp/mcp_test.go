@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/michelangelogubinelli/waffle/internal/config"
 	"github.com/michelangelogubinelli/waffle/internal/tool"
@@ -128,6 +130,57 @@ func TestFilterAndFailure(t *testing.T) {
 	}
 	st := h.Status()
 	if st[0].Name != "broken" || st[0].Err == nil {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+func TestHTTPSessionExpires(t *testing.T) {
+	var mu sync.Mutex
+	live, issued := map[string]bool{}, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req message
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		defer mu.Unlock()
+		if req.Method == "initialize" {
+			issued++
+			sid := fmt.Sprintf("s%d", issued)
+			live[sid] = true
+			w.Header().Set("Mcp-Session-Id", sid)
+		} else if !live[r.Header.Get("Mcp-Session-Id")] {
+			http.Error(w, "unknown session", http.StatusNotFound)
+			return
+		}
+		if len(req.ID) == 0 {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": reply(req)})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+	h := Start(map[string]config.MCP{"fake": {URL: srv.URL}}, t.TempDir())
+	defer h.Close()
+	check(t, h)
+	mu.Lock()
+	live = map[string]bool{}
+	mu.Unlock()
+	tools, _ := h.Wait(context.Background())
+	if res := tools[0].Run(context.Background(), nil, json.RawMessage(`{"text":"again"}`)); res.IsError || res.Content != "echo: again" {
+		t.Fatalf("after the server restarted: %+v", res)
+	}
+}
+
+func TestStdioServerExitsWithChild(t *testing.T) {
+	start := time.Now()
+	h := Start(map[string]config.MCP{"gone": {Command: []string{"sh", "-c", "sleep 20 & exit 3"}}}, t.TempDir())
+	defer h.Close()
+	_, _ = h.Wait(context.Background())
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("a dead server held the connect for %s", took)
+	}
+	if st := h.Status(); st[0].Err == nil {
 		t.Fatalf("status %+v", st)
 	}
 }

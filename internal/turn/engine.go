@@ -47,7 +47,8 @@ type Engine struct {
 	env      *tool.Env
 	scratch  string
 	warnings []string
-	external sync.Once
+	extMu    sync.Mutex
+	extDone  bool
 	closed   sync.Once
 
 	mu          sync.Mutex

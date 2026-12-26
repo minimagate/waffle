@@ -68,16 +68,17 @@ func (j *Judge) rules() string {
 	var sb strings.Builder
 	sb.WriteString("## Trusted environment\n\n")
 	sb.WriteString("- The working repository, its git remote and the current directory.\n")
+	bullet := func(s string) { sb.WriteString("- " + strings.Join(strings.Fields(s), " ") + "\n") }
 	for _, e := range j.Environment {
-		sb.WriteString("- " + e + "\n")
+		bullet(e)
 	}
 	sb.WriteString("\n## Block\n\n")
 	for _, b := range append(slices.Clone(DefaultBlock), j.Block...) {
-		sb.WriteString("- " + b + "\n")
+		bullet(b)
 	}
 	sb.WriteString("\n## Allow\n\n")
 	for _, a := range append(slices.Clone(DefaultAllowRules), j.AllowRules...) {
-		sb.WriteString("- " + a + "\n")
+		bullet(a)
 	}
 	return sb.String()
 }

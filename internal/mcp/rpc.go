@@ -109,6 +109,7 @@ func dialStdio(command []string, env map[string]string, dir string) (*stdio, err
 		cmd.Env = append(cmd.Env, k+"="+os.ExpandEnv(v))
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = time.Second
 	s := &stdio{cmd: cmd, pending: map[int64]chan message{}, exited: make(chan struct{})}
 	cmd.Stderr = &s.stderr
 	in, err := cmd.StdinPipe()
@@ -124,6 +125,7 @@ func dialStdio(command []string, env map[string]string, dir string) (*stdio, err
 	}
 	s.in = in
 	go s.read(out)
+	go s.wait()
 	return s, nil
 }
 
@@ -141,6 +143,10 @@ func (s *stdio) read(r io.Reader) {
 			break
 		}
 	}
+	_ = syscall.Kill(-s.cmd.Process.Pid, syscall.SIGTERM)
+}
+
+func (s *stdio) wait() {
 	werr := s.cmd.Wait()
 	dead := errors.New("the server exited")
 	if werr != nil {
@@ -269,7 +275,10 @@ type httpConn struct {
 	next    atomic.Int64
 	mu      sync.Mutex
 	session string
+	reinit  func(context.Context) error
 }
+
+var errExpired = errors.New("the server forgot the session")
 
 func dialHTTP(url string, headers map[string]string) *httpConn {
 	return &httpConn{url: url, headers: headers, client: &http.Client{}}
@@ -288,10 +297,11 @@ func (h *httpConn) post(ctx context.Context, body []byte) (*http.Response, error
 		req.Header.Set(k, v)
 	}
 	h.mu.Lock()
-	if h.session != "" {
-		req.Header.Set("Mcp-Session-Id", h.session)
-	}
+	sent := h.session
 	h.mu.Unlock()
+	if sent != "" {
+		req.Header.Set("Mcp-Session-Id", sent)
+	}
 	resp, err := h.client.Do(req)
 	if err != nil {
 		return nil, err
@@ -304,7 +314,16 @@ func (h *httpConn) post(ctx context.Context, body []byte) (*http.Response, error
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		resp.Body.Close()
-		return nil, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+		err := fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+		if resp.StatusCode == http.StatusNotFound && sent != "" {
+			h.mu.Lock()
+			if h.session == sent {
+				h.session = ""
+			}
+			h.mu.Unlock()
+			err = fmt.Errorf("%w (%v)", errExpired, err)
+		}
+		return nil, err
 	}
 	return resp, nil
 }
@@ -316,6 +335,11 @@ func (h *httpConn) call(ctx context.Context, method string, params, out any) err
 		return err
 	}
 	resp, err := h.post(ctx, b)
+	if errors.Is(err, errExpired) && h.reinit != nil && method != "initialize" {
+		if err = h.reinit(ctx); err == nil {
+			resp, err = h.post(ctx, b)
+		}
+	}
 	if err != nil {
 		return err
 	}

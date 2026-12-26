@@ -37,37 +37,41 @@ func (e *Engine) loadExternal(ctx context.Context) {
 	if e.opt.MCP == nil {
 		return
 	}
-	e.external.Do(func() {
-		quick, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		ext, err := e.opt.MCP.Wait(quick)
-		cancel()
-		if err != nil && ctx.Err() == nil {
-			e.emit(client.Event{Kind: client.Notice, Text: "waiting for MCP servers"})
-			ext, err = e.opt.MCP.Wait(ctx)
+	e.extMu.Lock()
+	defer e.extMu.Unlock()
+	if e.extDone {
+		return
+	}
+	quick, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	ext, err := e.opt.MCP.Wait(quick)
+	cancel()
+	if err != nil && ctx.Err() == nil {
+		e.emit(client.Event{Kind: client.Notice, Text: "waiting for MCP servers"})
+		ext, err = e.opt.MCP.Wait(ctx)
+	}
+	if err != nil {
+		return
+	}
+	for _, st := range e.opt.MCP.Status() {
+		if st.Err != nil {
+			e.emit(client.Event{Kind: client.Notice, Text: fmt.Sprintf("MCP %s: %v", st.Name, st.Err)})
 		}
-		if err != nil {
-			return
-		}
-		for _, st := range e.opt.MCP.Status() {
-			if st.Err != nil {
-				e.emit(client.Event{Kind: client.Notice, Text: fmt.Sprintf("MCP %s: %v", st.Name, st.Err)})
-			}
-		}
-		e.mu.Lock()
-		taken := map[string]bool{}
-		for _, t := range e.tools.List() {
+	}
+	e.mu.Lock()
+	taken := map[string]bool{}
+	for _, t := range e.tools.List() {
+		taken[t.Name()] = true
+	}
+	all := e.tools.List()
+	for _, t := range ext {
+		if !taken[t.Name()] {
+			all = append(all, t)
 			taken[t.Name()] = true
 		}
-		all := e.tools.List()
-		for _, t := range ext {
-			if !taken[t.Name()] {
-				all = append(all, t)
-				taken[t.Name()] = true
-			}
-		}
-		e.tools = tool.NewSet(all...)
-		e.mu.Unlock()
-	})
+	}
+	e.tools = tool.NewSet(all...)
+	e.mu.Unlock()
+	e.extDone = true
 }
 
 func (e *Engine) userMessages() []string {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/michelangelogubinelli/waffle/internal/config"
 )
@@ -40,5 +41,23 @@ func TestRun(t *testing.T) {
 	var none *Hooks
 	if none.Has(BeforeTool) || none.Run(context.Background(), Payload{Event: BeforeTool}).Feedback != "" {
 		t.Fatal("nil hooks must be inert")
+	}
+}
+
+func TestStuckHooksStop(t *testing.T) {
+	h, _ := New([]config.Hook{{Event: "turn_end", Command: "sleep 6; echo late", Timeout: 1}})
+	dir := t.TempDir()
+	start := time.Now()
+	out := h.Run(context.Background(), Payload{Event: TurnEnd, Cwd: dir})
+	if took := time.Since(start); took > 3*time.Second || len(out.Errors) != 1 || !strings.Contains(out.Errors[0], "timed out after 1s") {
+		t.Fatalf("timeout took %s: %+v", took, out)
+	}
+	h, _ = New([]config.Hook{{Event: "turn_end", Command: "sleep 6; echo late"}})
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start = time.Now()
+	out = h.Run(ctx, Payload{Event: TurnEnd, Cwd: dir})
+	if took := time.Since(start); took > 3*time.Second || len(out.Errors) != 1 || strings.Contains(out.Errors[0], "timed out") {
+		t.Fatalf("cancel took %s: %+v", took, out)
 	}
 }
