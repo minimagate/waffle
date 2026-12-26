@@ -1,6 +1,9 @@
-<img src="assets/waffle.svg" width="80" alt="Waffle">
-
-# Waffle
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/waffle-wordmark-dark.svg">
+    <img src="assets/waffle-wordmark-light.svg" width="420" alt="Waffle">
+  </picture>
+</p>
 
 A lean coding agent for the terminal, in Go with Charm: warm, helpful and collaborative, with no gimmicks. Auto mode only: no permission prompts, a guard judges every call.
 
