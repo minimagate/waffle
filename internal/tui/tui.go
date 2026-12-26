@@ -25,6 +25,7 @@ type Options struct {
 	Cwd      string
 	Resumed  bool
 	DataDir  string
+	Prefill  string
 }
 
 type eventsMsg []client.Event
@@ -77,17 +78,31 @@ type model struct {
 
 	queue    []string
 	printing bool
+
+	history    []string
+	histIdx    int
+	draft      string
+	searching  bool
+	searchQ    string
+	searchSkip int
+	pastes     map[string]string
+	pasteN     int
+	menu       *menu
+	picker     *picker
+	files      []string
+	next       []string
+	field      *delight.Field
 }
 
-func Run(eng *turn.Engine, opt Options) int {
+func Run(eng *turn.Engine, opt Options) (int, []string) {
 	m := newModel(eng, opt)
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
-		return 1
+		return 1, nil
 	}
 	delight.Save(opt.DataDir, eng.Repo().Name, m.greeting, time.Now())
-	return 0
+	return 0, m.next
 }
 
 func newModel(eng *turn.Engine, opt Options) *model {
@@ -115,16 +130,26 @@ func newModel(eng *turn.Engine, opt Options) *model {
 	}
 	m.moment = delight.Remember(opt.DataDir, eng.Repo().Name, time.Now())
 	m.greeting = delight.Greeting(m.moment, opt.DataDir)
+	m.field = delight.NewField(m.moment)
 	m.setTheme(true)
+	m.loadHistory()
+	if opt.Prefill != "" {
+		m.input.SetValue(opt.Prefill)
+	}
 	return m
 }
 
 func (m *model) setTheme(dark bool) {
 	m.th = newTheme(dark)
 	st := textarea.DefaultStyles(dark)
+	bg := m.th.boxBg
 	for _, s := range []*textarea.StyleState{&st.Focused, &st.Blurred} {
-		s.CursorLine = lipgloss.NewStyle()
-		s.Base = lipgloss.NewStyle()
+		s.Base = lipgloss.NewStyle().Background(bg)
+		s.Text = lipgloss.NewStyle().Background(bg)
+		s.CursorLine = lipgloss.NewStyle().Background(bg)
+		s.EndOfBuffer = lipgloss.NewStyle().Background(bg)
+		s.Placeholder = s.Placeholder.Background(bg)
+		s.Prompt = lipgloss.NewStyle().Background(bg)
 	}
 	m.input.SetStyles(st)
 }
@@ -230,6 +255,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.printing = false
 	case tickMsg:
 		m.frame++
+		if m.focused && m.width >= 60 {
+			m.field.Resize(m.width, 1)
+			m.field.Step()
+		}
 		if m.working && time.Since(m.wordAt) > 3*time.Second {
 			m.word = delight.Word(m.word)
 			m.wordAt = time.Now()
@@ -247,8 +276,23 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.print(msg.text)
 		}
 	case tea.PasteMsg:
-		m.input.InsertString(msg.Content)
+		if m.picker == nil && !m.searching {
+			m.onPaste(msg.Content)
+			m.updateMenu()
+		}
 	case tea.KeyPressMsg:
+		if m.picker != nil {
+			cmds = append(cmds, m.onPickerKey(msg))
+			break
+		}
+		if m.searching {
+			cmds = append(cmds, m.onSearchKey(msg))
+			break
+		}
+		if c, handled := m.onMenuKey(msg); handled {
+			cmds = append(cmds, c)
+			break
+		}
 		if c, handled := m.onKey(msg); handled {
 			cmds = append(cmds, c)
 			break
@@ -256,6 +300,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var c tea.Cmd
 		m.input, c = m.input.Update(msg)
 		cmds = append(cmds, c)
+		m.updateMenu()
 	default:
 		var c tea.Cmd
 		m.input, c = m.input.Update(msg)
@@ -285,6 +330,17 @@ func (m *model) onKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		} else {
 			m.eng.SetMode(guard.Auto)
 		}
+		return nil, true
+	case "up":
+		if m.historyMove(-1) {
+			return nil, true
+		}
+	case "down":
+		if m.historyMove(1) {
+			return nil, true
+		}
+	case "ctrl+r":
+		m.searching, m.searchQ, m.searchSkip = true, "", 0
 		return nil, true
 	case "ctrl+o":
 		if m.lastFull != "" {
@@ -321,11 +377,15 @@ func (m *model) onKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 }
 
 func (m *model) submit(followUp bool) tea.Cmd {
-	text := strings.TrimSpace(m.input.Value())
-	if text == "" {
+	raw := strings.TrimSpace(m.input.Value())
+	if raw == "" {
 		return nil
 	}
 	m.input.Reset()
+	m.menu = nil
+	m.addHistory(raw)
+	text := m.expandPastes(raw)
+	m.pastes = nil
 	in := client.Parse(text, m.eng.Session().Meta.Cwd)
 	switch in.Kind {
 	case client.Command:
@@ -356,7 +416,7 @@ func (m *model) submit(followUp bool) tea.Cmd {
 		}
 		return nil
 	}
-	m.print(m.renderUser(text))
+	m.print(m.renderUser(raw))
 	m.eng.Submit(in)
 	return nil
 }
@@ -368,17 +428,17 @@ func (m *model) command(in client.Input) tea.Cmd {
 		return tea.Quit
 	case "/help":
 		note("enter send · shift+enter newline · esc interrupt · shift+tab auto/plan · ctrl+o expand · ctrl+y/ctrl+t allow blocked · !cmd run yourself · &file attach · @agent")
-		note("/model [tier] · /compact · /rewind · /exit")
+		note("/model · /compact · /tree · /fork · /rewind · /resume · /new · /trust · /exit · ctrl+r search history")
 	case "/model":
 		if in.Arg == "" {
-			note("tiers: butter · caramel · maple; now " + m.tierName())
+			m.pickTier()
 			return nil
 		}
 		if err := m.eng.SetTier(context.Background(), in.Arg); err != nil {
 			note(err.Error())
 			return nil
 		}
-		note("model: " + m.tierName() + " · " + m.eng.Model().ID)
+		note("now on " + titleCase(m.tierName()))
 	case "/compact":
 		if m.working {
 			note("waffle is working; press esc first")
@@ -399,8 +459,28 @@ func (m *model) command(in client.Input) tea.Cmd {
 		}
 		note(fmt.Sprintf("rewound before %q · restored %d files", clip(r.Text, 50), len(r.Restored)))
 		m.input.SetValue(r.Text)
+	case "/tree":
+		m.pickTree(false)
+	case "/fork":
+		m.pickTree(true)
+	case "/resume":
+		m.pickSession()
+	case "/new":
+		if m.working {
+			note("waffle is working; press esc first")
+			return nil
+		}
+		m.next = []string{}
+		return tea.Quit
+	case "/trust":
+		b, err := os.ReadFile(m.eng.TrustPath())
+		if err != nil {
+			note("nothing trusted in this repo yet · ctrl+t on a blocked call adds it")
+			return nil
+		}
+		m.print(m.th.dim.Render(shortHome(m.eng.TrustPath())) + "\n" + m.th.faint.Render(strings.TrimSpace(string(b))))
 	default:
-		note(in.Command + " is not in the MVP yet")
+		note(in.Command + " is not available")
 	}
 	return nil
 }
@@ -625,10 +705,15 @@ func (m *model) View() tea.View {
 	for _, q := range q2 {
 		parts = append(parts, m.th.faint.Render("  ⎿  queued: "+clip(q, m.width-16)))
 	}
-	if len(parts) > 0 {
-		parts = append(parts, "")
+	parts = append(parts, m.particles())
+	switch {
+	case m.picker != nil:
+		parts = append(parts, m.renderPicker())
+	case m.menu != nil:
+		parts = append(parts, m.promptBox(), m.renderMenu())
+	default:
+		parts = append(parts, m.promptBox(), m.status())
 	}
-	parts = append(parts, m.promptBox(), m.status())
 	v := tea.NewView(strings.Join(parts, "\n"))
 	v.ReportFocus = true
 	v.WindowTitle = "waffle · " + m.eng.Repo().Name
@@ -642,47 +727,60 @@ func (m *model) View() tea.View {
 	return v
 }
 
-func (m *model) promptBox() string {
-	rule := m.th.faint.Render(strings.Repeat("─", max(10, m.width)))
-	var lines []string
-	for i, l := range strings.Split(m.input.View(), "\n") {
-		p := "  "
-		if i == 0 {
-			p = "> "
-		}
-		lines = append(lines, m.th.dim.Render(p)+l)
+func (m *model) particles() string {
+	if m.width < 60 || m.field == nil {
+		return ""
 	}
-	return rule + "\n" + strings.Join(lines, "\n") + "\n" + rule
+	lines := m.field.Render(true)
+	if len(lines) == 0 {
+		return ""
+	}
+	return lines[0]
+}
+
+func (m *model) promptBox() string {
+	bg := lipgloss.NewStyle().Background(m.th.boxBg)
+	w := max(20, m.width)
+	blank := bg.Render(strings.Repeat(" ", w))
+	var body []string
+	if m.searching {
+		hit := strings.ReplaceAll(m.searchHit(), "\n", " ")
+		line := "  search " + m.searchQ + "  " + clip(hit, w-len([]rune(m.searchQ))-14)
+		body = []string{bg.Render(line + strings.Repeat(" ", max(0, w-lipgloss.Width(line))))}
+	} else {
+		for _, l := range strings.Split(m.input.View(), "\n") {
+			line := bg.Render("  ") + l
+			if pad := w - lipgloss.Width(line); pad > 0 {
+				line += bg.Render(strings.Repeat(" ", pad))
+			}
+			body = append(body, line)
+		}
+	}
+	return blank + "\n" + strings.Join(body, "\n") + "\n" + blank
 }
 
 func (m *model) status() string {
 	u := m.eng.Usage()
-	mode := "⏵⏵ auto"
+	mode := m.th.auto.Render("auto")
 	if m.eng.Mode() == guard.Plan {
-		mode = "⏸ plan"
+		mode = m.th.text.Render("plan")
 	}
 	pct := 0
 	if u.ContextMax > 0 {
 		pct = u.Context * 100 / u.ContextMax
 	}
-	filled := 0
-	if pct > 0 {
-		filled = min(5, (pct+19)/20)
-	}
-	items := []string{
-		mode + m.th.faint.Render(" (shift+tab)"),
-		m.tierName(),
-		fmt.Sprintf("%s %d%%", strings.Repeat("▮", filled)+strings.Repeat("▯", 5-filled), pct),
-		fmt.Sprintf("↑%s ↓%s", human(u.In), human(u.Out)),
-		money(u.Cost),
-	}
+	items := []string{mode, titleCase(m.tierName()), fmt.Sprintf("%d%% context", pct), money(u.Cost)}
 	if time.Since(m.quitAt) < 2*time.Second {
 		items = []string{"press ctrl+c again to exit"}
 	}
 	for len(items) > 1 && lipgloss.Width(strings.Join(items, " · ")) > m.width-4 {
 		items = items[:len(items)-1]
 	}
-	return m.th.dim.Render("  " + strings.Join(items, " · "))
+	sep := m.th.faint.Render(" · ")
+	for i := 1; i < len(items); i++ {
+		items[i] = m.th.dim.Render(items[i])
+	}
+	return "  " + strings.Join(items, sep)
 }
 
 func money(c float64) string {

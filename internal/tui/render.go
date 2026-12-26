@@ -27,6 +27,7 @@ type theme struct {
 	boxBg color.Color
 	tier  map[string]lipgloss.Style
 	plan  lipgloss.Style
+	auto  lipgloss.Style
 }
 
 func newTheme(dark bool) theme {
@@ -43,6 +44,7 @@ func newTheme(dark bool) theme {
 	t.boxBg = ld(lipgloss.Color("#f0f0f0"), lipgloss.Color("#2b2b2b"))
 	t.tier = map[string]lipgloss.Style{}
 	t.plan = t.bold
+	t.auto = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#2f6fb3"), lipgloss.Color("#6ea8e6")))
 	return t
 }
 
@@ -152,23 +154,32 @@ func clip(s string, w int) string {
 	return string(r[:w-1]) + "…"
 }
 
-func (m *model) renderUser(text string) string {
+func (m *model) shaded(lines []string) string {
 	w := max(20, m.width)
 	bg := lipgloss.NewStyle().Background(m.th.boxBg)
-	body := lipgloss.NewStyle().Width(w - 4).Render(text)
-	var out []string
-	for i, l := range strings.Split(body, "\n") {
-		p := "  "
-		if i == 0 {
-			p = "> "
-		}
-		line := bg.Render(m.th.dim.Background(m.th.boxBg).Render(p) + l)
-		if pad := w - lipgloss.Width(line); pad > 0 {
-			line += bg.Render(strings.Repeat(" ", pad))
-		}
-		out = append(out, line)
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		pad := max(0, w-lipgloss.Width(l))
+		out[i] = bg.Render(l + strings.Repeat(" ", pad))
 	}
 	return strings.Join(out, "\n")
+}
+
+func wrapPlain(text string, width int) []string {
+	var out []string
+	for _, para := range strings.Split(text, "\n") {
+		wrapped := lipgloss.Wrap(para, max(10, width), "")
+		out = append(out, strings.Split(wrapped, "\n")...)
+	}
+	return out
+}
+
+func (m *model) renderUser(text string) string {
+	var lines []string
+	for _, l := range wrapPlain(text, max(20, m.width)-4) {
+		lines = append(lines, "  "+l)
+	}
+	return m.shaded(lines)
 }
 
 func (m *model) renderAssistant(text, agent string) string {
@@ -301,39 +312,42 @@ func (m *model) renderBlocked(call *client.Call, reason string) string {
 	return head + "\n" + indent(m.th.dim.Render(body)+"\n"+keys, "  ⎿  ", "     ")
 }
 
+func titleCase(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
 func (m *model) header() string {
 	sprite := delight.Waffle3D(m.moment.Variant(m.frame)).Lines()
-	if len(sprite) > 3 && strings.TrimSpace(stripANSI(sprite[0])) == "" {
-		sprite = sprite[1:]
-	}
 	repo := m.eng.Repo()
 	where := shortHome(m.opt.Cwd)
 	if repo.Branch != "" {
 		where += " · " + repo.Branch
 	}
-	mdl := m.eng.Model()
-	effort := mdl.Effort
+	effort := m.eng.Model().Effort
 	info := []string{
-		m.th.bold.Render("waffle") + " " + m.th.dim.Render("v"+m.opt.Version),
-		m.th.dim.Render(m.tierName() + " · " + mdl.ID + ifs(effort != "", " · "+effort+" effort", "")),
+		m.th.bold.Render("waffle") + " " + m.th.faint.Render("v"+m.opt.Version),
+		m.th.dim.Render(titleCase(m.tierName()) + ifs(effort != "", " · "+effort+" effort", "")),
 		m.th.dim.Render(where),
+		m.th.faint.Render(m.greeting),
 	}
-	for len(sprite) < len(info) {
-		sprite = append([]string{strings.Repeat(" ", 12)}, sprite...)
+	if m.width < 60 {
+		return strings.Join(info, "\n")
 	}
-	off := len(sprite) - len(info)
 	var lines []string
-	for i, s := range sprite {
-		l := s
-		if j := i - off; j >= 0 && j < len(info) {
-			l += "  " + info[j]
+	for i := 0; i < max(len(sprite), len(info)); i++ {
+		l := strings.Repeat(" ", 16)
+		if i < len(sprite) {
+			l = sprite[i]
+		}
+		if i < len(info) {
+			l += "   " + info[i]
 		}
 		lines = append(lines, l)
 	}
-	if m.width < 60 {
-		lines = info
-	}
-	return strings.Join(lines, "\n") + "\n\n" + m.th.dim.Render("  "+m.greeting)
+	return strings.Join(lines, "\n")
 }
 
 func ifs(c bool, a, b string) string {

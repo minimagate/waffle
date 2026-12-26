@@ -219,6 +219,9 @@ func List(dataDir, cwd string) ([]Info, error) {
 		if cwd != "" && info.Cwd != cwd {
 			continue
 		}
+		if info.Title == "" {
+			continue
+		}
 		if info.Cwd == "" && cwd == "" {
 			continue
 		}

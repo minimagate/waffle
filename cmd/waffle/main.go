@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/michelangelogubinelli/waffle/internal/agent"
 	"github.com/michelangelogubinelli/waffle/internal/client"
@@ -35,6 +36,7 @@ func run() int {
 		version    = flag.Bool("version", false, "print the version")
 		showPrompt = flag.Bool("print-prompt", false, "print the main agent's system prompt and exit")
 		check      = flag.String("guard", "", "judge one bash command with the guard, as if I had asked for it in -p, and exit")
+		prefill    = flag.String("prefill", "", "start the TUI with this text in the prompt")
 	)
 	flag.Parse()
 	if *version {
@@ -162,7 +164,26 @@ func run() int {
 		}
 		return code
 	}
-	return tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir())})
+	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir()), Prefill: *prefill})
+	if next == nil {
+		return code
+	}
+	eng.Close()
+	sess.Close()
+	self, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "waffle:", err)
+		return 1
+	}
+	args := []string{"waffle"}
+	if *tier != "" {
+		args = append(args, "-model", *tier)
+	}
+	if err := syscall.Exec(self, append(args, next...), os.Environ()); err != nil {
+		fmt.Fprintln(os.Stderr, "waffle:", err)
+		return 1
+	}
+	return 0
 }
 
 func lastTier(s *session.Session) string {
