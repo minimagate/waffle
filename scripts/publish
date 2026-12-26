@@ -19,7 +19,20 @@ git push origin main "$tag"
 notes=$(awk -v v="## $version" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md | sed '/./,$!d')
 pre=()
 case $version in *-*) pre=(--prerelease) ;; esac
-gh release create "$tag" "$out"/*.tar.gz "$out/SHA256SUMS" --repo minimagate/waffle --title "Waffle $version" --notes "$notes" "${pre[@]}"
+repo=minimagate/waffle
+gh release view "$tag" --repo "$repo" >/dev/null 2>&1 ||
+  gh release create "$tag" --repo "$repo" --draft --verify-tag --title "Waffle $version" --notes "$notes" ${pre[@]+"${pre[@]}"}
+for file in "$out"/*.tar.gz "$out/SHA256SUMS"; do
+  for try in 1 2 3 4; do
+    gh release upload "$tag" "$file" --repo "$repo" --clobber && break
+    if [ "$try" = 4 ]; then
+      echo "publish: could not upload $file; run scripts/publish again" >&2
+      exit 1
+    fi
+    sleep $((try * 5))
+  done
+done
+gh release edit "$tag" --repo "$repo" --draft=false
 
 tap=$(mktemp -d)
 trap 'rm -rf "$tap"' EXIT

@@ -1,5 +1,5 @@
 package model
 
-var Version = "0.10.0-beta.15"
+var Version = "1.0.0"
 
 func UserAgent() string { return "waffle/" + Version }
