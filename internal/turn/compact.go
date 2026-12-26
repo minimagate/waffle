@@ -102,7 +102,7 @@ func (e *Engine) compact(ctx context.Context, emit func(client.Event), sess *ses
 	v := sess.View()
 	s := measure(v, system, used, budget)
 	tail := tailStart(v, s)
-	if !force {
+	if !force && tail < len(v.Path) {
 		if saved, n := prunable(v, tail); n > 0 && used-s.tokens(saved) <= budget*pruneTarget/10 {
 			if _, err := sess.Append(session.Prune, session.PruneData{Before: v.Path[tail].ID}); err != nil {
 				return used, err

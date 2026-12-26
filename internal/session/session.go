@@ -143,7 +143,11 @@ func Open(dataDir, id string) (*Session, error) {
 			s.next = n + 1
 		}
 	}
+	scanErr := sc.Err()
 	f.Close()
+	if scanErr != nil {
+		return nil, fmt.Errorf("reading session %s: %w", id, scanErr)
+	}
 	if len(s.entries) > 0 {
 		var md MarkerData
 		_ = json.Unmarshal(s.entries[0].Data, &md)
@@ -153,7 +157,31 @@ func Open(dataDir, id string) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := endLine(s.Path(), s.file); err != nil {
+		s.file.Close()
+		return nil, err
+	}
 	return s, nil
+}
+
+func endLine(path string, f *os.File) error {
+	r, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	st, err := r.Stat()
+	if err != nil || st.Size() == 0 {
+		return err
+	}
+	last := make([]byte, 1)
+	if _, err := r.ReadAt(last, st.Size()-1); err != nil {
+		return err
+	}
+	if last[0] != '\n' {
+		_, err = f.Write([]byte("\n"))
+	}
+	return err
 }
 
 type Info struct {
@@ -407,40 +435,47 @@ func (s *Session) Messages() []model.Message { return s.View().Messages() }
 
 func normalize(msgs []model.Message) []model.Message {
 	var out []model.Message
-	for i := 0; i < len(msgs); i++ {
-		m := msgs[i]
+	open := map[string]bool{}
+	for i, m := range msgs {
 		if m.Role == model.Assistant {
-			calls := m.Calls()
-			if len(calls) > 0 {
-				have := map[string]bool{}
-				if i+1 < len(msgs) && msgs[i+1].Role == model.User {
-					for _, b := range msgs[i+1].Blocks {
-						if b.Type == model.ToolResult {
-							have[b.CallID] = true
-						}
+			out = append(out, m)
+			open = map[string]bool{}
+			answered := map[string]bool{}
+			for j := i + 1; j < len(msgs) && msgs[j].Role == model.User; j++ {
+				for _, b := range msgs[j].Blocks {
+					if b.Type == model.ToolResult {
+						answered[b.CallID] = true
 					}
-				}
-				var missing []model.Block
-				for _, c := range calls {
-					if !have[c.CallID] {
-						missing = append(missing, model.Block{Type: model.ToolResult, CallID: c.CallID, Name: c.Name, Text: "Cancelled before it ran.", IsError: true})
-					}
-				}
-				if len(missing) > 0 {
-					out = append(out, m)
-					if i+1 < len(msgs) && msgs[i+1].Role == model.User {
-						next := msgs[i+1]
-						next.Blocks = append(missing, next.Blocks...)
-						out = append(out, next)
-						i++
-					} else {
-						out = append(out, model.Message{Role: model.User, Blocks: missing})
-					}
-					continue
 				}
 			}
+			var missing []model.Block
+			for _, c := range m.Calls() {
+				open[c.CallID] = true
+				if !answered[c.CallID] {
+					missing = append(missing, model.Block{Type: model.ToolResult, CallID: c.CallID, Name: c.Name, Text: "Cancelled before it ran.", IsError: true})
+					delete(open, c.CallID)
+				}
+			}
+			if len(missing) > 0 {
+				out = append(out, model.Message{Role: model.User, Blocks: missing})
+			}
+			continue
 		}
-		if len(out) > 0 && out[len(out)-1].Role == m.Role && m.Role == model.User {
+		var blocks []model.Block
+		for _, b := range m.Blocks {
+			if b.Type == model.ToolResult {
+				if !open[b.CallID] {
+					continue
+				}
+				delete(open, b.CallID)
+			}
+			blocks = append(blocks, b)
+		}
+		if len(blocks) == 0 {
+			continue
+		}
+		m.Blocks = blocks
+		if len(out) > 0 && out[len(out)-1].Role == model.User {
 			last := &out[len(out)-1]
 			last.Blocks = append(append([]model.Block(nil), last.Blocks...), m.Blocks...)
 			continue
@@ -533,12 +568,31 @@ func (s *Session) Fork(dataDir, upTo string) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	ids := map[string]string{}
 	for _, e := range path {
-		if e.Kind == Message || e.Kind == Compaction {
-			if _, err := child.Append(e.Kind, json.RawMessage(e.Data)); err != nil {
-				return nil, err
+		data := json.RawMessage(e.Data)
+		switch e.Kind {
+		case Message:
+		case Compaction:
+			var cd CompactionData
+			_ = json.Unmarshal(e.Data, &cd)
+			cd.KeptFrom = ids[cd.KeptFrom]
+			data, _ = json.Marshal(cd)
+		case Prune:
+			var pd PruneData
+			_ = json.Unmarshal(e.Data, &pd)
+			if pd.Before = ids[pd.Before]; pd.Before == "" {
+				continue
 			}
+			data, _ = json.Marshal(pd)
+		default:
+			continue
 		}
+		ne, err := child.Append(e.Kind, data)
+		if err != nil {
+			return nil, err
+		}
+		ids[e.ID] = ne.ID
 	}
 	_, err = child.Append(Marker, MarkerData{Type: "fork", Text: s.ID})
 	return child, err

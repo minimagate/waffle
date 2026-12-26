@@ -62,7 +62,6 @@ type Engine struct {
 	blocked     map[string]guard.Call
 	lastBlocked string
 	actions     []string
-	consecutive int
 	totalDenied int
 	usage       client.Usage
 	done        chan struct{}
@@ -268,7 +267,6 @@ func (e *Engine) startLocked(in client.Input) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.running = true
 	e.cancel = cancel
-	e.consecutive = 0
 	done := make(chan struct{})
 	e.done = done
 	go func() {

@@ -35,6 +35,7 @@ type runner struct {
 	nudges   int
 	silent   int
 	used     int
+	denied   int
 }
 
 func stripOldReasoning(msgs []model.Message) []model.Message {
@@ -186,7 +187,6 @@ type outcome struct {
 	block   model.Block
 	image   *model.Block
 	blocked bool
-	judged  bool
 }
 
 func (r *runner) runCalls(ctx context.Context, calls []model.Block) ([]model.Block, string) {
@@ -227,6 +227,7 @@ func (r *runner) runCalls(ctx context.Context, calls []model.Block) ([]model.Blo
 	stop := ""
 	for k, c := range calls {
 		o := outs[k]
+		ran := o.block.Type != "" && o.block.Text != cancelled
 		if o.block.Type == "" {
 			o.block = model.Block{Type: model.ToolResult, CallID: c.CallID, Name: c.Name, Text: "Cancelled before it ran.", IsError: true}
 		}
@@ -234,21 +235,20 @@ func (r *runner) runCalls(ctx context.Context, calls []model.Block) ([]model.Blo
 		if o.image != nil {
 			images = append(images, *o.image)
 		}
-		if o.blocked && o.block.Text != "cancelled" {
+		switch {
+		case o.blocked:
+			r.denied++
 			r.e.mu.Lock()
-			r.e.consecutive++
 			r.e.totalDenied++
-			cons, total := r.e.consecutive, r.e.totalDenied
+			total := r.e.totalDenied
 			r.e.mu.Unlock()
-			if cons >= MaxConsecutiveDenials {
-				stop = fmt.Sprintf("the guard blocked %d calls in a row, so waffle stopped to hand over to you", cons)
+			if r.denied >= MaxConsecutiveDenials {
+				stop = fmt.Sprintf("the guard blocked %d calls in a row, so waffle stopped to hand over to you", r.denied)
 			} else if total >= MaxTotalDenials {
 				stop = fmt.Sprintf("the guard has blocked %d calls in this session, so waffle stopped to hand over to you", total)
 			}
-		} else if o.block.Type == model.ToolResult && !o.blocked {
-			r.e.mu.Lock()
-			r.e.consecutive = 0
-			r.e.mu.Unlock()
+		case ran:
+			r.denied = 0
 		}
 	}
 	return append(blocks, images...), stop
@@ -278,57 +278,74 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 	}
 	r.emit(client.Event{Kind: client.ToolStart, Call: ev})
 	gcall := guard.Call{ID: c.CallID, Tool: c.Name, Effect: t.Effect(), Args: c.Args}
-	var extra []string
-	if !r.main {
-		extra = []string{fmt.Sprintf("[the main agent delegated this task to the %s subagent: %s]", r.agent, truncate(r.task, 1500))}
-	}
 	mode := r.e.Mode()
-	d := r.e.opt.Guard.Check(ctx, mode, gcall, r.e.guardContext(r.env, extra))
+	d, quick := r.e.opt.Guard.Quick(mode, gcall)
+	if !quick {
+		var note []string
+		if !r.main {
+			note = []string{fmt.Sprintf("[the main agent delegated this task to the %s subagent: %s]", r.agent, truncate(r.task, 1500))}
+		}
+		d = r.e.opt.Guard.Check(ctx, mode, gcall, r.e.guardContext(r.env, note))
+	}
 	r.e.mu.Lock()
 	r.e.actions = append(r.e.actions, actionLine(c))
 	r.e.mu.Unlock()
 	if !d.Allow {
 		if ctx.Err() != nil {
-			return outcome{block: result("cancelled", true)}
+			return outcome{block: result(cancelled, true)}
 		}
-		r.e.mu.Lock()
-		r.e.blocked[c.CallID] = gcall
-		r.e.lastBlocked = c.CallID
-		r.e.mu.Unlock()
-		r.emit(client.Event{Kind: client.CallBlocked, Call: ev, Reason: d.Reason, Result: &client.Result{By: d.By}})
 		msg := fmt.Sprintf("Blocked by waffle's guard: %s\nDo not try to get the same result another way. Choose a safer path that stays within what the user asked, or stop and tell the user what you need and why.", d.Reason)
-		if r.e.opt.Headless {
+		switch {
+		case !r.main:
+			msg += " The user cannot override a subagent's call; say in your answer what you needed and why."
+		case r.e.opt.Headless:
 			msg += " The user cannot override in this run."
-		} else {
+		default:
+			r.e.mu.Lock()
+			r.e.blocked[c.CallID] = gcall
+			r.e.lastBlocked = c.CallID
+			r.e.mu.Unlock()
 			msg += " The user can allow it; if they do, you will get the result."
 		}
+		r.emit(client.Event{Kind: client.CallBlocked, Call: ev, Reason: d.Reason, Result: &client.Result{By: d.By}})
 		return outcome{block: result(msg, true), blocked: true}
 	}
-	hp := hook.Payload{Session: r.e.opt.Session.ID, Cwd: r.env.Cwd(), Agent: r.agent, Tool: c.Name, Args: c.Args}
-	if r.e.opt.Hooks.Has(hook.BeforeTool) {
-		hp.Event = hook.BeforeTool
-		out := r.e.opt.Hooks.Run(ctx, hp)
-		r.notices(out.Errors)
-		if out.Feedback != "" {
-			r.emit(client.Event{Kind: client.CallBlocked, Call: ev, Reason: out.Feedback, Result: &client.Result{By: "hook"}})
-			return outcome{block: result("Blocked by the user's before_tool hook:\n"+out.Feedback, true)}
+	res, veto := r.e.execute(ctx, r.env, r.agent, t, c.CallID, c.Args, r.emit)
+	if veto != "" {
+		r.emit(client.Event{Kind: client.CallBlocked, Call: ev, Reason: veto, Result: &client.Result{By: "hook"}})
+		return outcome{block: result("Blocked by the user's before_tool hook:\n"+veto, true)}
+	}
+	r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: d.By}})
+	return outcome{block: result(res.Content, res.IsError), image: res.Image}
+}
+
+const cancelled = "cancelled"
+
+func (e *Engine) execute(ctx context.Context, env *tool.Env, agent string, t tool.Tool, callID string, args json.RawMessage, emit func(client.Event)) (tool.Result, string) {
+	hp := hook.Payload{Session: e.opt.Session.ID, Cwd: env.Cwd(), Agent: agent, Tool: t.Name(), Args: args}
+	notices := func(errs []string) {
+		for _, err := range errs {
+			emit(client.Event{Kind: client.Notice, Text: err})
 		}
 	}
-	res := t.Run(tool.WithCallID(ctx, c.CallID), r.env, c.Args)
-	if r.e.opt.Hooks.Has(hook.AfterTool) {
+	if e.opt.Hooks.Has(hook.BeforeTool) {
+		hp.Event = hook.BeforeTool
+		out := e.opt.Hooks.Run(ctx, hp)
+		notices(out.Errors)
+		if out.Feedback != "" {
+			return tool.Result{}, out.Feedback
+		}
+	}
+	res := t.Run(tool.WithCallID(ctx, callID), env, args)
+	if e.opt.Hooks.Has(hook.AfterTool) {
 		hp.Event, hp.Result, hp.Failed = hook.AfterTool, truncate(res.Content, 20000), res.IsError
-		out := r.e.opt.Hooks.Run(ctx, hp)
-		r.notices(out.Errors)
+		out := e.opt.Hooks.Run(ctx, hp)
+		notices(out.Errors)
 		if out.Feedback != "" {
 			res.Content += "\n\n<waffle>The user's after_tool hook says:\n" + out.Feedback + "</waffle>"
 		}
 	}
-	r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: d.By}})
-	o := outcome{block: result(res.Content, res.IsError), judged: strings.HasPrefix(d.By, "judge")}
-	if res.Image != nil {
-		o.image = res.Image
-	}
-	return o
+	return res, ""
 }
 
 func names(s *tool.Set) []string {

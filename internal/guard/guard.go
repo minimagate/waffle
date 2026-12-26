@@ -272,21 +272,31 @@ func resolvePath(cwd, p string) string {
 	return realPath(p)
 }
 
+func (g *Guard) Quick(mode Mode, call Call) (Decision, bool) {
+	switch {
+	case call.Effect == tool.Read && call.Tool != "web_fetch":
+		return Decision{Allow: true, By: "read"}, true
+	case call.Effect == tool.Agent && mode == Plan:
+		return Decision{Allow: true, By: "plan"}, true
+	case call.Effect == tool.Agent:
+		return Decision{Allow: true, By: "agent"}, true
+	}
+	return Decision{}, false
+}
+
 func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Decision {
+	if d, ok := g.Quick(mode, call); ok {
+		return d
+	}
 	switch call.Effect {
 	case tool.Read:
-		if call.Tool == "web_fetch" && !userGave(call.Path(), gc.UserMessages) {
-			if g.trusted(trustKey(call, gc.Cwd)...) {
-				return Decision{Allow: true, By: "trust"}
-			}
-			return g.judgeCall(ctx, call, gc, "the agent chose this URL itself, and a URL's path, host or query can carry data out")
+		if userGave(call.Path(), gc.UserMessages) {
+			return Decision{Allow: true, By: "read"}
 		}
-		return Decision{Allow: true, By: "read"}
-	case tool.Agent:
-		if mode == Plan {
-			return Decision{Allow: true, By: "plan"}
+		if g.trusted(trustKey(call, gc.Cwd)...) {
+			return Decision{Allow: true, By: "trust"}
 		}
-		return Decision{Allow: true, By: "agent"}
+		return g.judgeCall(ctx, call, gc, "the agent chose this URL itself, and a URL's path, host or query can carry data out")
 	case tool.Write:
 		path := resolvePath(gc.Cwd, call.Path())
 		for _, pr := range g.protected {

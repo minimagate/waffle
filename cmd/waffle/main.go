@@ -89,7 +89,10 @@ func run() int {
 
 	startTier := *tier
 	if startTier == "" {
-		startTier = lastTier(sess)
+		startTier = lastMarker(sess, "model", sess.Meta.Tier)
+	}
+	if startTier == "" {
+		startTier = config.DefaultTier
 	}
 	eng, err := turn.Open(ctx, turn.Setup{
 		Config: cfg, Repo: repo, Cwd: cwd, Session: sess, Tier: startTier,
@@ -101,7 +104,7 @@ func run() int {
 	}
 	defer eng.Close()
 	warnings := eng.Warnings()
-	if *plan {
+	if *plan || guard.Mode(lastMarker(sess, "mode", "")) == guard.Plan {
 		eng.SetMode(guard.Plan)
 	}
 
@@ -174,19 +177,16 @@ func run() int {
 	return 0
 }
 
-func lastTier(s *session.Session) string {
-	t := s.Meta.Tier
+func lastMarker(s *session.Session, kind, fallback string) string {
+	t := fallback
 	for _, e := range s.All() {
 		if e.Kind != session.Marker {
 			continue
 		}
 		var md session.MarkerData
-		if json.Unmarshal(e.Data, &md) == nil && md.Type == "model" {
+		if json.Unmarshal(e.Data, &md) == nil && md.Type == kind {
 			t = md.Text
 		}
-	}
-	if t == "" {
-		t = config.DefaultTier
 	}
 	return t
 }

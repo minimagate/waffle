@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/michelangelogubinelli/waffle/internal/agent"
@@ -88,10 +89,10 @@ func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, title, task
 	if def.Context == "fork" {
 		system = e.prompt
 		for _, msg := range e.opt.Session.Messages() {
-			if msg.Role == model.Assistant {
+			if msg.Role == model.Assistant && slices.ContainsFunc(msg.Blocks, func(b model.Block) bool { return b.CallID == callID }) {
 				var keep []model.Block
 				for _, b := range msg.Blocks {
-					if b.Type != model.ToolCall || b.CallID != callID {
+					if b.Type != model.ToolCall {
 						keep = append(keep, b)
 					}
 				}
@@ -105,6 +106,7 @@ func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, title, task
 	}
 	_, _ = child.AppendMessage(model.UserText(task))
 	env := e.newEnv(child)
+	env.Snapshot = e.opt.Session.SaveSnapshot
 	env.SetCwd(e.env.Cwd())
 	env.OnBgDone = nil
 	env.Agent = nil

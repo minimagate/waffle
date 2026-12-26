@@ -91,7 +91,7 @@ func (e *Engine) userMessages() []string {
 func (e *Engine) guardContext(env *tool.Env, extra []string) guard.Context {
 	repo := e.opt.Knowledge.Repo
 	e.mu.Lock()
-	acts := append(append([]string(nil), extra...), e.actions...)
+	acts := append(append([]string(nil), e.actions...), extra...)
 	e.mu.Unlock()
 	branch := repo.Branch
 	if repo.Git {
@@ -156,29 +156,24 @@ func (e *Engine) Override(always bool) error {
 	if !ok {
 		return fmt.Errorf("unknown tool %s", call.Tool)
 	}
+	e.agents.Add(1)
 	go func() {
+		defer e.agents.Done()
 		ev := &client.Call{ID: call.ID + "-override", Name: call.Tool, Args: call.Args}
 		e.emit(client.Event{Kind: client.ToolStart, Call: ev})
-		res := t.Run(tool.WithCallID(context.Background(), ev.ID), e.env, call.Args)
-		by := "you"
+		by, how := "you", "once"
 		if always {
-			by = "you, always"
+			by, how = "you, always", "always for this repository"
+		}
+		res, veto := e.execute(e.bg, e.env, "", t, ev.ID, call.Args, e.emit)
+		if veto != "" {
+			res = tool.Result{Content: "Blocked by the user's before_tool hook:\n" + veto, IsError: true}
 		}
 		e.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: by}})
-		how := "once"
-		if always {
-			how = "always for this repository"
-		}
-		text := fmt.Sprintf("<waffle>The user overrode the guard and allowed your blocked %s call (%s). It has now run. Result:\n%s</waffle>", call.Tool, how, tool.Clip(res.Content))
-		e.mu.Lock()
-		e.consecutive = 0
-		if e.running {
-			e.steering = append(e.steering, model.Block{Type: model.Text, Text: text})
-			e.mu.Unlock()
+		if e.bg.Err() != nil {
 			return
 		}
-		e.startLocked(client.Input{Kind: client.Message, Blocks: []model.Block{{Type: model.Text, Text: text}}})
-		e.mu.Unlock()
+		e.deliver(fmt.Sprintf("<waffle>The user overrode the guard and allowed your blocked %s call (%s). It has now run. Result:\n%s</waffle>", call.Tool, how, tool.Clip(res.Content)))
 	}()
 	return nil
 }
