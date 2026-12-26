@@ -19,7 +19,7 @@ func (e *Engine) Usage() client.Usage {
 func (e *Engine) restoreUsage() {
 	var u client.Usage
 	if json.Unmarshal([]byte(e.opt.Session.LastMarker(session.MarkUsage, "")), &u) == nil {
-		e.usage.In, e.usage.Out, e.usage.Cost = u.In, u.Out, u.Cost
+		e.usage.In, e.usage.Out, e.usage.Cost, e.usage.Context = u.In, u.Out, u.Cost, u.Context
 	}
 }
 
@@ -35,7 +35,7 @@ func (e *Engine) addUsage(m *model.Model, u model.Usage, contextTokens bool) {
 	e.mu.Unlock()
 }
 
-func (e *Engine) AddJudgeUsage(u guard.Usage) {
+func (e *Engine) addJudgeUsage(u guard.Usage) {
 	e.mu.Lock()
 	e.usage.In += u.Usage.In
 	e.usage.Out += u.Usage.Out

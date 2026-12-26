@@ -137,18 +137,39 @@ func (e *Engine) spawn(ctx context.Context, input json.RawMessage) tool.Result {
 		}
 		return tool.Result{Content: tool.Clip(answer) + fmt.Sprintf("\n\n[%s is done; send it a follow-up with jobs and it keeps what it learned]", a.id)}
 	}
+	e.mu.Lock()
+	if e.isClosed {
+		e.mu.Unlock()
+		return tool.Errorf("%s: engine is closing", def.Name)
+	}
+	a.mu.Lock()
 	a.active = true
-	e.background(a, in.Task, callID)
+	a.stopped = false
+	a.mu.Unlock()
+	e.agents.Add(1)
+	e.mu.Unlock()
+	go func() {
+		defer e.agents.Done()
+		answer, err := e.drive(e.bg, a, in.Task, callID)
+		e.agentDone(a, answer, err)
+	}()
 	return tool.Result{Content: fmt.Sprintf("Started the %s agent as %s in the background; the user can see it working. Its answer will come to you as a message when it finishes. With jobs you can send it a correction or more context while it works, or stop it. Go on with anything that does not depend on it, or end your turn with one short line at most.", def.Name, a.id)}
 }
 
-func (e *Engine) background(a *agentRun, text, callID string) {
+func (e *Engine) background(a *agentRun, text, callID string) bool {
+	e.mu.Lock()
+	if e.isClosed {
+		e.mu.Unlock()
+		return false
+	}
 	e.agents.Add(1)
+	e.mu.Unlock()
 	go func() {
 		defer e.agents.Done()
 		answer, err := e.drive(e.bg, a, text, callID)
 		e.agentDone(a, answer, err)
 	}()
+	return true
 }
 
 func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, task, callID string) (*agentRun, error) {
@@ -173,13 +194,28 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 	system := def.Prompt(e.opt.Knowledge, e.env.Cwd(), e.scratch)
 	if def.Context == "fork" {
 		system = agent.ForkPrompt(e.prompt)
+		stripped := map[string]bool{}
 		for _, msg := range e.opt.Session.Messages() {
 			if msg.Role == model.Assistant && slices.ContainsFunc(msg.Blocks, func(b model.Block) bool { return b.CallID == callID }) {
 				var keep []model.Block
 				for _, b := range msg.Blocks {
-					if b.Type != model.ToolCall {
-						keep = append(keep, b)
+					if b.Type == model.ToolCall {
+						stripped[b.CallID] = true
+						continue
 					}
+					keep = append(keep, b)
+				}
+				msg.Blocks = keep
+				if len(keep) == 0 {
+					continue
+				}
+			} else if msg.Role == model.User && len(stripped) > 0 {
+				var keep []model.Block
+				for _, b := range msg.Blocks {
+					if b.Type == model.ToolResult && stripped[b.CallID] {
+						continue
+					}
+					keep = append(keep, b)
 				}
 				msg.Blocks = keep
 				if len(keep) == 0 {
@@ -210,9 +246,15 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 
 func (e *Engine) sendAgent(ctx context.Context, a *agentRun, text string) tool.Result {
 	note := "<waffle>Waffle, which gave you this task, adds:\n" + text + "</waffle>"
-	if a.push(note) {
+	a.mu.Lock()
+	if a.active {
+		a.inbox = append(a.inbox, model.Block{Type: model.Text, Text: note})
+		a.mu.Unlock()
 		return tool.Result{Content: fmt.Sprintf("Sent to %s; it reads it at its next step.", a.id)}
 	}
+	a.active = true
+	a.stopped = false
+	a.mu.Unlock()
 	if e.opt.Headless {
 		answer, err := e.drive(ctx, a, note, tool.CallID(ctx))
 		if err != nil {
@@ -220,7 +262,12 @@ func (e *Engine) sendAgent(ctx context.Context, a *agentRun, text string) tool.R
 		}
 		return tool.Result{Content: tool.Clip(answer)}
 	}
-	e.background(a, note, tool.CallID(ctx))
+	if !e.background(a, note, tool.CallID(ctx)) {
+		a.mu.Lock()
+		a.active = false
+		a.mu.Unlock()
+		return tool.Errorf("%s: engine is closing", a.id)
+	}
 	return tool.Result{Content: fmt.Sprintf("%s picked up your message and is working again in the background, with everything it learned before. Its answer will come to you as a message.", a.id)}
 }
 
@@ -230,10 +277,22 @@ func (e *Engine) drive(ctx context.Context, a *agentRun, text, callID string) (s
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	a.mu.Lock()
-	a.active, a.cancel, a.stopped = true, cancel, false
+	if a.stopped {
+		a.active, a.cancel, a.inbox = false, nil, nil
+		a.mu.Unlock()
+		return "", errors.New("stopped")
+	}
+	a.active, a.cancel = true, cancel
 	a.mu.Unlock()
 	e.jobs.Set(a.id, tool.Running, "")
-	_, _ = a.child.AppendMessage(model.UserText(text))
+	start := len(a.child.PathEntries())
+	if _, err := a.child.AppendMessage(model.UserText(text)); err != nil {
+		a.mu.Lock()
+		a.active, a.cancel, a.inbox = false, nil, nil
+		a.mu.Unlock()
+		e.jobs.Set(a.id, tool.Failed, err.Error())
+		return "", err
+	}
 	call := &client.Call{ID: callID, Name: a.def.Name}
 	e.emit(client.Event{Kind: client.AgentStart, Agent: a.def.Name, Title: a.title, Text: text, Child: a.child.ID, Call: call})
 	r := &runner{e: e, sess: a.child, env: a.env, tools: a.tools, system: a.system, getModel: func() *model.Model { return a.model }, effort: a.def.Effort, agent: a.def.Name, task: a.task, steer: a.take}
@@ -244,7 +303,13 @@ func (e *Engine) drive(ctx context.Context, a *agentRun, text, callID string) (s
 	a.mu.Unlock()
 	e.jobs.StopOwned(a.id)
 	answer := ""
-	for _, en := range a.child.PathEntries() {
+	entries := a.child.PathEntries()
+	if start < len(entries) {
+		entries = entries[start:]
+	} else {
+		entries = nil
+	}
+	for _, en := range entries {
 		if msg, ok := session.DecodeMessage(en); ok && msg.Role == model.Assistant && msg.Text() != "" {
 			answer = msg.Text()
 		}
@@ -260,9 +325,16 @@ func (e *Engine) drive(ctx context.Context, a *agentRun, text, callID string) (s
 		err = errors.New("the subagent ended without an answer")
 	}
 	state := tool.Done
+	detail := ""
+	if answer != "" {
+		detail = "answer: " + truncate(firstLine(answer), 200)
+	}
 	if err != nil {
 		state = tool.Failed
+		if detail == "" {
+			detail = err.Error()
+		}
 	}
-	e.jobs.Set(a.id, state, "answer: "+truncate(firstLine(answer), 200))
+	e.jobs.Set(a.id, state, detail)
 	return answer, err
 }

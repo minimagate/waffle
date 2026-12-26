@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type Call struct {
@@ -128,6 +130,7 @@ type Provider struct {
 	funcs  map[string]Handler
 	reqs   []Request
 	models []string
+	nextID atomic.Int64
 }
 
 func New(t testing.TB, models ...string) *Provider {
@@ -196,17 +199,17 @@ func (p *Provider) listModels(w http.ResponseWriter) {
 
 func (p *Provider) next(req Request) (Reply, bool) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.reqs = append(p.reqs, req)
 	if q := p.queues[req.Model]; len(q) > 0 {
+		rep := q[0]
 		p.queues[req.Model] = q[1:]
-		return q[0], true
-	}
-	if h, ok := p.funcs[req.Model]; ok {
 		p.mu.Unlock()
-		rep := h(req)
-		p.mu.Lock()
 		return rep, true
+	}
+	h, ok := p.funcs[req.Model]
+	p.mu.Unlock()
+	if ok {
+		return h(req), true
 	}
 	return Reply{}, false
 }
@@ -269,9 +272,12 @@ func (p *Provider) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		id := c.ID
 		if id == "" {
-			id = fmt.Sprintf("call_%d_%d", len(p.Requests("")), i)
+			id = fmt.Sprintf("call_%d_%d", p.nextID.Add(1), i)
 		}
 		half := len(args) / 2
+		for half > 0 && half < len(args) && !utf8.RuneStart(args[half]) {
+			half--
+		}
 		delta(map[string]any{"tool_calls": []any{map[string]any{"index": i, "id": id, "function": map[string]any{"name": c.Name, "arguments": args[:half]}}}})
 		delta(map[string]any{"tool_calls": []any{map[string]any{"index": i, "function": map[string]any{"arguments": args[half:]}}}})
 	}

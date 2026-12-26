@@ -8,7 +8,11 @@ import (
 	"time"
 
 	"github.com/minimagate/waffle/internal/client"
+	"github.com/minimagate/waffle/internal/config"
 	"github.com/minimagate/waffle/internal/fake"
+	"github.com/minimagate/waffle/internal/knowledge"
+	"github.com/minimagate/waffle/internal/session"
+	"github.com/minimagate/waffle/internal/turn"
 )
 
 func orphans(req fake.Request) []string {
@@ -119,5 +123,77 @@ func TestSubagentBlocksStayWithTheSubagent(t *testing.T) {
 	child := r.llm.Requests("maple")
 	if len(child) < 2 || !strings.Contains(child[1].Last().Text(), "cannot override a subagent") {
 		t.Errorf("the subagent was promised an override: %d requests", len(child))
+	}
+}
+
+func TestForkedSubagentEmptyReplyIsNotStale(t *testing.T) {
+	r := newRig(t, setup{headless: true, files: map[string]string{
+		".waffle/agents/forker.md": "---\nname: forker\ndescription: forks\nmodel: maple\ncontext: fork\n---\nGo.\n",
+	}})
+	r.llm.Script("maple", fake.Reply{Text: "", Status: 500}, fake.Reply{Text: "", Status: 500}, fake.Reply{Text: "", Status: 500}, fake.Reply{Text: "", Status: 500})
+	r.llm.Script("main",
+		fake.Text("prior parent answer"),
+		fake.Tool("agent", map[string]any{"name": "forker", "description": "d", "task": "check"}),
+		fake.Text("done"),
+	)
+	r.turn("first")
+	r.turn("second")
+	reqs := r.llm.Requests("main")
+	last := reqs[len(reqs)-1].Last().Text()
+	if strings.Contains(last, "prior parent answer") {
+		t.Fatalf("forked subagent returned stale parent answer: %s", last)
+	}
+}
+
+func TestTitleSplitsLineBeforeTrim(t *testing.T) {
+	r := newRig(t, setup{})
+	r.llm.Script("main", fake.Text("hi"))
+	r.llm.Script("butter", fake.Text("\"Fix auth.\"\nDetails here."))
+	r.turn("fix auth")
+	title, err := r.eng.Title(context.Background())
+	if err != nil || title != "Fix auth" {
+		t.Fatalf("title = %q, %v", title, err)
+	}
+}
+
+func TestRestoreUsageKeepsContext(t *testing.T) {
+	r := newRig(t, setup{})
+	r.llm.Script("main", fake.Reply{Text: "ok", In: 1234, Out: 56})
+	r.turn("hello")
+	if r.eng.Usage().Context != 1290 {
+		t.Fatalf("context = %d, want 1290", r.eng.Usage().Context)
+	}
+	r.eng.Close()
+	sess2, err := session.Open(config.DataDir(), r.sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess2.Close()
+	eng2, err := turn.Open(context.Background(), turn.Setup{Config: r.cfg, Repo: knowledge.DetectRepo(r.dir), Cwd: r.dir, Session: sess2, Tier: "caramel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng2.Close()
+	if eng2.Usage().Context != 1290 {
+		t.Fatalf("restored context = %d, want 1290", eng2.Usage().Context)
+	}
+}
+
+func TestSteeringPreservesAgentInstruction(t *testing.T) {
+	r := newRig(t, setup{files: map[string]string{
+		".waffle/agents/scout.md": "---\nname: scout\ndescription: scouts\nmodel: maple\n---\nGo.\n",
+	}})
+	r.llm.Script("main",
+		fake.Reply{Calls: []fake.Call{{Name: "bash", Args: map[string]any{"command": "sleep 0.3"}}}},
+		fake.Text("ok"),
+	)
+	r.llm.Handle("judge", fake.Allow)
+	r.send("start")
+	r.waitFor(client.ToolStart, 1)
+	r.eng.Submit(client.Parse("@scout check it", r.dir))
+	r.end()
+	reqs := r.llm.Requests("main")
+	if len(reqs) < 2 || !strings.Contains(reqs[1].Last().Text(), "The user addressed @scout") {
+		t.Fatalf("steering dropped @scout instruction: %+v", reqs)
 	}
 }

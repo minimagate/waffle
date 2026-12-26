@@ -4,10 +4,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/minimagate/waffle/internal/model"
 )
@@ -140,35 +142,59 @@ func Parse(text, cwd string) Input {
 			continue
 		}
 		p := strings.TrimRight(w[1:], ",;:)")
-		abs := p
-		if strings.HasPrefix(abs, "~/") {
-			h, _ := os.UserHomeDir()
-			abs = filepath.Join(h, abs[2:])
+		abs := resolveAttach(p, cwd)
+		if st, err := os.Stat(abs); err != nil || st.IsDir() {
+			stripped := strings.TrimRight(p, ".")
+			if stripped == "" || stripped == p {
+				continue
+			}
+			abs = resolveAttach(stripped, cwd)
+			if st, err = os.Stat(abs); err != nil || st.IsDir() {
+				continue
+			}
 		}
-		if !filepath.IsAbs(abs) {
-			abs = filepath.Join(cwd, abs)
-		}
-		st, err := os.Stat(abs)
-		if err != nil || st.IsDir() {
+		if mt := model.ImageType(abs); mt != "" {
+			b, err := os.ReadFile(abs)
+			if err != nil {
+				continue
+			}
+			attach = append(attach, model.Block{Type: model.Image, MediaType: mt, Data: base64.StdEncoding.EncodeToString(b), Path: abs})
 			continue
 		}
-		b, err := os.ReadFile(abs)
+		f, err := os.Open(abs)
 		if err != nil {
 			continue
 		}
-		if mt := model.ImageType(abs); mt != "" {
-			attach = append(attach, model.Block{Type: model.Image, MediaType: mt, Data: base64.StdEncoding.EncodeToString(b), Path: abs})
+		b, err := io.ReadAll(io.LimitReader(f, 100001))
+		f.Close()
+		if err != nil {
 			continue
 		}
 		content := string(b)
 		if len(content) > 100000 {
-			content = content[:100000] + "\n[… cut at 100000 characters]"
+			n := 100000
+			for n > 0 && !utf8.RuneStart(content[n]) {
+				n--
+			}
+			content = content[:n] + "\n[… cut at 100000 bytes]"
 		}
 		attach = append(attach, model.Block{Type: model.Text, Text: fmt.Sprintf("<attached_file path=%q>\n%s\n</attached_file>", abs, content), Path: abs})
 	}
 	text = strings.TrimRight(text, "\n ")
 	in.Blocks = append([]model.Block{{Type: model.Text, Text: text}}, attach...)
 	return in
+}
+
+func resolveAttach(p, cwd string) string {
+	abs := p
+	if strings.HasPrefix(abs, "~/") {
+		h, _ := os.UserHomeDir()
+		abs = filepath.Join(h, abs[2:])
+	}
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(cwd, abs)
+	}
+	return abs
 }
 
 func Summary(name string, args json.RawMessage) string {
@@ -270,12 +296,17 @@ func shortPath(p string) string {
 		return p
 	}
 	if wd, err := os.Getwd(); err == nil {
-		if rel, err := filepath.Rel(wd, p); err == nil && !strings.HasPrefix(rel, "..") {
+		if rel, err := filepath.Rel(wd, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return rel
 		}
 	}
-	if h, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, h) {
-		return "~" + p[len(h):]
+	if h, err := os.UserHomeDir(); err == nil {
+		if p == h {
+			return "~"
+		}
+		if strings.HasPrefix(p, h+string(filepath.Separator)) {
+			return "~" + p[len(h):]
+		}
 	}
 	return p
 }

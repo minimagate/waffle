@@ -88,7 +88,7 @@ func (r *runner) emit(ev client.Event) {
 }
 
 func (r *runner) loop(ctx context.Context) (string, error) {
-	for step := 0; ; step++ {
+	for {
 		if ctx.Err() != nil {
 			return client.EndCancelled, nil
 		}
@@ -106,8 +106,9 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 		}
 		reply, err := r.stream(ctx, m, req)
 		if ctx.Err() != nil {
-			if reply.Text != "" || reply.Reasoning != "" {
+			if reply.Text != "" {
 				reply.Calls = nil
+				reply.Reasoning = ""
 				_, _ = r.sess.AppendMessage(reply.Message(m.ProviderTag()))
 			}
 			return client.EndCancelled, nil
@@ -123,12 +124,20 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 				r.emit(client.Event{Kind: client.Notice, Text: "the reply hit the model's output limit"})
 			}
 			if steer := r.steering(true); len(steer) > 0 {
-				_, _ = r.sess.AppendMessage(model.Message{Role: model.User, Blocks: steer})
+				if _, err := r.sess.AppendMessage(model.Message{Role: model.User, Blocks: steer}); err != nil {
+					return client.EndError, err
+				}
 				continue
 			}
 			if r.main {
-				if more := r.turnEnd(ctx, reply.Text); more != "" {
-					_, _ = r.sess.AppendMessage(model.UserText(more))
+				more := r.turnEnd(ctx, reply.Text)
+				if ctx.Err() != nil {
+					return client.EndCancelled, nil
+				}
+				if more != "" {
+					if _, err := r.sess.AppendMessage(model.UserText(more)); err != nil {
+						return client.EndError, err
+					}
 					continue
 				}
 			}
@@ -180,10 +189,13 @@ func (r *runner) stream(ctx context.Context, m *model.Model, req model.Request) 
 			r.emit(client.Event{Kind: client.ReasoningDelta, Text: d.Reasoning})
 		case d.Usage != nil:
 			r.used = d.Usage.In + d.Usage.Out
-			r.e.addUsage(m, *d.Usage, r.main)
 		}
 	}
 	reply := acc.Reply()
+	if u := reply.Usage; u.In > 0 || u.Out > 0 || u.CacheRead > 0 || u.HasCost {
+		r.used = u.In + u.Out
+		r.e.addUsage(m, u, r.main)
+	}
 	if streamErr != nil {
 		return reply, fmt.Errorf("%s: %w", m.Slug, streamErr)
 	}
@@ -191,9 +203,10 @@ func (r *runner) stream(ctx context.Context, m *model.Model, req model.Request) 
 }
 
 type outcome struct {
-	block   model.Block
-	image   *model.Block
-	blocked bool
+	block     model.Block
+	image     *model.Block
+	blocked   bool
+	cancelled bool
 }
 
 func (r *runner) runCalls(ctx context.Context, calls []model.Block) ([]model.Block, string) {
@@ -234,7 +247,7 @@ func (r *runner) runCalls(ctx context.Context, calls []model.Block) ([]model.Blo
 	stop := ""
 	for k, c := range calls {
 		o := outs[k]
-		ran := o.block.Type != "" && o.block.Text != cancelled
+		ran := o.block.Type != "" && !o.cancelled
 		if o.block.Type == "" {
 			o.block = model.Block{Type: model.ToolResult, CallID: c.CallID, Name: c.Name, Text: "Cancelled before it ran.", IsError: true}
 		}
@@ -299,7 +312,8 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 	r.e.mu.Unlock()
 	if !d.Allow {
 		if ctx.Err() != nil {
-			return outcome{block: result(cancelled, true)}
+			r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: cancelled, IsError: true}})
+			return outcome{block: result(cancelled, true), cancelled: true}
 		}
 		msg := fmt.Sprintf("Blocked by waffle's guard: %s\nDo not try to get the same result another way. Choose a safer path that stays within what the user asked, or stop and tell the user what you need and why.", d.Reason)
 		switch {
@@ -308,9 +322,9 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 		case r.e.opt.Headless:
 			msg += " The user cannot override in this run."
 		default:
+			cp := gcall
 			r.e.mu.Lock()
-			r.e.blocked[c.CallID] = gcall
-			r.e.lastBlocked = c.CallID
+			r.e.lastBlocked = &cp
 			r.e.mu.Unlock()
 			msg += " The user can allow it; if they do, you will get the result."
 		}
@@ -342,9 +356,12 @@ func (e *Engine) execute(ctx context.Context, env *tool.Env, agent string, t too
 		if out.Feedback != "" {
 			return tool.Result{}, out.Feedback
 		}
+		if ctx.Err() != nil {
+			return tool.Result{Content: cancelled, IsError: true}, ""
+		}
 	}
 	res := t.Run(tool.WithCallID(ctx, callID), env, args)
-	if e.opt.Hooks.Has(hook.AfterTool) {
+	if e.opt.Hooks.Has(hook.AfterTool) && ctx.Err() == nil {
 		hp.Event, hp.Result, hp.Failed = hook.AfterTool, truncate(res.Content, 20000), res.IsError
 		out := e.opt.Hooks.Run(ctx, hp)
 		notices(out.Errors)

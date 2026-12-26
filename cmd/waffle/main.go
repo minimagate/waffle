@@ -62,14 +62,22 @@ func run() int {
 	}
 	headless := *prompt != ""
 	if *prompt == "-" {
-		b, _ := io.ReadAll(os.Stdin)
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "waffle:", err)
+			return 2
+		}
 		*prompt = string(b)
 	}
 	if headless && strings.TrimSpace(*prompt) == "" {
 		fmt.Fprintln(os.Stderr, "waffle: the prompt is empty")
 		return 2
 	}
-	cwd, _ := os.Getwd()
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "waffle:", err)
+		return 2
+	}
 	repo := knowledge.DetectRepo(cwd)
 	cfg, err := config.Load(repo.Root)
 	if err != nil {
@@ -224,12 +232,11 @@ func reflectSessions(id string) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	first, err := session.Open(config.DataDir(), id)
+	first, err := session.Load(config.DataDir(), id)
 	if err != nil {
 		return 2
 	}
 	meta := first.Meta
-	first.Close()
 	mem := memory.New(config.DataDir(), meta.Repo)
 	logf := func(format string, a ...any) {
 		_ = os.MkdirAll(mem.Dir(), 0o755)
@@ -246,10 +253,9 @@ func reflectSessions(id string) int {
 	complete := func(ctx context.Context, req model.Request) (model.Reply, error) { return m.Complete(ctx, req) }
 	code := 0
 	for _, sid := range append(mem.Pending(config.DataDir(), meta.Cwd, time.Hour), id) {
-		s, err := session.Open(config.DataDir(), sid)
+		s, err := session.Load(config.DataDir(), sid)
 		if err == nil {
 			err = mem.Reflect(ctx, complete, s)
-			s.Close()
 		}
 		if err != nil {
 			logf("%s: %v", sid, err)

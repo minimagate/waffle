@@ -55,42 +55,67 @@ func (e *Engine) guardContext(env *tool.Env, extra []string) guard.Context {
 func (e *Engine) LastBlocked() (guard.Call, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	c, ok := e.blocked[e.lastBlocked]
-	return c, ok
+	if e.lastBlocked == nil {
+		return guard.Call{}, false
+	}
+	return *e.lastBlocked, true
 }
 
 func (e *Engine) Override(always bool) error {
 	e.mu.Lock()
-	call, ok := e.blocked[e.lastBlocked]
-	if ok {
-		delete(e.blocked, e.lastBlocked)
-		e.lastBlocked = ""
+	if e.isClosed {
+		e.mu.Unlock()
+		return errors.New("engine is closing")
 	}
-	e.mu.Unlock()
-	if !ok {
+	if e.lastBlocked == nil {
+		e.mu.Unlock()
 		return errors.New("no blocked call to allow")
+	}
+	call := *e.lastBlocked
+	e.mu.Unlock()
+	t, ok := e.toolSet().Get(call.Tool)
+	if !ok {
+		return fmt.Errorf("unknown tool %s", call.Tool)
 	}
 	if always {
 		if err := e.opt.Guard.AddTrust(call, e.env.Cwd()); err != nil {
 			return err
 		}
 	}
-	t, ok := e.toolSet().Get(call.Tool)
-	if !ok {
-		return fmt.Errorf("unknown tool %s", call.Tool)
+	e.mu.Lock()
+	if e.isClosed {
+		e.mu.Unlock()
+		return errors.New("engine is closing")
 	}
+	e.lastBlocked = nil
+	ctx, cancel := context.WithCancel(e.bg)
+	e.nextOverride++
+	oid := e.nextOverride
+	e.overrides[oid] = cancel
 	e.agents.Add(1)
+	e.mu.Unlock()
 	go func() {
 		defer e.agents.Done()
+		defer func() {
+			cancel()
+			e.mu.Lock()
+			delete(e.overrides, oid)
+			e.mu.Unlock()
+		}()
 		ev := &client.Call{ID: call.ID + "-override", Name: call.Tool, Args: call.Args}
 		e.emit(client.Event{Kind: client.ToolStart, Call: ev})
 		by, how := "you", "once"
 		if always {
 			by, how = "you, always", "always for this repository"
 		}
-		res, veto := e.execute(e.bg, e.env, "", t, ev.ID, call.Args, e.emit)
+		res, veto := e.execute(ctx, e.env, "", t, ev.ID, call.Args, e.emit)
 		if veto != "" {
-			res = tool.Result{Content: "Blocked by the user's before_tool hook:\n" + veto, IsError: true}
+			e.emit(client.Event{Kind: client.CallBlocked, Call: ev, Reason: veto, Result: &client.Result{By: "hook"}})
+			if e.bg.Err() != nil {
+				return
+			}
+			e.deliver(fmt.Sprintf("<waffle>The user overrode the guard and allowed your blocked %s call (%s), but the user's before_tool hook blocked it:\n%s</waffle>", call.Tool, how, veto))
+			return
 		}
 		e.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: by}})
 		if e.bg.Err() != nil {

@@ -43,35 +43,39 @@ type deps struct {
 }
 
 type Engine struct {
-	opt      deps
-	events   chan client.Event
-	prompt   string
-	env      *tool.Env
-	scratch  string
-	warnings []string
-	extMu    sync.Mutex
-	extDone  bool
-	closed   sync.Once
+	opt          deps
+	events       chan client.Event
+	prompt       string
+	env          *tool.Env
+	scratch      string
+	warnings     []string
+	extMu        sync.Mutex
+	extDone      bool
+	closed       sync.Once
+	emitMu       sync.RWMutex
+	eventsClosed bool
 
-	mu          sync.Mutex
-	tools       *tool.Set
-	model       *model.Model
-	mode        guard.Mode
-	running     bool
-	cancel      context.CancelFunc
-	steering    []model.Block
-	followUps   []client.Input
-	blocked     map[string]guard.Call
-	lastBlocked string
-	actions     []string
-	totalDenied int
-	usage       client.Usage
-	done        chan struct{}
-	bg          context.Context
-	stopAgents  context.CancelFunc
-	agents      sync.WaitGroup
-	jobs        *tool.Jobs
-	children    []*session.Session
+	mu           sync.Mutex
+	tools        *tool.Set
+	model        *model.Model
+	mode         guard.Mode
+	running      bool
+	isClosed     bool
+	cancel       context.CancelFunc
+	overrides    map[uint64]context.CancelFunc
+	nextOverride uint64
+	steering     []model.Block
+	followUps    []client.Input
+	lastBlocked  *guard.Call
+	actions      []string
+	totalDenied  int
+	usage        client.Usage
+	done         chan struct{}
+	bg           context.Context
+	stopAgents   context.CancelFunc
+	agents       sync.WaitGroup
+	jobs         *tool.Jobs
+	children     []*session.Session
 }
 
 func newEngine(ctx context.Context, opt deps) (*Engine, error) {
@@ -80,11 +84,11 @@ func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 		return nil, err
 	}
 	e := &Engine{
-		opt:     opt,
-		events:  make(chan client.Event, 4096),
-		model:   m,
-		mode:    guard.Auto,
-		blocked: map[string]guard.Call{},
+		opt:       opt,
+		events:    make(chan client.Event, 4096),
+		model:     m,
+		mode:      guard.Auto,
+		overrides: map[uint64]context.CancelFunc{},
 	}
 	e.bg, e.stopAgents = context.WithCancel(context.Background())
 	e.jobs = tool.NewJobs()
@@ -110,14 +114,17 @@ func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 }
 
 func (e *Engine) newEnv(s *session.Session) *tool.Env {
-	env := tool.NewEnv(e.opt.Cwd, e.opt.Knowledge.Repo.Root, s.Folder())
+	env := tool.NewEnv(e.opt.Cwd, s.Folder())
 	env.Snapshot = s.SaveSnapshot
 	env.Skills = e.opt.Knowledge
 	env.Memory = e.opt.Memory
-	env.Scratch = e.scratch
 	env.Ask = e.askPage
-	key, _ := config.Key(e.opt.Config.Web.KeyEnv, e.opt.Config.Web.KeyCmd)
-	env.Search = tool.NewSearcher(e.opt.Config.Web.Search, key)
+	if e.env != nil {
+		env.Search = e.env.Search
+	} else {
+		key, _ := config.Key(e.opt.Config.Web.KeyEnv, e.opt.Config.Web.KeyCmd)
+		env.Search = tool.NewSearcher(e.opt.Config.Web.Search, key)
+	}
 	env.OnBgDone = e.backgroundDone
 	env.Jobs = e.jobs
 	return env
@@ -135,7 +142,17 @@ func (e *Engine) Session() *session.Session { return e.opt.Session }
 
 func (e *Engine) Prompt() string { return e.prompt }
 
-func (e *Engine) emit(ev client.Event) { e.events <- ev }
+func (e *Engine) emit(ev client.Event) {
+	e.emitMu.RLock()
+	defer e.emitMu.RUnlock()
+	if e.eventsClosed {
+		return
+	}
+	select {
+	case e.events <- ev:
+	case <-e.bg.Done():
+	}
+}
 
 func (e *Engine) Model() *model.Model {
 	e.mu.Lock()
@@ -189,10 +206,25 @@ func (e *Engine) SetTier(ctx context.Context, tier string) error {
 	return err
 }
 
+func (e *Engine) agentBlock(name string) []model.Block {
+	if name == "" {
+		return nil
+	}
+	if def, ok := e.opt.Agents.Get(name); ok {
+		return []model.Block{{Type: model.Text, Text: fmt.Sprintf("<waffle>The user addressed @%s: call the agent tool with name %q and the user's task as a complete brief, then relay its answer.</waffle>", name, def.Name)}}
+	}
+	return nil
+}
+
 func (e *Engine) Submit(in client.Input) {
 	e.mu.Lock()
+	if e.isClosed {
+		e.mu.Unlock()
+		return
+	}
 	if e.running {
 		e.steering = append(e.steering, in.Blocks...)
+		e.steering = append(e.steering, e.agentBlock(in.Agent)...)
 		e.mu.Unlock()
 		return
 	}
@@ -203,6 +235,9 @@ func (e *Engine) Submit(in client.Input) {
 func (e *Engine) FollowUp(in client.Input) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.isClosed {
+		return
+	}
 	if !e.running {
 		e.startLocked(in)
 		return
@@ -215,6 +250,10 @@ func (e *Engine) Cancel() []string {
 	defer e.mu.Unlock()
 	if e.cancel != nil {
 		e.cancel()
+	}
+	for id, fn := range e.overrides {
+		fn()
+		delete(e.overrides, id)
 	}
 	var back []string
 	var keep []model.Block
@@ -258,11 +297,14 @@ func (e *Engine) Wait() {
 
 func (e *Engine) Close() {
 	e.closed.Do(func() {
+		e.mu.Lock()
+		e.isClosed = true
+		e.mu.Unlock()
 		e.stopAgents()
 		e.Cancel()
-		e.agents.Wait()
-		e.Wait()
 		e.jobs.StopAll()
+		e.Wait()
+		e.agents.Wait()
 		e.mu.Lock()
 		for _, c := range e.children {
 			_ = c.Close()
@@ -271,11 +313,15 @@ func (e *Engine) Close() {
 		if e.opt.MCP != nil {
 			e.opt.MCP.Close()
 		}
+		e.emitMu.Lock()
+		e.eventsClosed = true
+		close(e.events)
+		e.emitMu.Unlock()
 	})
 }
 
 func (e *Engine) startLocked(in client.Input) {
-	e.blocked, e.lastBlocked = map[string]guard.Call{}, ""
+	e.lastBlocked = nil
 	ctx, cancel := context.WithCancel(context.Background())
 	e.running = true
 	e.cancel = cancel
@@ -284,33 +330,37 @@ func (e *Engine) startLocked(in client.Input) {
 	go func() {
 		end, err := e.run(ctx, in)
 		cancel()
+		e.emit(client.Event{Kind: client.TurnEnd, End: end, Err: err})
 		e.mu.Lock()
 		e.cancel = nil
-		e.mu.Unlock()
-		e.emit(client.Event{Kind: client.TurnEnd, End: end, Err: err})
-		close(done)
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		said := slices.ContainsFunc(e.steering, model.Block.Said)
-		switch {
-		case said || end != client.EndCancelled && len(e.steering) > 0:
-			e.startLocked(client.Input{Kind: client.Message})
-		case end != client.EndCancelled && len(e.followUps) > 0:
-			next := e.followUps[0]
-			e.followUps = e.followUps[1:]
-			e.startLocked(next)
-		default:
-			e.running = false
+		if !e.isClosed {
+			said := slices.ContainsFunc(e.steering, model.Block.Said)
+			switch {
+			case said || end != client.EndCancelled && len(e.steering) > 0:
+				e.startLocked(client.Input{Kind: client.Message})
+				close(done)
+				e.mu.Unlock()
+				return
+			case end != client.EndCancelled && len(e.followUps) > 0:
+				next := e.followUps[0]
+				e.followUps = e.followUps[1:]
+				e.startLocked(next)
+				close(done)
+				e.mu.Unlock()
+				return
+			}
 		}
+		e.running = false
+		close(done)
+		e.mu.Unlock()
 	}()
 }
 
 func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 	blocks := append(e.takeSteering(), in.Blocks...)
-	if in.Agent != "" {
-		if def, ok := e.opt.Agents.Get(in.Agent); ok {
-			blocks = append(blocks, model.Block{Type: model.Text, Text: fmt.Sprintf("<waffle>The user addressed @%s: call the agent tool with name %q and the user's task as a complete brief, then relay its answer.</waffle>", in.Agent, def.Name)})
-		}
+	blocks = append(blocks, e.agentBlock(in.Agent)...)
+	if len(blocks) == 0 && ctx.Err() != nil {
+		return client.EndCancelled, nil
 	}
 	msg := model.Message{Role: model.User, Blocks: blocks}
 	if _, err := e.opt.Session.AppendMessage(msg); err != nil {
@@ -351,6 +401,9 @@ func (e *Engine) note(text string) {
 }
 
 func (e *Engine) backgroundDone(bd tool.BackgroundDone) {
+	if e.bg.Err() != nil {
+		return
+	}
 	text := backgroundNote(bd)
 	e.emit(client.Event{Kind: client.BackgroundDone, Text: bd.Command, Reason: fmt.Sprintf("exit %d", bd.Code)})
 	e.deliver(text)
@@ -359,6 +412,9 @@ func (e *Engine) backgroundDone(bd tool.BackgroundDone) {
 func (e *Engine) deliver(text string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.isClosed {
+		return
+	}
 	if e.running {
 		e.steering = append(e.steering, model.Block{Type: model.Text, Text: text})
 		return

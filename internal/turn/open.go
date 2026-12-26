@@ -36,7 +36,7 @@ func Open(ctx context.Context, s Setup) (*Engine, error) {
 		Environment: cfg.Guard.Environment, Block: cfg.Guard.Block, AllowRules: cfg.Guard.AllowRules,
 		OnUsage: func(u guard.Usage) {
 			if eng != nil {
-				eng.AddJudgeUsage(u)
+				eng.addJudgeUsage(u)
 			}
 		},
 	}
@@ -57,7 +57,11 @@ func Open(ctx context.Context, s Setup) (*Engine, error) {
 		return nil, err
 	}
 	var w []string
-	for _, list := range [][]string{cfg.Warnings, know.Warnings, agents.Warnings, g.Warnings, hookWarnings, reg.Warn, eng.warnings} {
+	var mcpWarnings []string
+	if hub != nil {
+		mcpWarnings = hub.Warnings()
+	}
+	for _, list := range [][]string{cfg.Warnings, know.Warnings, agents.Warnings, g.Warnings, hookWarnings, mcpWarnings, reg.Warnings(), eng.warnings} {
 		w = append(w, list...)
 	}
 	eng.warnings = w

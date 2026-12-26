@@ -64,8 +64,9 @@ func (e *Engine) Title(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	title, _, _ := strings.Cut(strings.Trim(strings.TrimSpace(reply.Text), "\"'`."), "\n")
-	if title = strings.TrimSpace(title); title != "" {
+	title, _, _ := strings.Cut(strings.TrimSpace(reply.Text), "\n")
+	title = strings.TrimSpace(strings.Trim(title, "\"'`."))
+	if title != "" {
 		_, err = e.opt.Session.Append(session.Marker, session.MarkerData{Type: session.MarkTitle, Text: title})
 	}
 	return title, err

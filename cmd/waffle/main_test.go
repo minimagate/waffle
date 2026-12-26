@@ -87,3 +87,13 @@ func TestUpdateChecksTheArchive(t *testing.T) {
 		t.Fatalf("replaced with %q", b)
 	}
 }
+
+func TestDecodeReleaseLatestObject(t *testing.T) {
+	rel, err := decodeRelease([]byte(`{"tag_name":"v1.0.1","assets":[{"name":"SHA256SUMS","browser_download_url":"https://example.com/sums"}]}`))
+	if err != nil || rel.Tag != "v1.0.1" || len(rel.Assets) != 1 {
+		t.Fatalf("rel=%+v err=%v", rel, err)
+	}
+	if _, err := decodeRelease([]byte(`{}`)); err == nil {
+		t.Fatal("expected error for empty tag")
+	}
+}

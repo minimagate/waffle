@@ -21,7 +21,9 @@ func Headless(core Core, in Input, out, errOut io.Writer, verbose bool) int {
 				text.WriteString(ev.Text)
 			}
 		case ToolStart:
-			text.Reset()
+			if ev.Agent == "" {
+				text.Reset()
+			}
 			if verbose {
 				fmt.Fprintf(errOut, "%s· %s %s\n", indent(ev.Agent), ev.Call.Name, clipLine(Summary(ev.Call.Name, ev.Call.Args), 140))
 			}

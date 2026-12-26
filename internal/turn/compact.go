@@ -39,11 +39,19 @@ type sizing struct {
 func (s sizing) tokens(chars int) int { return int(float64(chars) * s.perChar) }
 
 func measure(v session.View, system string, used, budget int) sizing {
-	chars := len(system)
-	for _, e := range v.Path[v.Start:] {
-		if e.Kind == session.Message {
-			chars += len(e.Data)
+	chars := len(system) + len(v.Summary)
+	for i, e := range v.Path[v.Start:] {
+		if e.Kind != session.Message {
+			continue
 		}
+		if v.Start+i < v.Pruned {
+			if m, ok := session.DecodeMessage(e); ok {
+				b, _ := json.Marshal(session.Pruned(m))
+				chars += len(b)
+				continue
+			}
+		}
+		chars += len(e.Data)
 	}
 	s := sizing{budget: budget, perChar: 1.0 / charsPerTok}
 	if used > 0 && chars > 0 {
@@ -54,7 +62,7 @@ func measure(v session.View, system string, used, budget int) sizing {
 
 func (r *runner) maybeCompact(ctx context.Context, m *model.Model) {
 	budget := r.e.threshold(m)
-	if r.used == 0 || r.used < budget {
+	if budget <= 0 || r.used == 0 || r.used < budget {
 		return
 	}
 	used, err := r.e.compact(ctx, r.emit, r.sess, r.system, r.used, budget, false)
@@ -73,6 +81,9 @@ func (r *runner) maybeCompact(ctx context.Context, m *model.Model) {
 }
 
 func (e *Engine) Compact(ctx context.Context) error {
+	if e.Running() {
+		return errors.New("waffle is working; press esc first")
+	}
 	e.mu.Lock()
 	used := e.usage.Context
 	e.mu.Unlock()
@@ -95,11 +106,16 @@ func (e *Engine) compact(ctx context.Context, emit func(client.Event), sess *ses
 			if _, err := sess.Append(session.Prune, session.PruneData{Before: v.Path[tail].ID}); err != nil {
 				return used, err
 			}
-			emit(client.Event{Kind: client.Notice, Text: fmt.Sprintf("cleared %d old tool outputs to free about %dk tokens", n, s.tokens(saved)/1000)})
-			return used - s.tokens(saved), nil
+			freed := max(0, s.tokens(saved))
+			amount := fmt.Sprintf("about %d tokens", freed)
+			if freed >= 1000 {
+				amount = fmt.Sprintf("about %dk tokens", freed/1000)
+			}
+			emit(client.Event{Kind: client.Notice, Text: fmt.Sprintf("cleared %d old tool outputs to free %s", n, amount)})
+			return max(0, used-freed), nil
 		}
 	}
-	return e.summarize(ctx, emit, sess, v, tail, s)
+	return e.summarize(ctx, emit, sess, v, tail, s, system)
 }
 
 func tailStart(v session.View, s sizing) int {
@@ -143,7 +159,7 @@ func prunable(v session.View, tail int) (saved, n int) {
 	return saved, n
 }
 
-func (e *Engine) summarize(ctx context.Context, emit func(client.Event), sess *session.Session, v session.View, tail int, s sizing) (int, error) {
+func (e *Engine) summarize(ctx context.Context, emit func(client.Event), sess *session.Session, v session.View, tail int, s sizing, system string) (int, error) {
 	if tail <= v.Start {
 		return 0, errors.New("nothing to compact yet")
 	}
@@ -187,7 +203,7 @@ func (e *Engine) summarize(ctx context.Context, emit func(client.Event), sess *s
 		e.opt.Reflect(sess.ID)
 	}
 	after := sess.View()
-	chars := len(summary)
+	chars := len(system) + len(summary)
 	for _, en := range after.Path[after.Start:] {
 		if en.Kind == session.Message {
 			chars += len(en.Data)
@@ -277,7 +293,7 @@ func relative(root, path string) string {
 	if r, err := filepath.EvalSymlinks(root); err == nil {
 		root = r
 	}
-	if rel, err := filepath.Rel(root, resolve(path)); err == nil && !strings.HasPrefix(rel, "..") {
+	if rel, err := filepath.Rel(root, resolve(path)); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return rel
 	}
 	return path

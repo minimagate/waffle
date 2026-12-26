@@ -21,7 +21,7 @@ import (
 	"github.com/minimagate/waffle/internal/model"
 )
 
-const releases = "https://api.github.com/repos/minimagate/waffle/releases?per_page=1"
+const releases = "https://api.github.com/repos/minimagate/waffle/releases/latest"
 
 type release struct {
 	Tag    string `json:"tag_name"`
@@ -70,18 +70,22 @@ func update() int {
 }
 
 func newestRelease(client *http.Client) (release, error) {
-	var list []release
 	body, err := get(client, releases)
 	if err != nil {
 		return release{}, err
 	}
-	if err := json.Unmarshal(body, &list); err != nil {
+	return decodeRelease(body)
+}
+
+func decodeRelease(body []byte) (release, error) {
+	var rel release
+	if err := json.Unmarshal(body, &rel); err != nil {
 		return release{}, err
 	}
-	if len(list) == 0 {
+	if rel.Tag == "" {
 		return release{}, errors.New("there is no release yet")
 	}
-	return list[0], nil
+	return rel, nil
 }
 
 func fetchBinary(client *http.Client, rel release, name string) ([]byte, error) {
@@ -131,6 +135,7 @@ func untarWaffle(archive []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer zr.Close()
 	tr := tar.NewReader(zr)
 	for {
 		h, err := tr.Next()
