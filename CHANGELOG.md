@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.4
+
+The header waffle sits centred on the name, project and model lines, and its pockets are shaded top to bottom, so both sides match.
+
 ## 0.10.0-beta.3
 
 The header opens with a plump pixel waffle on the left, drawn in the app icon's colours, with the name, project and model beside it.

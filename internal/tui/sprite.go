@@ -7,19 +7,21 @@ import (
 )
 
 var waffleSprite = []string{
+	"..........",
 	".khhhhhhk.",
-	"kpqopqopqr",
-	"oqloqloqlo",
+	"oppoppoppo",
+	"oqqoqqoqqo",
 	"oooooooooo",
-	"opqopqopqo",
-	"rqloqloqlr",
+	"oppoppoppo",
+	"rqqoqqoqqr",
 	"srrrrrrrrs",
 	".ssssssss.",
+	"..........",
 }
 
 var waffleInk = map[byte]string{
 	'h': "#f8d488", 'k': "#f2bc5c", 'o': "#eba640", 'r': "#d38a2c",
-	's': "#9a5414", 'p': "#8e4a12", 'q': "#b5651a", 'l': "#d88a2e",
+	's': "#9a5414", 'p': "#8e4a12", 'q': "#b5651a",
 }
 
 func spriteLines(rows []string, ink map[byte]string) []string {
@@ -56,10 +58,9 @@ func beside(art, text []string, gap string) []string {
 			left = art[i]
 		}
 		if i < len(text) {
-			out[i] = left + gap + text[i]
-		} else {
-			out[i] = strings.TrimRight(left, " ")
+			left += gap + text[i]
 		}
+		out[i] = strings.TrimRight(left, " ")
 	}
 	return out
 }
