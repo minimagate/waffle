@@ -1,6 +1,9 @@
 package model
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 type Role string
 
@@ -48,6 +51,20 @@ func (m Message) Text() string {
 		}
 	}
 	return s
+}
+
+func (b Block) Said() bool {
+	return b.Type == Text && b.Path == "" && !strings.HasPrefix(b.Text, "<waffle>")
+}
+
+func (m Message) Said() string {
+	var parts []string
+	for _, b := range m.Blocks {
+		if b.Said() {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 func (m Message) Calls() []Block {

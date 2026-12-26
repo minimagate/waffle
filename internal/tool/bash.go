@@ -60,6 +60,7 @@ func (BashTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
 	cmd.Stdin = nil
+	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		return Errorf("%v", err)
 	}

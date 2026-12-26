@@ -4,13 +4,14 @@ A lean coding agent for the terminal, in Go with Charm. Auto mode only: no permi
 
 ## Ontology
 
-A **model** thinks. An **agent** is a model with **knowledge** and **tools**. A **turn** runs an agent over a **session**. Every tool call passes the **guard**, then the user's **hooks**. A **client** sends input and receives events.
+A **model** thinks. An **agent** is a model with **knowledge**, **memory** and **tools**. A **turn** runs an agent over a **session**. Every tool call passes the **guard**, then the user's **hooks**. A **client** sends input and receives events.
 
 | Concept | Is | Package |
 |---|---|---|
 | Model | A tier (butter, caramel, maple) pointing at an OpenAI-compatible endpoint | `internal/model` |
 | Agent | Instructions, a tier and a tool list; the main agent and every subagent | `internal/agent` |
-| Knowledge | What Waffle knows: instructions, skills, commands, memory | `internal/knowledge` |
+| Knowledge | What Waffle knows: instructions, skills, commands | `internal/knowledge` |
+| Memory | Notes, the journal and the reflection that keeps them current | `internal/memory` |
 | Tool | A named action with a schema and an effect: built in, or from an MCP server | `internal/tool`, `internal/mcp` |
 | Session | The append-only JSONL tree of what happened, with snapshots and a scratchpad | `internal/session` |
 | Turn | One input in; the agent works until it stops calling tools | `internal/turn` |
@@ -68,7 +69,13 @@ command = "gofmt -l \"$WAFFLE_PATH\""
 - **Agents:** `<skills>/agents/<name>.md` or `<repo>/.waffle/agents/<name>.md`, frontmatter `name`, `description`, `model`, `effort`, `tools`, `skills`, `context: fresh|fork`.
 - **Skills:** `SKILL.md` folders under the skills root, listed in the prompt or loaded on demand.
 
-## Memory and scratchpad
+## Memory, compaction and scratchpad
 
-- **Memory:** Waffle keeps short notes about you (`memory/user.md`) and each repo (`memory/projects/<repo>.md`) under `~/.local/share/waffle`, with the `memory` tool, and reads them at every start together with the last few sessions in the directory. Edit the files freely; `/memory` shows them.
+- **Memory** lives in `~/.local/share/waffle/memory` as plain Markdown you can edit: notes about you (`user.md`), notes about each repo (`projects/<repo>.md`) and a journal of what each session did and left open (`journal/<repo>.md`). All three join the prompt at every start, so Waffle knows who you are and where you left off.
+- **Reflection** keeps memory current without the agent spending turns on it: when a session ends, a detached `waffle -reflect` asks the butter tier to write the journal entry and to add, merge or drop notes. It reads what you and the agent said and the calls made, never tool output, so a web page cannot plant a memory. It also catches up on sessions that ended without one. The `memory` tool is for "remember this" and "forget that"; `/memory` shows it all.
+- **Compaction** has two steps. When the context passes its budget (`compact.threshold`, at most 80% of the model's window), Waffle first clears old, bulky tool outputs and keeps a stub, since the agent can run the call again; the session log keeps the original. Only when that is not enough does the compaction model summarize the older part, while the recent quarter of the budget stays word for word. Waffle appends what must not be paraphrased: your messages verbatim, the files changed and the open checklist. Subagents compact the same way; `/compact` summarizes on demand.
 - **Scratchpad:** each session has `sessions/<id>/scratch`, shared with its agents, where they write and try things without touching the repo.
+
+## Testing
+
+`go test ./...` runs every package, and `internal/turn` drives the whole harness end to end: `internal/fake` serves a scripted OpenAI-compatible stream per model (main, judge, compaction, subagents), so the loop, tools, guard, hooks, steering, cancel, rewind, pruning, summaries and subagents run for real without a network.

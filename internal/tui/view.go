@@ -143,6 +143,9 @@ func (m *model) statusLine() string {
 	pct := 0
 	if u.ContextMax > 0 {
 		pct = u.Context * 100 / u.ContextMax
+		if u.Context > 0 {
+			pct = max(1, pct)
+		}
 	}
 	items := []string{mode, m.tierName(), fmt.Sprintf("%d%% context", pct), money(u.Cost)}
 	sep := m.th.faint.Render(" · ")

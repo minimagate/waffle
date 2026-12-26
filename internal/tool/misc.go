@@ -137,7 +137,7 @@ type MemoryTool struct{}
 func (MemoryTool) Name() string   { return "memory" }
 func (MemoryTool) Effect() Effect { return Read }
 func (MemoryTool) Description() string {
-	return "Keep your memory across sessions. remember saves one short line; forget removes every note containing the text. Scope user is about the person and how they work; project is about this repository."
+	return "Change your long-term memory now, when the user asks you to remember or forget something or corrects a note. Lasting things are otherwise saved by themselves after the session. remember saves one short line; forget removes the one note that contains the text. Scope user is about the person and how they work; project is about this repository."
 }
 func (MemoryTool) Schema() json.RawMessage {
 	return Schema(`"action":{"type":"string","enum":["remember","forget"]},"scope":{"type":"string","enum":["user","project"]},"text":{"type":"string"}`, "action", "scope", "text")
@@ -161,11 +161,7 @@ func (MemoryTool) Run(ctx context.Context, env *Env, input json.RawMessage) Resu
 		if err != nil {
 			return Errorf("%v", err)
 		}
-		msg := fmt.Sprintf("Saved. %d notes in %s memory.", n, in.Scope)
-		if n >= 80 {
-			msg += " That is a lot: forget stale ones soon."
-		}
-		return Result{Content: msg}
+		return Result{Content: fmt.Sprintf("Saved. %d notes in %s memory.", n, in.Scope)}
 	case "forget":
 		n, err := env.Memory.Forget(in.Scope, in.Text)
 		if err != nil {
@@ -174,7 +170,7 @@ func (MemoryTool) Run(ctx context.Context, env *Env, input json.RawMessage) Resu
 		if n == 0 {
 			return Result{Content: "No note matched."}
 		}
-		return Result{Content: fmt.Sprintf("Forgot %d note(s).", n)}
+		return Result{Content: "Forgot it."}
 	}
 	return Errorf("action must be remember or forget")
 }

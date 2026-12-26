@@ -10,24 +10,6 @@ import (
 	"github.com/michelangelogubinelli/waffle/internal/session"
 )
 
-func recentSessions(cur *session.Session, cwd string) []string {
-	list, err := session.List(config.DataDir(), cwd)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, s := range list {
-		if s.ID == cur.ID || s.Title == "" {
-			continue
-		}
-		out = append(out, s.Time.Local().Format("Mon 2 Jan 15:04")+": "+s.Title)
-		if len(out) == 3 {
-			break
-		}
-	}
-	return out
-}
-
 func (e *Engine) Commands() []knowledge.Command { return e.opt.Knowledge.Commands() }
 
 func (e *Engine) Setup() (client.Input, []string, error) {
@@ -61,7 +43,7 @@ func (e *Engine) Branch(entryID string) (string, error) {
 		return "", errors.New("no such entry")
 	}
 	m, _ := session.DecodeMessage(en)
-	return m.Text(), e.opt.Session.Branch(en.ParentID)
+	return m.Said(), e.opt.Session.Branch(en.ParentID)
 }
 
 func (e *Engine) Fork(entryID string) (*session.Session, string, error) {
@@ -71,5 +53,5 @@ func (e *Engine) Fork(entryID string) (*session.Session, string, error) {
 	}
 	m, _ := session.DecodeMessage(en)
 	s, err := e.opt.Session.Fork(config.DataDir(), en.ParentID)
-	return s, m.Text(), err
+	return s, m.Said(), err
 }

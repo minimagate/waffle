@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/textarea"
@@ -149,13 +148,11 @@ func (m *model) start() {
 func (m *model) printResume() {
 	msgs := m.eng.Session().Messages()
 	for _, msg := range msgs[max(0, len(msgs)-6):] {
-		t := msg.Text()
 		switch {
-		case t == "":
-		case msg.Role == wm.User && !strings.HasPrefix(t, "<waffle>"):
-			m.print(m.userBlock(t))
-		case msg.Role == wm.Assistant:
-			m.print(m.replyBlock(t, true))
+		case msg.Role == wm.User && msg.Said() != "":
+			m.print(m.userBlock(msg.Said()))
+		case msg.Role == wm.Assistant && msg.Text() != "":
+			m.print(m.replyBlock(msg.Text(), true))
 		}
 	}
 	m.print(m.noteBlock("resumed " + m.eng.Session().ID))

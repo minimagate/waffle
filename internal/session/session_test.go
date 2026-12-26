@@ -3,6 +3,7 @@ package session
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/michelangelogubinelli/waffle/internal/model"
@@ -130,5 +131,21 @@ func TestFork(t *testing.T) {
 	}
 	if got := c.Messages(); len(got) != 2 || got[1].Text() != "a1" {
 		t.Fatalf("fork: %+v", got)
+	}
+}
+
+func TestPrunedKeepsShortAndAgentResults(t *testing.T) {
+	long := strings.Repeat("x", PruneMin+1)
+	m := Pruned(model.Message{Role: model.User, Blocks: []model.Block{
+		{Type: model.ToolResult, Name: "read", Text: long},
+		{Type: model.ToolResult, Name: "agent", Text: long},
+		{Type: model.ToolResult, Name: "bash", Text: "short"},
+		{Type: model.Image, Path: "/a.png", Data: "AAAA"},
+	}})
+	if !strings.HasPrefix(m.Blocks[0].Text, "[Output cleared") || m.Blocks[1].Text != long || m.Blocks[2].Text != "short" {
+		t.Fatalf("pruned %+v", m.Blocks[:3])
+	}
+	if m.Blocks[3].Type != model.Text || m.Blocks[3].Said() {
+		t.Fatalf("image %+v", m.Blocks[3])
 	}
 }

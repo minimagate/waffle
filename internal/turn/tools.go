@@ -77,14 +77,8 @@ func (e *Engine) userMessages() []string {
 		if !ok || m.Role != model.User {
 			continue
 		}
-		var parts []string
-		for _, b := range m.Blocks {
-			if b.Type == model.Text && b.Path == "" && !strings.HasPrefix(b.Text, "<waffle>") {
-				parts = append(parts, b.Text)
-			}
-		}
-		if len(parts) > 0 {
-			out = append(out, strings.Join(parts, "\n"))
+		if said := m.Said(); said != "" {
+			out = append(out, said)
 		}
 	}
 	return out

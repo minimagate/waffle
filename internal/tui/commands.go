@@ -71,7 +71,14 @@ func (m *model) command(in client.Input) tea.Cmd {
 			note(err.Error())
 			return nil
 		}
-		note(fmt.Sprintf("rewound before %q · restored %d files", clip(r.Text, 50), len(r.Restored)))
+		files := "no files changed"
+		switch n := len(r.Restored); {
+		case n == 1:
+			files = "restored 1 file"
+		case n > 1:
+			files = fmt.Sprintf("restored %d files", n)
+		}
+		note(fmt.Sprintf("rewound before %q · %s", clip(r.Text, 50), files))
 		m.input.SetValue(r.Text)
 	case "/tree":
 		m.pickTree(false)
@@ -111,9 +118,9 @@ func (m *model) command(in client.Input) tea.Cmd {
 		return tea.SetClipboard(text)
 	case "/memory":
 		mem := m.eng.Memory()
-		user, project := mem.Notes("user"), mem.Notes("project")
-		if len(user)+len(project) == 0 {
-			note("Waffle remembers nothing yet · it saves lasting things as you work")
+		user, project, journal := mem.Notes("user"), mem.Notes("project"), mem.Journal()
+		if len(user)+len(project)+len(journal) == 0 {
+			note("Waffle remembers nothing yet · it reflects on each session when it ends")
 			return nil
 		}
 		var lines []string
@@ -127,6 +134,12 @@ func (m *model) command(in client.Input) tea.Cmd {
 			lines = append(lines, "About "+m.eng.Repo().Name)
 			for _, n := range project {
 				lines = append(lines, "  "+n)
+			}
+		}
+		if len(journal) > 0 {
+			lines = append(lines, "Last sessions")
+			for _, j := range journal[max(0, len(journal)-3):] {
+				lines = append(lines, "  "+j.When+" · "+strings.ReplaceAll(j.Text, "\n", " "))
 			}
 		}
 		m.print(m.fileBlock(shortHome(mem.Dir()), strings.Join(lines, "\n")))

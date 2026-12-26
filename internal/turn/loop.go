@@ -33,6 +33,7 @@ type runner struct {
 	task     string
 	nudges   int
 	silent   int
+	used     int
 }
 
 func stripOldReasoning(msgs []model.Message) []model.Message {
@@ -82,11 +83,7 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 			return client.EndCancelled, nil
 		}
 		m := r.getModel()
-		if r.main {
-			if err := r.e.maybeCompact(ctx, m); err != nil && ctx.Err() == nil {
-				r.emit(client.Event{Kind: client.Notice, Text: "compaction failed: " + err.Error()})
-			}
-		}
+		r.maybeCompact(ctx, m)
 		req := model.Request{
 			System:   r.system,
 			Messages: stripOldReasoning(r.sess.Messages()),
@@ -173,6 +170,7 @@ func (r *runner) stream(ctx context.Context, m *model.Model, req model.Request) 
 		case d.Reasoning != "":
 			r.emit(client.Event{Kind: client.ReasoningDelta, Text: d.Reasoning})
 		case d.Usage != nil:
+			r.used = d.Usage.In + d.Usage.Out
 			r.e.addUsage(m, *d.Usage, r.main)
 		}
 	}

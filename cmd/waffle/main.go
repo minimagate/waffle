@@ -10,14 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/agent"
 	"github.com/michelangelogubinelli/waffle/internal/client"
 	"github.com/michelangelogubinelli/waffle/internal/config"
 	"github.com/michelangelogubinelli/waffle/internal/guard"
-	"github.com/michelangelogubinelli/waffle/internal/hook"
 	"github.com/michelangelogubinelli/waffle/internal/knowledge"
-	"github.com/michelangelogubinelli/waffle/internal/mcp"
+	"github.com/michelangelogubinelli/waffle/internal/memory"
 	"github.com/michelangelogubinelli/waffle/internal/model"
 	"github.com/michelangelogubinelli/waffle/internal/session"
 	"github.com/michelangelogubinelli/waffle/internal/tui"
@@ -40,11 +39,15 @@ func run() int {
 		showPrompt = flag.Bool("print-prompt", false, "print the main agent's system prompt and exit")
 		check      = flag.String("guard", "", "judge one bash command with the guard, as if I had asked for it in -p, and exit")
 		prefill    = flag.String("prefill", "", "start the TUI with this text in the prompt")
+		reflect    = flag.String("reflect", "", "update memory from a finished session; waffle runs this by itself")
 	)
 	flag.Parse()
 	if *version {
 		fmt.Println("waffle", model.Version)
 		return 0
+	}
+	if *reflect != "" {
+		return reflectSessions(*reflect)
 	}
 	if *prompt == "" && flag.NArg() > 0 {
 		*prompt = strings.Join(flag.Args(), " ")
@@ -61,15 +64,6 @@ func run() int {
 		return 2
 	}
 	ctx := context.Background()
-	reg := model.NewRegistry(cfg)
-	know := knowledge.Load(config.Expand(cfg.Skills), repo, config.DataDir())
-	agents := agent.Load(config.Expand(cfg.Skills), repo.Root, cfg.Tiers)
-
-	var warnings []string
-	warnings = append(warnings, cfg.Warnings...)
-	warnings = append(warnings, know.Warnings...)
-	warnings = append(warnings, agents.Warnings...)
-
 	var sess *session.Session
 	switch {
 	case *resume != "":
@@ -97,44 +91,16 @@ func run() int {
 	if startTier == "" {
 		startTier = lastTier(sess)
 	}
-
-	var eng *turn.Engine
-	judge := &guard.Judge{
-		Primary:     cfg.Guard.Judge,
-		Fallback:    cfg.Guard.Fallback,
-		Resolve:     reg.Resolve,
-		Environment: cfg.Guard.Environment,
-		Block:       cfg.Guard.Block,
-		AllowRules:  cfg.Guard.AllowRules,
-		OnUsage: func(u guard.Usage) {
-			if eng != nil {
-				eng.AddJudgeUsage(u)
-			}
-		},
-	}
-	g := guard.New(cfg.Guard, repo.Name, judge)
-	warnings = append(warnings, g.Warnings...)
-	hooks, hookWarnings := hook.New(cfg.Hooks)
-	warnings = append(warnings, hookWarnings...)
-	var hub *mcp.Hub
-	if !*showPrompt && *check == "" && len(cfg.MCP) > 0 {
-		hub = mcp.Start(cfg.MCP, cwd)
-	}
-
-	eng, err = turn.New(ctx, turn.Options{
-		Config: cfg, Registry: reg, Knowledge: know, Agents: agents, Guard: g, Hooks: hooks, MCP: hub,
-		Session: sess, Cwd: cwd, Tier: startTier, Headless: *prompt != "" || *check != "",
+	eng, err := turn.Open(ctx, turn.Setup{
+		Config: cfg, Repo: repo, Cwd: cwd, Session: sess, Tier: startTier,
+		Headless: *prompt != "" || *check != "", MCP: !*showPrompt && *check == "",
 	})
 	if err != nil {
-		if hub != nil {
-			hub.Close()
-		}
 		fmt.Fprintln(os.Stderr, "waffle:", err)
 		return 2
 	}
 	defer eng.Close()
-	warnings = append(warnings, reg.Warn...)
-	warnings = append(warnings, eng.Warnings()...)
+	warnings := eng.Warnings()
 	if *plan {
 		eng.SetMode(guard.Plan)
 	}
@@ -144,13 +110,7 @@ func run() int {
 		return 0
 	}
 	if *check != "" {
-		ask := *prompt
-		if ask == "" {
-			ask = "(no message)"
-		}
-		d := g.Check(ctx, guard.Auto, guard.Call{Tool: "bash", Effect: "exec", Args: []byte(fmt.Sprintf(`{"command":%q}`, *check))}, guard.Context{
-			UserMessages: []string{ask}, Cwd: cwd, Root: repo.Root, Repo: repo.Name, Remote: repo.Remote, Branch: repo.Branch, Session: sess.ID,
-		})
+		d := eng.CheckCommand(ctx, *check, *prompt)
 		verdict := "allow"
 		if !d.Allow {
 			verdict = "block"
@@ -187,13 +147,16 @@ func run() int {
 			u := eng.Usage()
 			fmt.Fprintf(os.Stderr, "· session %s · ↑%d ↓%d · $%.4f\n", sess.ID, u.In, u.Out, u.Cost)
 		}
+		eng.Close()
+		remember(eng.Memory(), sess)
 		return code
 	}
 	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines()})
+	eng.Close()
+	remember(eng.Memory(), sess)
 	if next == nil {
 		return code
 	}
-	eng.Close()
 	sess.Close()
 	self, err := os.Executable()
 	if err != nil {
@@ -226,4 +189,57 @@ func lastTier(s *session.Session) string {
 		t = config.DefaultTier
 	}
 	return t
+}
+
+func remember(mem *memory.Memory, s *session.Session) {
+	for _, msg := range s.Messages() {
+		if msg.Role == model.User && msg.Said() != "" {
+			if !mem.Reflected(s.ID, s.Leaf()) {
+				_ = memory.Spawn(s.ID)
+			}
+			return
+		}
+	}
+}
+
+func reflectSessions(id string) int {
+	cfg, err := config.Load("")
+	if err != nil {
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	first, err := session.Open(config.DataDir(), id)
+	if err != nil {
+		return 2
+	}
+	meta := first.Meta
+	first.Close()
+	mem := memory.New(config.DataDir(), meta.Repo)
+	logf := func(format string, a ...any) {
+		_ = os.MkdirAll(mem.Dir(), 0o755)
+		if f, err := os.OpenFile(filepath.Join(mem.Dir(), "reflect.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+			fmt.Fprintf(f, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, a...)...)
+			f.Close()
+		}
+	}
+	m, err := model.NewRegistry(cfg).Resolve(ctx, "butter")
+	if err != nil {
+		logf("%s: %v", id, err)
+		return 1
+	}
+	complete := func(ctx context.Context, req model.Request) (model.Reply, error) { return m.Complete(ctx, req) }
+	code := 0
+	for _, sid := range append(mem.Pending(config.DataDir(), meta.Cwd, time.Hour), id) {
+		s, err := session.Open(config.DataDir(), sid)
+		if err == nil {
+			err = mem.Reflect(ctx, complete, s)
+			s.Close()
+		}
+		if err != nil {
+			logf("%s: %v", sid, err)
+			code = 1
+		}
+	}
+	return code
 }

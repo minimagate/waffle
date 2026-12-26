@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/michelangelogubinelli/waffle/internal/agent"
@@ -15,6 +14,7 @@ import (
 	"github.com/michelangelogubinelli/waffle/internal/hook"
 	"github.com/michelangelogubinelli/waffle/internal/knowledge"
 	"github.com/michelangelogubinelli/waffle/internal/mcp"
+	"github.com/michelangelogubinelli/waffle/internal/memory"
 	"github.com/michelangelogubinelli/waffle/internal/model"
 	"github.com/michelangelogubinelli/waffle/internal/session"
 	"github.com/michelangelogubinelli/waffle/internal/tool"
@@ -47,6 +47,7 @@ type Engine struct {
 	scratch  string
 	warnings []string
 	external sync.Once
+	closed   sync.Once
 
 	mu          sync.Mutex
 	tools       *tool.Set
@@ -95,9 +96,9 @@ func New(ctx context.Context, opt Options) (*Engine, error) {
 	start := opt.Hooks.Run(ctx, hook.Payload{Event: hook.SessionStart, Session: opt.Session.ID, Cwd: opt.Cwd})
 	e.warnings = append(e.warnings, start.Errors...)
 	e.prompt = opt.Knowledge.MainPrompt(knowledge.Setting{
-		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Recent: recentSessions(opt.Session, opt.Cwd), Hooks: start.Context,
+		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Hooks: start.Context,
 	})
-	e.usage.ContextMax = m.Facts.Context
+	e.usage.ContextMax = e.threshold(m)
 	e.restoreUsage()
 	return e, nil
 }
@@ -119,7 +120,7 @@ func (e *Engine) Warnings() []string { return e.warnings }
 
 func (e *Engine) Scratch() string { return e.scratch }
 
-func (e *Engine) Memory() *knowledge.Memory { return e.opt.Knowledge.Memory }
+func (e *Engine) Memory() *memory.Memory { return e.opt.Knowledge.Memory }
 
 func (e *Engine) Events() <-chan client.Event { return e.events }
 
@@ -158,7 +159,7 @@ func (e *Engine) Queued() (steering []string, followUps []string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, b := range e.steering {
-		if ownText(b) {
+		if b.Said() {
 			steering = append(steering, b.Text)
 		}
 	}
@@ -175,7 +176,7 @@ func (e *Engine) SetTier(ctx context.Context, tier string) error {
 	}
 	e.mu.Lock()
 	e.model = m
-	e.usage.ContextMax = m.Facts.Context
+	e.usage.ContextMax = e.threshold(m)
 	e.mu.Unlock()
 	_, err = e.opt.Session.Append(session.Marker, session.MarkerData{Type: "model", Text: tier})
 	return err
@@ -202,10 +203,6 @@ func (e *Engine) FollowUp(in client.Input) {
 	e.followUps = append(e.followUps, in)
 }
 
-func ownText(b model.Block) bool {
-	return b.Type == model.Text && b.Path == "" && !strings.HasPrefix(b.Text, "<waffle>")
-}
-
 func (e *Engine) Cancel() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -217,7 +214,7 @@ func (e *Engine) Cancel() []string {
 	skip := false
 	for _, b := range e.steering {
 		switch {
-		case ownText(b):
+		case b.Said():
 			back = append(back, b.Text)
 			skip = true
 		case skip && b.Path != "":
@@ -253,14 +250,16 @@ func (e *Engine) Wait() {
 }
 
 func (e *Engine) Close() {
-	e.stopAgents()
-	e.Cancel()
-	e.agents.Wait()
-	e.Wait()
-	e.env.StopBackground()
-	if e.opt.MCP != nil {
-		e.opt.MCP.Close()
-	}
+	e.closed.Do(func() {
+		e.stopAgents()
+		e.Cancel()
+		e.agents.Wait()
+		e.Wait()
+		e.env.StopBackground()
+		if e.opt.MCP != nil {
+			e.opt.MCP.Close()
+		}
+	})
 }
 
 func (e *Engine) startLocked(in client.Input) {
@@ -320,6 +319,7 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 		system:   e.prompt,
 		getModel: e.Model,
 		main:     true,
+		used:     e.Usage().Context,
 	}
 	end, err := r.loop(ctx)
 	e.saveUsage()
@@ -352,7 +352,7 @@ func (e *Engine) takeSteering() []model.Block {
 	e.mu.Unlock()
 	own := 0
 	for _, b := range s {
-		if ownText(b) {
+		if b.Said() {
 			e.emit(client.Event{Kind: client.Steered, Text: b.Text})
 			own++
 		}

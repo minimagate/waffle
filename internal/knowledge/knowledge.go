@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/michelangelogubinelli/waffle/internal/memory"
 	"github.com/michelangelogubinelli/waffle/internal/tool"
 )
 
@@ -75,7 +76,7 @@ type Knowledge struct {
 	Repo     Repo
 	Global   string
 	RepoDocs []Doc
-	Memory   *Memory
+	Memory   *memory.Memory
 	skills   map[string]Skill
 	commands map[string]Command
 	Warnings []string
@@ -151,7 +152,7 @@ func scan(dir, scope string, listed bool, out *[]Skill) {
 var rank = map[string]int{"project": 0, "repo": 1, "core": 2, "category": 3}
 
 func Load(root string, repo Repo, dataDir string) *Knowledge {
-	k := &Knowledge{Root: root, Repo: repo, Memory: NewMemory(dataDir, repo.Name), skills: map[string]Skill{}, commands: loadCommands(root, repo.Root)}
+	k := &Knowledge{Root: root, Repo: repo, Memory: memory.New(dataDir, repo.Name), skills: map[string]Skill{}, commands: loadCommands(root, repo.Root)}
 	if root != "" {
 		if b, err := os.ReadFile(filepath.Join(root, "WAFFLE.md")); err == nil {
 			k.Global = strings.TrimSpace(string(b))
@@ -294,7 +295,6 @@ type Setting struct {
 	Cwd     string
 	Scratch string
 	Agents  []string
-	Recent  []string
 	Hooks   string
 }
 
@@ -316,13 +316,6 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 	sb.WriteString("</environment>\n")
 	if st.Scratch != "" {
 		sb.WriteString("\nThe scratchpad is this session's own folder, shared with your agents: write there freely to try code, keep notes, or save long output, instead of /tmp or the repository. It is kept with the session.\n")
-	}
-	if len(st.Recent) > 0 {
-		sb.WriteString("\n<recent_sessions>\nEarlier sessions in this directory, newest first:\n")
-		for _, r := range st.Recent {
-			sb.WriteString("- " + r + "\n")
-		}
-		sb.WriteString("</recent_sessions>\n")
 	}
 	if k.Global != "" {
 		sb.WriteString("\n<instructions scope=\"global\">\n" + k.Global + "\n</instructions>\n")
@@ -361,7 +354,7 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 	}
 	sb.WriteString(k.RepoInstructions())
 	if k.Memory != nil {
-		sb.WriteString(k.Memory.prompt())
+		sb.WriteString(k.Memory.Prompt())
 	}
 	if st.Hooks != "" {
 		sb.WriteString("\n<hook_context>\nFrom the user's session_start hooks:\n" + st.Hooks + "\n</hook_context>\n")

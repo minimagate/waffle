@@ -24,6 +24,7 @@ const (
 	Snapshot   Kind = "snapshot"
 	Compaction Kind = "compaction"
 	Marker     Kind = "marker"
+	Prune      Kind = "prune"
 )
 
 type Entry struct {
@@ -43,6 +44,10 @@ type SnapshotData struct {
 type CompactionData struct {
 	Summary  string `json:"summary"`
 	KeptFrom string `json:"keptFrom,omitempty"`
+}
+
+type PruneData struct {
+	Before string `json:"before"`
 }
 
 type MarkerData struct {
@@ -209,8 +214,8 @@ func List(dataDir, cwd string) ([]Info, error) {
 			}
 			if en.Kind == Message {
 				var m model.Message
-				if json.Unmarshal(en.Data, &m) == nil && m.Role == model.User && m.Text() != "" {
-					info.Title = firstLine(m.Text(), 70)
+				if json.Unmarshal(en.Data, &m) == nil && m.Role == model.User && m.Said() != "" {
+					info.Title = firstLine(m.Said(), 70)
 					break
 				}
 			}
@@ -331,38 +336,74 @@ func DecodeMessage(e Entry) (model.Message, bool) {
 
 const SummaryPrefix = "Summary of the earlier part of this session:\n\n"
 
-func (s *Session) Messages() []model.Message {
-	path := s.PathEntries()
-	start := 0
-	var summary string
-	for i := len(path) - 1; i >= 0; i-- {
-		if path[i].Kind == Compaction {
+type View struct {
+	Path    []Entry
+	Start   int
+	Pruned  int
+	Summary string
+}
+
+func ViewOf(path []Entry) View {
+	v := View{Path: path}
+	index := map[string]int{}
+	for i, e := range path {
+		index[e.ID] = i
+		switch e.Kind {
+		case Compaction:
 			var cd CompactionData
-			_ = json.Unmarshal(path[i].Data, &cd)
-			summary = cd.Summary
-			start = i + 1
-			if cd.KeptFrom != "" {
-				for j := 0; j < i; j++ {
-					if path[j].ID == cd.KeptFrom {
-						start = j
-						break
-					}
-				}
+			_ = json.Unmarshal(e.Data, &cd)
+			v.Summary, v.Start = cd.Summary, i+1
+			if j, ok := index[cd.KeptFrom]; ok {
+				v.Start = j
 			}
-			break
+		case Prune:
+			var pd PruneData
+			_ = json.Unmarshal(e.Data, &pd)
+			if j, ok := index[pd.Before]; ok {
+				v.Pruned = j
+			}
 		}
 	}
+	return v
+}
+
+func (v View) Messages() []model.Message {
 	var out []model.Message
-	if summary != "" {
-		out = append(out, model.UserText(SummaryPrefix+summary))
+	if v.Summary != "" {
+		out = append(out, model.UserText(SummaryPrefix+v.Summary))
 	}
-	for _, e := range path[start:] {
+	for i, e := range v.Path[v.Start:] {
 		if m, ok := DecodeMessage(e); ok {
+			if v.Start+i < v.Pruned {
+				m = Pruned(m)
+			}
 			out = append(out, m)
 		}
 	}
 	return normalize(out)
 }
+
+const PruneMin = 1500
+
+func Pruned(m model.Message) model.Message {
+	blocks := make([]model.Block, len(m.Blocks))
+	for i, b := range m.Blocks {
+		switch {
+		case b.Type == model.ToolResult && b.Name != "agent" && len(b.Text) > PruneMin:
+			head := b.Text[:boundary(b.Text, 300)]
+			b.Text = fmt.Sprintf("[Output cleared to save context. It began: %s … Run the call again if you need it.]", strings.TrimSpace(head))
+		case b.Type == model.Image:
+			b = model.Block{Type: model.Text, Text: "<waffle>Image cleared to save context: " + b.Path + "</waffle>"}
+		}
+		blocks[i] = b
+	}
+	m.Blocks = blocks
+	return m
+}
+
+func (s *Session) View() View { return ViewOf(s.PathEntries()) }
+
+func (s *Session) Messages() []model.Message { return s.View().Messages() }
 
 func normalize(msgs []model.Message) []model.Message {
 	var out []model.Message
@@ -440,7 +481,7 @@ func (s *Session) Rewind() (Rewound, error) {
 	path := s.PathEntries()
 	last := -1
 	for i := len(path) - 1; i >= 0; i-- {
-		if m, ok := DecodeMessage(path[i]); ok && m.Role == model.User && m.Text() != "" && !isResultsOnly(m) {
+		if m, ok := DecodeMessage(path[i]); ok && m.Role == model.User && m.Said() != "" {
 			last = i
 			break
 		}
@@ -450,7 +491,7 @@ func (s *Session) Rewind() (Rewound, error) {
 	}
 	var res Rewound
 	m, _ := DecodeMessage(path[last])
-	res.Text = m.Text()
+	res.Text = m.Said()
 	seen := map[string]bool{}
 	for _, e := range path[last+1:] {
 		if e.Kind != Snapshot {
@@ -476,15 +517,6 @@ func (s *Session) Rewind() (Rewound, error) {
 	}
 	_, err := s.AppendUnder(path[last].ParentID, Marker, MarkerData{Type: "rewind", Text: firstLine(res.Text, 60)})
 	return res, err
-}
-
-func isResultsOnly(m model.Message) bool {
-	for _, b := range m.Blocks {
-		if b.Type != model.ToolResult {
-			return false
-		}
-	}
-	return true
 }
 
 func (s *Session) Branch(to string) error {
@@ -547,8 +579,8 @@ func (s *Session) UserTree() []Node {
 			if len(kids) > 1 && i > 0 {
 				d = depth + 1
 			}
-			if m, ok := DecodeMessage(e); ok && m.Role == model.User && !isResultsOnly(m) && m.Text() != "" {
-				out = append(out, Node{Entry: e, Text: firstLine(m.Text(), 70), Depth: d, OnPath: onPath[e.ID]})
+			if m, ok := DecodeMessage(e); ok && m.Role == model.User && m.Said() != "" {
+				out = append(out, Node{Entry: e, Text: firstLine(m.Said(), 70), Depth: d, OnPath: onPath[e.ID]})
 			}
 			walk(e.ID, d)
 		}

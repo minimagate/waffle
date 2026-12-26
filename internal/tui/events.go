@@ -114,6 +114,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		m.print(m.blockedBlock(ev.Call, ev.Reason, hook))
 	case client.Notice:
 		m.flushText()
+		l.compacting = false
 		m.print(m.noteBlock(ev.Text))
 	case client.Compacting:
 		l.compacting = true
