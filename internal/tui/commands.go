@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/michelangelogubinelli/waffle/internal/client"
@@ -14,6 +15,8 @@ import (
 )
 
 type noteMsg string
+
+type compactedMsg struct{ err error }
 
 type bangMsg struct {
 	out string
@@ -52,19 +55,15 @@ func (m *model) command(in client.Input) tea.Cmd {
 			m.pickTier()
 			return nil
 		}
-		m.setTier(in.Arg)
+		return m.setTier(in.Arg)
 	case "/compact":
-		if m.live.working {
+		if m.busy() {
 			note(busy)
 			return nil
 		}
+		m.live.compacting, m.live.at, m.live.base = true, time.Now(), m.eng.Usage()
 		eng := m.eng
-		return func() tea.Msg {
-			if err := eng.Compact(context.Background()); err != nil {
-				return noteMsg("compaction: " + err.Error())
-			}
-			return nil
-		}
+		return func() tea.Msg { return compactedMsg{eng.Compact(context.Background())} }
 	case "/rewind":
 		r, err := m.eng.Rewind()
 		if err != nil {
@@ -85,16 +84,20 @@ func (m *model) command(in client.Input) tea.Cmd {
 	case "/fork":
 		m.pickTree(true)
 	case "/resume":
+		if m.busy() {
+			note(busy)
+			return nil
+		}
 		m.pickSession()
 	case "/new":
-		if m.live.working {
+		if m.busy() {
 			note(busy)
 			return nil
 		}
 		m.next = []string{}
 		return tea.Quit
 	case "/waffle":
-		if m.live.working {
+		if m.busy() {
 			note(busy)
 			return nil
 		}
@@ -123,26 +126,10 @@ func (m *model) command(in client.Input) tea.Cmd {
 			note("Waffle remembers nothing yet · it reflects on each session when it ends")
 			return nil
 		}
-		var lines []string
-		if len(user) > 0 {
-			lines = append(lines, "About you")
-			for _, n := range user {
-				lines = append(lines, "  "+n)
-			}
-		}
-		if len(project) > 0 {
-			lines = append(lines, "About "+m.eng.Repo().Name)
-			for _, n := range project {
-				lines = append(lines, "  "+n)
-			}
-		}
-		if len(journal) > 0 {
-			lines = append(lines, "Last sessions")
-			for _, j := range journal[max(0, len(journal)-3):] {
-				lines = append(lines, "  "+j.When+" · "+strings.ReplaceAll(j.Text, "\n", " "))
-			}
-		}
-		m.print(m.fileBlock(shortHome(mem.Dir()), strings.Join(lines, "\n")))
+		m.print(m.memoryPage(memoryView{
+			project: m.eng.Repo().Name, user: user, notes: project,
+			journal: journal[max(0, len(journal)-3):], sessions: len(journal), dir: shortHome(mem.Dir()),
+		}))
 	case "/tools":
 		m.print(m.fileBlock("tools", m.toolsText()))
 	case "/trust":
@@ -152,8 +139,6 @@ func (m *model) command(in client.Input) tea.Cmd {
 			return nil
 		}
 		m.print(m.fileBlock(shortHome(m.eng.TrustPath()), strings.TrimSpace(string(b))))
-	default:
-		note(in.Command + " is not available")
 	}
 	return nil
 }
@@ -163,16 +148,20 @@ func (m *model) bang(text string) tea.Cmd {
 	eng := m.eng
 	return func() tea.Msg {
 		out, err := eng.Bang(context.Background(), text)
-		return bangMsg{out: out, err: err}
+		return bangMsg{out: sanitize(out, true), err: err}
 	}
 }
 
-func (m *model) setTier(name string) {
-	if err := m.eng.SetTier(context.Background(), name); err != nil {
-		m.print(m.noteBlock(err.Error()))
-		return
+func (m *model) setTier(name string) tea.Cmd {
+	eng := m.eng
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := eng.SetTier(ctx, name); err != nil {
+			return noteMsg(err.Error())
+		}
+		return noteMsg("now on " + eng.Model().Label())
 	}
-	m.print(m.noteBlock("now on " + m.tierName()))
 }
 
 func (m *model) pickTier() {
@@ -182,14 +171,13 @@ func (m *model) pickTier() {
 		items = append(items, pickItem{label: t, value: t, current: t == cur, hint: tierHints[t]})
 	}
 	m.picker = &picker{title: "Model", items: items, onPick: func(it pickItem) tea.Cmd {
-		m.setTier(it.value)
-		return nil
+		return m.setTier(it.value)
 	}}
 	m.picker.selectCurrent()
 }
 
 func (m *model) pickTree(fork bool) {
-	if m.live.working {
+	if m.busy() {
 		m.print(m.noteBlock(busy))
 		return
 	}

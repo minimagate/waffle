@@ -1,6 +1,9 @@
 package tui
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 func (m *model) headerBlock() block {
 	text := m.header(m.th.bold.Render("Waffle"))
@@ -22,4 +25,13 @@ func (m *model) header(name string) string {
 	return indent(strings.Join(lines, "\n"), margin, margin)
 }
 
-func (m *model) liveHeader() string { return m.header(m.shimmer("Waffle", m.introAt)) }
+const introShimmer = 4400 * time.Millisecond
+
+func (m *model) shimmering() bool { return m.intro && time.Since(m.introAt) < introShimmer }
+
+func (m *model) liveHeader() string {
+	if !m.shimmering() {
+		return m.header(m.th.bold.Render("Waffle"))
+	}
+	return m.header(m.shimmer("Waffle", m.introAt))
+}

@@ -26,7 +26,12 @@ func (m *model) View() tea.View {
 		above = strings.Count(live, "\n") + 1
 		parts = append([]string{live}, parts...)
 	}
-	v := tea.NewView(strings.Join(parts, "\n") + m.out.parity())
+	body := strings.Join(parts, "\n")
+	if pad := m.height - m.out.rows - strings.Count(body, "\n") - 1; pad > 0 && !m.out.blank {
+		body = strings.Repeat("\n", pad) + body
+		above += pad
+	}
+	v := tea.NewView(body + m.out.parity())
 	v.Cursor = m.promptCursor(above)
 	v.ReportFocus = true
 	v.WindowTitle = "Waffle · " + m.eng.Repo().Name
@@ -52,7 +57,7 @@ func (m *model) activity() []string {
 	if len(calls) > 0 {
 		groups = append(groups, strings.Join(calls, "\n"))
 	}
-	if m.live.working {
+	if m.live.working || m.live.compacting {
 		groups = append(groups, m.workingLine())
 	}
 	for _, id := range m.live.agentOrder {

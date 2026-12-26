@@ -104,7 +104,9 @@ func (m *model) print(b block) {
 	m.out.add(b)
 }
 
-func (m *model) busy() bool { return m.live.working || len(m.live.agents) > 0 }
+func (m *model) busy() bool {
+	return m.live.working || m.live.compacting || len(m.live.agents) > 0
+}
 
 func (m *model) Init() tea.Cmd {
 	return tea.Batch(m.wait(), m.tick(), tea.RequestBackgroundColor)
@@ -112,7 +114,7 @@ func (m *model) Init() tea.Cmd {
 
 func (m *model) tick() tea.Cmd {
 	every := time.Second
-	if m.busy() || m.intro {
+	if m.busy() || m.shimmering() {
 		every = workFrame
 	}
 	return tea.Tick(every, func(t time.Time) tea.Msg { return tickMsg(t) })
@@ -201,6 +203,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, m.wait())
 	case noteMsg:
 		m.print(m.noteBlock(string(msg)))
+	case compactedMsg:
+		if !m.live.working {
+			m.live.compacting = false
+		}
+		if msg.err != nil {
+			m.print(m.noteBlock("compaction: " + msg.err.Error()))
+		}
 	case bangMsg:
 		if msg.err != nil {
 			m.print(m.noteBlock(msg.err.Error()))
@@ -233,12 +242,14 @@ func (m *model) onKeyPress(k tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.search.on {
 		m.onSearchKey(k)
+		m.updateMenu()
 		return nil
 	}
 	if c, handled := m.onMenuKey(k); handled {
 		return c
 	}
 	if c, handled := m.onKey(k); handled {
+		m.updateMenu()
 		return c
 	}
 	var c tea.Cmd

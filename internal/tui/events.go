@@ -52,7 +52,21 @@ func (l *liveTurn) dropTool(id string) {
 	}
 }
 
+func clean(ev client.Event) client.Event {
+	delta := ev.Kind == client.TextDelta || ev.Kind == client.ReasoningDelta
+	ev.Text = sanitize(ev.Text, !delta)
+	ev.Reason = sanitize(ev.Reason, true)
+	ev.Title = sanitize(ev.Title, true)
+	if ev.Result != nil {
+		r := *ev.Result
+		r.Content, r.Diff = sanitize(r.Content, true), sanitizeDiff(r.Diff)
+		ev.Result = &r
+	}
+	return ev
+}
+
 func (m *model) onEvent(ev client.Event) tea.Cmd {
+	ev = clean(ev)
 	if ev.Agent != "" {
 		m.onAgentEvent(ev)
 		return nil
@@ -123,6 +137,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		m.print(m.noteBlock("background finished (" + ev.Reason + "): " + ev.Text))
 	case client.TurnEnd:
 		m.recap = recapState{idle: time.Now()}
+		m.files.paths = nil
 		m.flushText()
 		l.working, l.compacting, l.todo = false, false, ""
 		l.tools, l.order = map[string]*liveTool{}, nil

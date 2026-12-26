@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"github.com/charmbracelet/x/ansi"
+	"regexp"
 	"strings"
 	"time"
 
@@ -30,7 +32,11 @@ func newInput() textarea.Model {
 
 func (m *model) promptBox() string {
 	if !m.search.on {
-		return m.shaded(strings.Split(m.input.View(), "\n"), m.width)
+		lines := strings.Split(m.input.View(), "\n")
+		if v := m.input.Value(); v != "" {
+			lines = m.tint(strings.Split(ansi.Strip(m.input.View()), "\n"), v)
+		}
+		return m.shaded(lines, m.width)
 	}
 	hit := strings.ReplaceAll(m.history.find(m.search.query, m.search.skip), "\n", " ")
 	line := "search " + m.search.query + "  " + clip(hit, m.width-len([]rune(m.search.query))-16)
@@ -148,6 +154,8 @@ func (m *model) onSearchKey(k tea.KeyPressMsg) {
 	}
 }
 
+var commandLike = regexp.MustCompile(`^/[a-z][a-z0-9-]*$`)
+
 func (m *model) submit(followUp bool) tea.Cmd {
 	raw := strings.TrimSpace(m.input.Value())
 	if raw == "" {
@@ -155,12 +163,17 @@ func (m *model) submit(followUp bool) tea.Cmd {
 	}
 	m.input.Reset()
 	m.menu = nil
-	m.history.add(raw)
 	text := m.pastes.expand(raw)
-	if exp, ok := m.eng.Expand(text); ok {
+	m.history.add(text)
+	exp, custom := m.eng.Expand(text)
+	if custom {
 		text = exp
 	}
 	in := client.Parse(text, m.eng.Session().Meta.Cwd)
+	if in.Kind == client.Message && !custom && commandLike.MatchString(text) {
+		m.print(m.noteBlock(text + " is not a command · /help lists them"))
+		return nil
+	}
 	switch in.Kind {
 	case client.Command:
 		return m.command(in)

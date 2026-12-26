@@ -106,6 +106,10 @@ func (m *model) updateMenu() {
 func (m *model) acceptMenu() {
 	it := m.menu.items[m.menu.sel]
 	v := m.input.Value()
+	if !strings.HasSuffix(v, m.menu.word) {
+		m.menu = nil
+		return
+	}
 	m.input.SetValue(v[:len(v)-len(m.menu.word)] + it.insert + " ")
 	m.input.MoveToEnd()
 	m.menu = nil

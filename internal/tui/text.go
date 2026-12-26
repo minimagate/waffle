@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
 )
 
 func indent(s, first, rest string) string {
@@ -34,11 +36,57 @@ func clip(s string, w int) string {
 	if w <= 1 {
 		return ""
 	}
-	r := []rune(s)
-	if len(r) <= w {
+	if ansi.StringWidth(s) <= w {
 		return s
 	}
-	return string(r[:w-1]) + "…"
+	return ansi.Truncate(s, w, "…")
+}
+
+func isControl(r rune) bool {
+	return r < 0x20 && r != '\n' || r == 0x7f || r >= 0x80 && r <= 0x9f
+}
+
+func sanitizeDiff(diff string) string {
+	lines := strings.Split(diff, "\n")
+	for i, l := range lines {
+		head, text, ok := strings.Cut(l, "\t")
+		if !ok {
+			lines[i] = sanitize(l, true)
+			continue
+		}
+		lines[i] = sanitize(head, true) + "\t" + sanitize(text, true)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func sanitize(s string, carriage bool) string {
+	if !strings.ContainsFunc(s, isControl) {
+		return s
+	}
+	s = strings.ReplaceAll(ansi.Strip(s), "\r\n", "\n")
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		if j := strings.LastIndexByte(l, '\r'); carriage && j >= 0 {
+			l = l[j+1:]
+		}
+		var sb strings.Builder
+		col := 0
+		for g := uniseg.NewGraphemes(l); g.Next(); {
+			c := g.Str()
+			switch r := []rune(c)[0]; {
+			case r == '\t':
+				n := 4 - col%4
+				sb.WriteString(strings.Repeat(" ", n))
+				col += n
+			case isControl(r):
+			default:
+				sb.WriteString(c)
+				col += g.Width()
+			}
+		}
+		lines[i] = sb.String()
+	}
+	return strings.Join(lines, "\n")
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -57,24 +105,7 @@ func wrapPlain(text string, width int) []string {
 	return out
 }
 
-func stripANSI(s string) string {
-	var sb strings.Builder
-	esc := false
-	for _, r := range s {
-		if r == '\x1b' {
-			esc = true
-			continue
-		}
-		if esc {
-			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
-				esc = false
-			}
-			continue
-		}
-		sb.WriteRune(r)
-	}
-	return sb.String()
-}
+func stripANSI(s string) string { return ansi.Strip(s) }
 
 func elapsed(d time.Duration) string {
 	s := max(0, int(d/time.Second))

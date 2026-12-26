@@ -22,12 +22,7 @@ func (m *model) errorBlock(s string) block {
 
 func (m *model) userBlock(text string) block {
 	return func(w int) string {
-		plain := wrapPlain(text, max(20, w)-gutterWidth-1)
-		lines := strings.Split(paint(m.th.box(), plain), "\n")
-		if cmd := m.commandWord(text); cmd != "" && strings.HasPrefix(plain[0], cmd) {
-			lines[0] = m.th.box().Foreground(m.th.accent).Render(cmd) + m.th.box().Render(plain[0][len(cmd):])
-		}
-		return m.shaded(lines, w)
+		return m.shaded(m.tint(wrapPlain(text, max(20, w)-gutterWidth-1), text), w)
 	}
 }
 
@@ -161,7 +156,7 @@ var toolTitles = map[string]string{
 }
 
 func (m *model) callText(call *client.Call) string {
-	return m.toolTitle(call.Name) + "(" + client.Summary(call.Name, call.Args) + ")"
+	return m.toolTitle(call.Name) + "(" + sanitize(client.Summary(call.Name, call.Args), true) + ")"
 }
 
 func (m *model) toolTitle(name string) string {
@@ -203,7 +198,7 @@ func (m *model) status(st callState) lipgloss.Style {
 
 func (m *model) callLine(call *client.Call, st callState, w int, tail string) string {
 	title := m.toolTitle(call.Name)
-	args := clip(client.Summary(call.Name, call.Args), max(2, w-lipgloss.Width(title+tail)-8))
+	args := clip(sanitize(client.Summary(call.Name, call.Args), true), max(2, w-lipgloss.Width(title+tail)-8))
 	name := m.th.bold
 	if st == running {
 		name = m.th.dim

@@ -10,7 +10,8 @@ import (
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/alecthomas/chroma/v2/styles"
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/rivo/uniseg"
 )
 
 type diffRow struct {
@@ -58,31 +59,72 @@ func parseDiff(diff string) []diffRow {
 	return out
 }
 
-func (m *model) highlight(path, text string) []span {
+func (m *model) highlight(path string, lines []string) [][]span {
+	out := make([][]span, len(lines))
+	plain := func() [][]span {
+		for i, l := range lines {
+			out[i] = []span{{text: l}}
+		}
+		return out
+	}
 	lexer := lexers.Match(path)
-	if lexer == nil || text == "" {
-		return []span{{text: text}}
+	if lexer == nil {
+		return plain()
 	}
 	name := "monokai"
 	if !m.th.dark {
 		name = "monokailight"
 	}
 	style := styles.Get(name)
-	it, err := chroma.Coalesce(lexer).Tokenise(nil, text)
+	it, err := chroma.Coalesce(lexer).Tokenise(nil, strings.Join(lines, "\n")+"\n")
 	if err != nil {
-		return []span{{text: text}}
+		return plain()
 	}
-	var out []span
+	row := 0
 	for _, tok := range it.Tokens() {
 		e := style.Get(tok.Type)
-		sp := span{text: strings.TrimRight(tok.Value, "\n"), bold: e.Bold == chroma.Yes}
-		if e.Colour.IsSet() {
-			sp.fg = lipgloss.Color(e.Colour.String())
-		}
-		if sp.text != "" {
-			out = append(out, sp)
+		for i, part := range strings.Split(tok.Value, "\n") {
+			if i > 0 {
+				row++
+			}
+			if part == "" || row >= len(out) {
+				continue
+			}
+			sp := span{text: part, bold: e.Bold == chroma.Yes}
+			if e.Colour.IsSet() {
+				sp.fg = lipgloss.Color(e.Colour.String())
+			}
+			out[row] = append(out[row], sp)
 		}
 	}
+	return out
+}
+
+func (m *model) highlightRows(path string, rows []diffRow) [][]span {
+	out := make([][]span, len(rows))
+	side := func(keep byte) {
+		var idx []int
+		var lines []string
+		flush := func() {
+			for k, spans := range m.highlight(path, lines) {
+				if rows[idx[k]].kind == keep || out[idx[k]] == nil {
+					out[idx[k]] = spans
+				}
+			}
+			idx, lines = nil, nil
+		}
+		for i, r := range rows {
+			switch r.kind {
+			case '.':
+				flush()
+			case ' ', keep:
+				idx, lines = append(idx, i), append(lines, r.text)
+			}
+		}
+		flush()
+	}
+	side('+')
+	side('-')
 	return out
 }
 
@@ -98,13 +140,13 @@ func wrapSpans(spans []span, w int) [][]span {
 				used = 0
 			}
 			cut, width := 0, 0
-			for i, r := range rest {
-				rw := runewidth.RuneWidth(r)
-				if used+width+rw > w {
+			for g := uniseg.NewGraphemes(rest); g.Next(); {
+				gw := g.Width()
+				if used+width+gw > w {
 					break
 				}
-				width += rw
-				cut = i + len(string(r))
+				width += gw
+				_, cut = g.Positions()
 			}
 			if cut == 0 {
 				lines = append(lines, nil)
@@ -136,7 +178,8 @@ func (m *model) diff(diff, path string, w, limit int) string {
 	w = max(20, w)
 	textW := w - digits - 3
 	var out []string
-	for _, r := range rows {
+	spans := m.highlightRows(path, rows)
+	for ri, r := range rows {
 		if r.kind == '.' {
 			out = append(out, m.th.faint.Render(strings.Repeat(" ", digits-1)+"⋯"))
 			continue
@@ -159,7 +202,7 @@ func (m *model) diff(diff, path string, w, limit int) string {
 		if r.kind != ' ' {
 			mark = string(r.kind)
 		}
-		for i, line := range wrapSpans(m.highlight(path, r.text), textW) {
+		for i, line := range wrapSpans(spans[ri], textW) {
 			var sb strings.Builder
 			if i == 0 {
 				sb.WriteString(paint(num).Render(fmt.Sprintf("%*s ", digits, r.num)))
@@ -174,7 +217,7 @@ func (m *model) diff(diff, path string, w, limit int) string {
 					st = st.Foreground(sp.fg)
 				}
 				sb.WriteString(st.Render(sp.text))
-				used += runewidth.StringWidth(sp.text)
+				used += ansi.StringWidth(sp.text)
 			}
 			if pad := textW - used; pad > 0 {
 				sb.WriteString(paint(lipgloss.NewStyle()).Render(strings.Repeat(" ", pad)))

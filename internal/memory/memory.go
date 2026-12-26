@@ -70,6 +70,8 @@ func (m *Memory) Notes(scope string) []string {
 
 func clean(note string) string { return strings.Join(strings.Fields(note), " ") }
 
+func Display(note string) string { return stripDate(note) }
+
 func stripDate(n string) string {
 	if i := strings.LastIndex(n, " ("); i > 0 && strings.HasSuffix(n, ")") {
 		return n[:i]

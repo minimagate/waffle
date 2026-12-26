@@ -19,7 +19,7 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 | Hook | The user's command on a turn event | `internal/hook` |
 | Client | The event and input contract; the TUI and `-p` implement it | `internal/client`, `internal/tui` |
 
-A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad, `exec` goes through rules, trust and the judge, `agent` starts a subagent.
+A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (never `.git` or `.waffle`, and symlinks are followed to their target), `exec` goes through rules, trust and the judge, `agent` starts a subagent. Two reads are judged anyway: `web_fetch` of a URL you did not give, since a URL can carry data out, and the `memory` tool, so a page cannot plant a note. Shell commands count as read-only only when they cannot write or run anything else; whatever the guard cannot parse goes to the judge. Ctrl+T trusts the exact call for the repo; patterns belong in `guard.allow`.
 
 ## Using it
 
@@ -73,7 +73,7 @@ command = "gofmt -l \"$WAFFLE_PATH\""
 ## Memory, compaction and scratchpad
 
 - **Memory** lives in `~/.local/share/waffle/memory` as plain Markdown you can edit: notes about you (`user.md`), notes about each repo (`projects/<repo>.md`) and a journal of what each session did and left open (`journal/<repo>.md`). All three join the prompt at every start, so Waffle knows who you are and where you left off.
-- **Reflection** keeps memory current without the agent spending turns on it: when a session ends, a detached `waffle -reflect` asks the butter tier to write the journal entry and to add, merge or drop notes. It reads what you and the agent said and the calls made, never tool output, so a web page cannot plant a memory. It also catches up on sessions that ended without one. The `memory` tool is for "remember this" and "forget that"; `/memory` shows it all.
+- **Reflection** keeps memory current without the agent spending turns on it: when a session ends, a detached `waffle -reflect` asks the butter tier to write the journal entry and to add, merge or drop notes. It reads what you and the agent said and the calls made, never tool output or the output of your `!` commands. It also catches up on sessions that ended without one. The `memory` tool is for "remember this" and "forget that"; `/memory` shows it all.
 - **Compaction** has two steps. When the context passes its budget (`compact.threshold`, at most 80% of the model's window), Waffle first clears old, bulky tool outputs and keeps a stub, since the agent can run the call again; the session log keeps the original. Only when that is not enough does the compaction model summarize the older part, while the recent quarter of the budget stays word for word. Waffle appends what must not be paraphrased: your messages verbatim, the files changed and the open checklist. Subagents compact the same way; `/compact` summarizes on demand.
 - **Scratchpad:** each session has `sessions/<id>/scratch`, shared with its agents, where they write and try things without touching the repo.
 

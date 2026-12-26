@@ -52,9 +52,14 @@ func run() int {
 	if *prompt == "" && flag.NArg() > 0 {
 		*prompt = strings.Join(flag.Args(), " ")
 	}
+	headless := *prompt != ""
 	if *prompt == "-" {
 		b, _ := io.ReadAll(os.Stdin)
 		*prompt = string(b)
+	}
+	if headless && strings.TrimSpace(*prompt) == "" {
+		fmt.Fprintln(os.Stderr, "waffle: the prompt is empty")
+		return 2
 	}
 	cwd, _ := os.Getwd()
 	repo := knowledge.DetectRepo(cwd)
@@ -70,10 +75,11 @@ func run() int {
 		sess, err = session.Open(config.DataDir(), *resume)
 	case *cont:
 		var id string
-		id, err = session.Latest(config.DataDir(), cwd)
-		if err == nil {
-			sess, err = session.Open(config.DataDir(), id)
+		if id, err = session.Latest(config.DataDir(), cwd); err != nil || id == "" {
+			fmt.Fprintln(os.Stderr, "waffle: no earlier session in this directory to continue")
+			return 2
 		}
+		sess, err = session.Open(config.DataDir(), id)
 	default:
 		t := *tier
 		if t == "" {

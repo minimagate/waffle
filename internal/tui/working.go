@@ -74,7 +74,9 @@ func (m *model) workingLine() string {
 		m.shimmer(m.phase()+"…", m.live.at),
 		m.th.soft.Render(elapsed(time.Since(m.live.at))),
 		m.th.soft.Render("↓ " + human(out) + " tokens"),
-		m.th.faint.Render("esc to interrupt"),
+	}
+	if m.live.working {
+		items = append(items, m.th.faint.Render("esc to interrupt"))
 	}
 	for len(items) > 1 && lipgloss.Width(strings.Join(items, sep)) > m.width-6 {
 		items = items[:len(items)-1]
