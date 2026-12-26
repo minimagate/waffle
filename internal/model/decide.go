@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 )
 
 type Question struct {
@@ -62,6 +63,7 @@ func (d *Decider) Decide(ctx context.Context, state string, questions map[string
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hr.Header.Set("Authorization", "Bearer "+d.Key)
+	hr.Header.Set("User-Agent", UserAgent())
 	resp, err := httpClient.Do(hr)
 	if err != nil {
 		return Decision{}, err
@@ -93,8 +95,12 @@ func (d *Decider) Decide(ctx context.Context, state string, questions map[string
 
 func clipBody(b []byte) string {
 	s := strings.TrimSpace(string(b))
-	if len(s) > 300 {
-		s = s[:300]
+	if len(s) <= 300 {
+		return s
 	}
-	return s
+	n := 300
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

@@ -61,7 +61,11 @@ func (f Facts) Cost(u Usage, t time.Time) float64 {
 	if fresh < 0 {
 		fresh = 0
 	}
-	c := float64(fresh)*f.PriceIn + float64(u.CacheRead)*f.PriceCacheRead + float64(u.Out)*f.PriceOut
+	cachePrice := f.PriceCacheRead
+	if cachePrice == 0 {
+		cachePrice = f.PriceIn
+	}
+	c := float64(fresh)*f.PriceIn + float64(u.CacheRead)*cachePrice + float64(u.Out)*f.PriceOut
 	return c / 1e6 * f.Factor(t)
 }
 
@@ -72,8 +76,7 @@ type wireModel struct {
 	} `json:"modalities"`
 	Capabilities struct {
 		Reasoning struct {
-			Supported bool     `json:"supported"`
-			Effort    []string `json:"effort"`
+			Effort []string `json:"effort"`
 		} `json:"reasoning"`
 	} `json:"capabilities"`
 	Limit struct {
@@ -128,10 +131,18 @@ func (w wireModel) facts() Facts {
 			f.Vision = true
 		}
 	}
-	for name, a := range w.API {
+	for name := range w.API {
 		f.APIs = append(f.APIs, name)
-		if a.Compatibility.ReasoningField != "" {
-			f.ReasoningField = a.Compatibility.ReasoningField
+	}
+	slices.Sort(f.APIs)
+	if a, ok := w.API["chat-completions"]; ok && a.Compatibility.ReasoningField != "" {
+		f.ReasoningField = a.Compatibility.ReasoningField
+	} else {
+		for _, name := range f.APIs {
+			if rf := w.API[name].Compatibility.ReasoningField; rf != "" {
+				f.ReasoningField = rf
+				break
+			}
 		}
 	}
 	for _, m := range w.Cost.Multipliers {
@@ -177,10 +188,13 @@ func defaultEffort(levels []string) string {
 func loadFacts(ctx context.Context, provider, baseURL, key, cacheDir string) (map[string]Facts, error) {
 	path := filepath.Join(cacheDir, "models-"+provider+".json")
 	var body []byte
-	if st, err := os.Stat(path); err == nil && time.Since(st.ModTime()) < 24*time.Hour {
-		body, _ = os.ReadFile(path)
+	if st, err := os.Stat(path); err == nil && time.Since(st.ModTime()) < 24*time.Hour && st.Size() > 0 {
+		if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
+			body = b
+		}
 	}
-	if body == nil {
+	fresh := false
+	if len(body) == 0 {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(baseURL, "/")+"/models", nil)
@@ -189,25 +203,33 @@ func loadFacts(ctx context.Context, provider, baseURL, key, cacheDir string) (ma
 		}
 		req.Header.Set("Authorization", "Bearer "+key)
 		req.Header.Set("User-Agent", UserAgent())
+		stale := func(orig error) ([]byte, error) {
+			if s, rerr := os.ReadFile(path); rerr == nil && len(s) > 0 {
+				return s, nil
+			}
+			return nil, orig
+		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
-			if stale, rerr := os.ReadFile(path); rerr == nil {
-				body = stale
-			} else {
+			if body, err = stale(err); err != nil {
 				return nil, err
 			}
 		} else {
-			defer resp.Body.Close()
-			b, err := io.ReadAll(resp.Body)
-			if err != nil {
-				return nil, err
+			b, rerr := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+			resp.Body.Close()
+			switch {
+			case rerr != nil:
+				if body, err = stale(rerr); err != nil {
+					return nil, err
+				}
+			case resp.StatusCode != 200:
+				herr := fmt.Errorf("models %s: %s: %s", provider, resp.Status, strings.TrimSpace(string(b)))
+				if body, err = stale(herr); err != nil {
+					return nil, err
+				}
+			default:
+				body, fresh = b, true
 			}
-			if resp.StatusCode != 200 {
-				return nil, fmt.Errorf("models %s: %s: %s", provider, resp.Status, strings.TrimSpace(string(b)))
-			}
-			body = b
-			_ = os.MkdirAll(cacheDir, 0o755)
-			_ = os.WriteFile(path, b, 0o644)
 		}
 	}
 	var list struct {
@@ -216,9 +238,35 @@ func loadFacts(ctx context.Context, provider, baseURL, key, cacheDir string) (ma
 	if err := json.Unmarshal(body, &list); err != nil {
 		return nil, err
 	}
+	if fresh {
+		writeCache(cacheDir, path, body)
+	}
 	out := map[string]Facts{}
 	for _, w := range list.Data {
 		out[w.ID] = w.facts()
 	}
 	return out, nil
+}
+
+func writeCache(dir, path string, data []byte) {
+	if os.MkdirAll(dir, 0o755) != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".models-*.tmp")
+	if err != nil {
+		return
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return
+	}
+	if tmp.Close() != nil {
+		os.Remove(name)
+		return
+	}
+	if os.Rename(name, path) != nil {
+		os.Remove(name)
+	}
 }

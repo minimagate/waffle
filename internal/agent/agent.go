@@ -52,7 +52,7 @@ func parseList(v string) []string {
 
 var modelAliases = map[string]string{"opus": "maple", "sonnet": "caramel", "haiku": "butter", "inherit": ""}
 
-var toolAliases = map[string]string{"Read": "read", "Grep": "grep", "Glob": "glob", "Bash": "bash", "Edit": "edit", "Write": "write", "WebFetch": "web_fetch", "WebSearch": "web_search", "Agent": "agent"}
+var toolAliases = map[string]string{"Read": "read", "Grep": "grep", "Glob": "glob", "Bash": "bash", "Edit": "edit", "Write": "write", "WebFetch": "web_fetch", "WebSearch": "web_search", "Agent": "agent", "Task": "agent", "TodoWrite": "todo"}
 
 func normalizeTools(xs []string) []string {
 	var out []string
@@ -106,7 +106,7 @@ type Catalog struct {
 func Load(skillsRoot, repoRoot string, tiers map[string]string) *Catalog {
 	c := &Catalog{defs: map[string]Definition{}}
 	for _, d := range builtin {
-		c.defs[d.Name] = d
+		c.defs[strings.ToLower(d.Name)] = d
 	}
 	from := map[string]string{}
 	dirs := []string{filepath.Join(skillsRoot, "agents")}
@@ -121,7 +121,11 @@ func Load(skillsRoot, repoRoot string, tiers map[string]string) *Catalog {
 				c.Warnings = append(c.Warnings, err.Error())
 				continue
 			}
-			if t, ok := modelAliases[d.Model]; ok {
+			if strings.EqualFold(d.Name, "waffle") {
+				c.Warnings = append(c.Warnings, "agent "+d.Name+" in "+d.File+" ignored: the main agent is built in")
+				continue
+			}
+			if t, ok := modelAliases[strings.ToLower(d.Model)]; ok {
 				d.Model = t
 			}
 			if d.Model != "" {
@@ -130,23 +134,20 @@ func Load(skillsRoot, repoRoot string, tiers map[string]string) *Catalog {
 					d.Model = ""
 				}
 			}
-			if prev, ok := from[d.Name]; ok {
+			key := strings.ToLower(d.Name)
+			if prev, ok := from[key]; ok {
 				c.Warnings = append(c.Warnings, fmt.Sprintf("agent %s in %s replaces the one in %s", d.Name, f, prev))
 			}
-			from[d.Name] = f
-			c.defs[d.Name] = d
+			from[key] = f
+			c.defs[key] = d
 		}
-	}
-	if d, ok := c.defs["waffle"]; ok {
-		c.Warnings = append(c.Warnings, "agent waffle in "+d.File+" ignored: the main agent is built in")
-		delete(c.defs, "waffle")
 	}
 	return c
 }
 
 func (c *Catalog) Get(name string) (Definition, bool) {
 	name = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "@"))
-	if d, ok := c.defs[name]; ok {
+	if d, ok := c.defs[strings.ToLower(name)]; ok {
 		return d, true
 	}
 	for _, d := range c.List() {

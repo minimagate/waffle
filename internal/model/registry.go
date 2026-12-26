@@ -3,8 +3,6 @@ package model
 import (
 	"context"
 	"fmt"
-	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -14,32 +12,27 @@ import (
 var TierOrder = []string{"butter", "caramel", "maple"}
 
 type Registry struct {
-	cfg   config.Config
-	mu    sync.Mutex
-	keys  map[string]string
-	facts map[string]map[string]Facts
-	Warn  []string
+	cfg     config.Config
+	mu      sync.Mutex
+	keys    map[string]string
+	facts   map[string]map[string]Facts
+	loading map[string]chan struct{}
+	warn    []string
 }
 
 func NewRegistry(cfg config.Config) *Registry {
-	return &Registry{cfg: cfg, keys: map[string]string{}, facts: map[string]map[string]Facts{}}
+	return &Registry{
+		cfg:     cfg,
+		keys:    map[string]string{},
+		facts:   map[string]map[string]Facts{},
+		loading: map[string]chan struct{}{},
+	}
 }
 
-func (r *Registry) Tiers() []string {
-	var out []string
-	for _, t := range TierOrder {
-		if _, ok := r.cfg.Tiers[t]; ok {
-			out = append(out, t)
-		}
-	}
-	var extra []string
-	for t := range r.cfg.Tiers {
-		if !slices.Contains(TierOrder, t) {
-			extra = append(extra, t)
-		}
-	}
-	sort.Strings(extra)
-	return append(out, extra...)
+func (r *Registry) Warnings() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.warn...)
 }
 
 func (r *Registry) key(provider string) (string, error) {
@@ -61,25 +54,45 @@ func (r *Registry) key(provider string) (string, error) {
 }
 
 func (r *Registry) providerFacts(ctx context.Context, provider string) map[string]Facts {
-	r.mu.Lock()
-	f, ok := r.facts[provider]
-	r.mu.Unlock()
-	if ok {
+	for {
+		r.mu.Lock()
+		if f, ok := r.facts[provider]; ok {
+			r.mu.Unlock()
+			return f
+		}
+		if ch, ok := r.loading[provider]; ok {
+			r.mu.Unlock()
+			select {
+			case <-ch:
+				continue
+			case <-ctx.Done():
+				return nil
+			}
+		}
+		ch := make(chan struct{})
+		r.loading[provider] = ch
+		r.mu.Unlock()
+
+		key, kerr := r.key(provider)
+		if kerr != nil {
+			r.mu.Lock()
+			delete(r.loading, provider)
+			close(ch)
+			r.mu.Unlock()
+			return nil
+		}
+		f, err := loadFacts(ctx, provider, r.cfg.Providers[provider].BaseURL, key, config.CacheDir())
+		r.mu.Lock()
+		delete(r.loading, provider)
+		if err != nil {
+			r.warn = append(r.warn, "model facts: "+err.Error())
+			f = map[string]Facts{}
+		}
+		r.facts[provider] = f
+		close(ch)
+		r.mu.Unlock()
 		return f
 	}
-	key, err := r.key(provider)
-	if err != nil {
-		return nil
-	}
-	f, err = loadFacts(ctx, provider, r.cfg.Providers[provider].BaseURL, key, config.CacheDir())
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if err != nil {
-		r.Warn = append(r.Warn, "model facts: "+err.Error())
-		f = map[string]Facts{}
-	}
-	r.facts[provider] = f
-	return f
 }
 
 func (r *Registry) Resolve(ctx context.Context, name string) (*Model, error) {
@@ -127,13 +140,6 @@ func (r *Registry) Resolve(ctx context.Context, name string) (*Model, error) {
 		facts.Context = 128000
 	}
 	return &Model{Tier: tier, Slug: slug, Provider: provider, ID: id, BaseURL: p.BaseURL, Key: key, Facts: facts, Effort: facts.Effort}, nil
-}
-
-func (m *Model) Label() string {
-	if m.Tier != "" {
-		return m.Tier
-	}
-	return m.ID
 }
 
 func (m *Model) ProviderTag() string { return m.Provider + "/" + m.ID }

@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/minimagate/waffle/internal/prompt"
 	"github.com/minimagate/waffle/internal/tool"
@@ -62,6 +64,9 @@ type Doc struct {
 }
 
 func RepoDir(root, repoRoot string) string {
+	if repoRoot == "" {
+		return ""
+	}
 	dir := filepath.Join(repoRoot, ".waffle")
 	a, errA := os.Stat(dir)
 	b, errB := os.Stat(root)
@@ -93,24 +98,58 @@ type Knowledge struct {
 
 func Frontmatter(text string) (map[string]string, string) {
 	meta := map[string]string{}
-	if !strings.HasPrefix(text, "---\n") && !strings.HasPrefix(text, "---\r\n") {
+	firstEnd := strings.IndexByte(text, '\n')
+	if firstEnd < 0 {
 		return meta, text
 	}
-	rest := text[strings.Index(text, "\n")+1:]
-	end := strings.Index(rest, "\n---")
-	if end < 0 {
+	if strings.TrimRight(text[:firstEnd], " \t\r") != "---" {
 		return meta, text
 	}
-	head := rest[:end]
-	body := rest[end+4:]
-	body = strings.TrimPrefix(strings.TrimPrefix(body, "\r"), "\n")
+	pos := firstEnd + 1
+	closeStart, closeEnd := -1, -1
+	for pos <= len(text) {
+		nl := strings.IndexByte(text[pos:], '\n')
+		var line string
+		var next int
+		if nl < 0 {
+			line = text[pos:]
+			next = len(text)
+		} else {
+			line = text[pos : pos+nl]
+			next = pos + nl + 1
+		}
+		if strings.TrimRight(line, " \t\r") == "---" {
+			closeStart, closeEnd = pos, next
+			break
+		}
+		if nl < 0 {
+			break
+		}
+		pos = next
+	}
+	if closeStart < 0 {
+		return meta, text
+	}
+	head := text[firstEnd+1 : closeStart]
+	body := text[closeEnd:]
 	var key string
+	isList := false
 	sc := bufio.NewScanner(strings.NewReader(head))
 	for sc.Scan() {
-		line := sc.Text()
+		line := strings.TrimRight(sc.Text(), "\r")
+		trimmed := strings.TrimSpace(line)
+		if item, ok := listItem(trimmed); ok && key != "" && (isList || meta[key] == "") {
+			isList = true
+			if meta[key] == "" {
+				meta[key] = item
+			} else {
+				meta[key] += ", " + item
+			}
+			continue
+		}
 		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
-			if key != "" {
-				meta[key] = strings.TrimSpace(meta[key] + " " + strings.TrimSpace(line))
+			if key != "" && trimmed != "" {
+				meta[key] = strings.TrimSpace(meta[key] + " " + trimmed)
 			}
 			continue
 		}
@@ -119,13 +158,31 @@ func Frontmatter(text string) (map[string]string, string) {
 			continue
 		}
 		key = strings.TrimSpace(k)
+		isList = false
 		v = strings.TrimSpace(v)
 		if v == ">" || v == "|" || v == ">-" || v == "|-" {
 			v = ""
 		}
-		meta[key] = strings.Trim(v, `"'`)
+		meta[key] = unquote(v)
 	}
 	return meta, body
+}
+
+func listItem(trimmed string) (string, bool) {
+	if trimmed == "-" {
+		return "", false
+	}
+	if v, ok := strings.CutPrefix(trimmed, "- "); ok {
+		return unquote(strings.TrimSpace(v)), true
+	}
+	return "", false
+}
+
+func unquote(v string) string {
+	if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+		return v[1 : len(v)-1]
+	}
+	return v
 }
 
 func readSkill(file, scope string, listed bool) (Skill, bool) {
@@ -195,7 +252,11 @@ func Load(root string, repo Repo) *Knowledge {
 	if root != "" {
 		if ents, err := os.ReadDir(root); err == nil {
 			for _, e := range ents {
-				if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				if strings.HasPrefix(e.Name(), ".") {
+					continue
+				}
+				info, err := os.Stat(filepath.Join(root, e.Name()))
+				if err != nil || !info.IsDir() {
 					continue
 				}
 				switch e.Name() {
@@ -246,7 +307,7 @@ func (k *Knowledge) Skills() []Skill {
 func (k *Knowledge) All() []tool.SkillInfo {
 	var out []tool.SkillInfo
 	for _, s := range k.Skills() {
-		out = append(out, tool.SkillInfo{Name: s.Name, Description: s.Description, Dir: s.Dir})
+		out = append(out, tool.SkillInfo{Name: s.Name, Description: s.Description})
 	}
 	return out
 }
@@ -257,6 +318,7 @@ func (k *Knowledge) Load(name string) (string, string, error) {
 		for n, sk := range k.skills {
 			if strings.EqualFold(n, name) {
 				s, ok = sk, true
+				break
 			}
 		}
 	}
@@ -336,7 +398,9 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 	}
 	if len(agents) > 0 {
 		first, _, _ := strings.Cut(agents[0], ":")
-		fmt.Fprintf(&sb, "\n<agents>\n"+prompt.Agents+"\n\nThe agents, by the name you pass:\n", first, strings.ToUpper(first[:1])+first[1:])
+		first = strings.TrimSpace(first)
+		label := displayAgent(first)
+		fmt.Fprintf(&sb, "\n<agents>\n"+prompt.Agents+"\n\nThe agents, by the name you pass:\n", first, label)
 		for _, a := range agents {
 			sb.WriteString("- " + a + "\n")
 		}
@@ -348,6 +412,15 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 		sb.WriteString("\n<hook_context>\nFrom the user's session_start hooks:\n" + st.Hooks + "\n</hook_context>\n")
 	}
 	return sb.String()
+}
+
+func displayAgent(name string) string {
+	s := strings.NewReplacer("-", " ", "_", " ").Replace(name)
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 func Today() string {

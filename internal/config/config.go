@@ -175,13 +175,40 @@ func CacheDir() string {
 	return filepath.Join(Home(), ".cache", "waffle")
 }
 
+type rawGuard struct {
+	Judge       *string  `toml:"judge"`
+	Fallback    *string  `toml:"fallback"`
+	Allow       []string `toml:"allow"`
+	Deny        []string `toml:"deny"`
+	Environment []string `toml:"environment"`
+	Block       []string `toml:"block"`
+	AllowRules  []string `toml:"allow_rules"`
+}
+
+type rawConfig struct {
+	Skills    string                   `toml:"skills"`
+	Tiers     map[string]string        `toml:"tiers"`
+	Providers map[string]Provider      `toml:"providers"`
+	Models    map[string]ModelOverride `toml:"models"`
+	Guard     rawGuard                 `toml:"guard"`
+	Compact   Compact                  `toml:"compact"`
+	Web       Web                      `toml:"web"`
+	UI        UI                       `toml:"ui"`
+	MCP       map[string]MCP           `toml:"mcp"`
+	Hooks     []Hook                   `toml:"hooks"`
+}
+
 func Load(repoRoot string) (Config, error) {
 	cfg := Default()
-	var global Config
-	if _, err := toml.DecodeFile(GlobalPath(), &global); err != nil && !errors.Is(err, os.ErrNotExist) {
+	var global rawConfig
+	if md, err := toml.DecodeFile(GlobalPath(), &global); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return cfg, fmt.Errorf("%s: %w", GlobalPath(), err)
+	} else if err == nil {
+		mergeGlobal(&cfg, global)
+		for _, k := range md.Undecoded() {
+			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("config: unknown key %q ignored", k.String()))
+		}
 	}
-	mergeGlobal(&cfg, global)
 	if repoRoot != "" {
 		path := filepath.Join(repoRoot, ".waffle", "config.toml")
 		var repo Config
@@ -196,7 +223,7 @@ func Load(repoRoot string) (Config, error) {
 	return cfg, nil
 }
 
-func mergeGlobal(cfg *Config, g Config) {
+func mergeGlobal(cfg *Config, g rawConfig) {
 	if g.Skills != "" {
 		cfg.Skills = g.Skills
 	}
@@ -216,11 +243,11 @@ func mergeGlobal(cfg *Config, g Config) {
 	for k, v := range g.Models {
 		cfg.Models[k] = v
 	}
-	if g.Guard.Judge != "" {
-		cfg.Guard.Judge = g.Guard.Judge
+	if g.Guard.Judge != nil {
+		cfg.Guard.Judge = *g.Guard.Judge
 	}
-	if g.Guard.Fallback != "" {
-		cfg.Guard.Fallback = g.Guard.Fallback
+	if g.Guard.Fallback != nil {
+		cfg.Guard.Fallback = *g.Guard.Fallback
 	}
 	if g.Guard.Allow != nil {
 		cfg.Guard.Allow = g.Guard.Allow
@@ -268,11 +295,7 @@ func mergeRepo(cfg *Config, r Config, md toml.MetaData) {
 }
 
 func Key(envName, cmd string) (string, error) {
-	if envName != "" {
-		if v := strings.TrimSpace(os.Getenv(envName)); v != "" && cmd == "" {
-			return v, nil
-		}
-	}
+	var cmdErr error
 	if cmd != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		out, err := exec.CommandContext(ctx, "sh", "-c", cmd).Output()
@@ -280,11 +303,21 @@ func Key(envName, cmd string) (string, error) {
 		if v := strings.TrimSpace(string(out)); err == nil && v != "" {
 			return v, nil
 		}
+		cmdErr = err
 	}
 	if envName != "" {
 		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
 			return v, nil
 		}
 	}
-	return "", fmt.Errorf("no key: set %s or key_cmd", envName)
+	switch {
+	case envName != "" && cmd != "":
+		return "", fmt.Errorf("no key: set %s or key_cmd", envName)
+	case envName != "":
+		return "", fmt.Errorf("no key: set %s", envName)
+	case cmdErr != nil:
+		return "", fmt.Errorf("no key: key_cmd failed: %w", cmdErr)
+	default:
+		return "", errors.New("no key: key_cmd returned nothing")
+	}
 }

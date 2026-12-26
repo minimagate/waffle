@@ -42,16 +42,16 @@ type Message struct {
 }
 
 func (m Message) Text() string {
-	s := ""
+	var sb strings.Builder
 	for _, b := range m.Blocks {
 		if b.Type == Text {
-			if s != "" {
-				s += "\n"
+			if sb.Len() > 0 {
+				sb.WriteByte('\n')
 			}
-			s += b.Text
+			sb.WriteString(b.Text)
 		}
 	}
-	return s
+	return sb.String()
 }
 
 func (b Block) Said() bool {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -285,13 +286,16 @@ var httpClient = &http.Client{Transport: func() http.RoundTripper {
 }()}
 
 func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
-	resp, err := m.open(ctx, req)
+	reqCtx, reqCancel := context.WithCancel(ctx)
+	resp, err := m.open(reqCtx, req)
 	if err != nil {
+		reqCancel()
 		return nil, err
 	}
 	out := make(chan Delta, 64)
 	go func() {
 		defer close(out)
+		defer reqCancel()
 		defer resp.Body.Close()
 		send := func(d Delta) bool {
 			select {
@@ -304,33 +308,51 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 		var stalled atomic.Bool
 		idle := time.AfterFunc(stallTimeout, func() {
 			stalled.Store(true)
-			resp.Body.Close()
+			reqCancel()
 		})
-		defer idle.Stop()
 		finished := false
+		seenData := false
+		var rawBody strings.Builder
 		sc := bufio.NewScanner(resp.Body)
 		sc.Buffer(make([]byte, 0, 1<<16), 1<<24)
 		for sc.Scan() {
 			idle.Reset(stallTimeout)
 			line := sc.Text()
 			if !strings.HasPrefix(line, "data:") {
+				if !seenData && line != "" && !strings.HasPrefix(line, ":") && !strings.HasPrefix(line, "event:") && !strings.HasPrefix(line, "id:") && !strings.HasPrefix(line, "retry:") {
+					if rawBody.Len() < 64<<10 {
+						rawBody.WriteString(line)
+						rawBody.WriteByte('\n')
+					}
+					var c chunk
+					if json.Unmarshal([]byte(line), &c) == nil {
+						if msg := providerError(c.Error); msg != "" {
+							idle.Stop()
+							send(Delta{Err: errors.New(msg)})
+							return
+						}
+					}
+				}
 				continue
 			}
+			seenData = true
 			data := strings.TrimSpace(line[5:])
 			if data == "[DONE]" {
-				return
+				break
 			}
 			var c chunk
 			if err := json.Unmarshal([]byte(data), &c); err != nil {
 				continue
 			}
 			if msg := providerError(c.Error); msg != "" {
+				idle.Stop()
 				send(Delta{Err: errors.New(msg)})
 				return
 			}
 			for _, ch := range c.Choices {
 				d := ch.Delta
 				if d.Content != "" && !send(Delta{Text: d.Content}) {
+					idle.Stop()
 					return
 				}
 				r := d.ReasoningContent
@@ -338,16 +360,19 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 					r = d.Reasoning
 				}
 				if r != "" && !send(Delta{Reasoning: r}) {
+					idle.Stop()
 					return
 				}
 				for _, tc := range d.ToolCalls {
 					if !send(Delta{Call: &CallDelta{Index: tc.Index, ID: tc.ID, Name: tc.Function.Name, Args: tc.Function.Arguments}}) {
+						idle.Stop()
 						return
 					}
 				}
 				if ch.FinishReason != "" {
 					finished = true
 					if !send(Delta{Finish: ch.FinishReason}) {
+						idle.Stop()
 						return
 					}
 				}
@@ -362,17 +387,29 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 					u.Cost, u.HasCost = *c.Usage.Opencode.ListCost, true
 				}
 				if !send(Delta{Usage: &u}) {
+					idle.Stop()
+					return
+				}
+			}
+		}
+		idle.Stop()
+		if !seenData && rawBody.Len() > 0 {
+			var c chunk
+			if json.Unmarshal([]byte(rawBody.String()), &c) == nil {
+				if msg := providerError(c.Error); msg != "" {
+					send(Delta{Err: errors.New(msg)})
 					return
 				}
 			}
 		}
 		switch err := sc.Err(); {
 		case ctx.Err() != nil:
+		case finished:
 		case stalled.Load():
 			send(Delta{Err: errStalled})
 		case err != nil:
 			send(Delta{Err: err})
-		case !finished:
+		default:
 			send(Delta{Err: errCut})
 		}
 	}()
@@ -423,12 +460,12 @@ func (a *Accumulator) Add(d Delta) {
 		if d.Call.ID != "" {
 			c.ID = d.Call.ID
 		}
-		if d.Call.Name != "" {
-			c.Name += d.Call.Name
+		if d.Call.Name != "" && c.Name == "" {
+			c.Name = d.Call.Name
 		}
 		c.Args += d.Call.Args
 	}
-	if d.Usage != nil {
+	if d.Usage != nil && (d.Usage.In > 0 || d.Usage.Out > 0 || d.Usage.CacheRead > 0 || d.Usage.HasCost) {
 		a.usage = *d.Usage
 	}
 	if d.Finish != "" {
@@ -448,7 +485,7 @@ func (a *Accumulator) Reply() Reply {
 		}
 		b := Block{Type: ToolCall, CallID: id, Name: c.Name}
 		switch args, ok := RepairJSON(c.Args); {
-		case a.finish == "length" && !json.Valid([]byte(c.Args)):
+		case a.finish == "length" && strings.TrimSpace(c.Args) != "" && !json.Valid([]byte(c.Args)):
 			b.Args, b.IsError = json.RawMessage("{}"), true
 			b.Text = "The reply hit the model's output limit in the middle of this call, so it did not run. Send it again in smaller pieces, for example a shorter write followed by edits."
 		case !ok:
@@ -533,15 +570,54 @@ func RepairJSON(s string) (json.RawMessage, bool) {
 	}
 	fixed := t
 	if inStr {
+		if esc {
+			fixed = strings.TrimSuffix(fixed, `\`)
+		}
 		fixed += `"`
 	}
 	fixed = strings.TrimRight(fixed, ", \n\t")
 	for i := len(stack) - 1; i >= 0; i-- {
 		fixed += string(stack[i])
 	}
-	fixed = strings.NewReplacer(",}", "}", ",]", "]", ", }", "}", ", ]", "]").Replace(fixed)
+	fixed = stripTrailingCommas(fixed)
 	if json.Valid([]byte(fixed)) {
 		return json.RawMessage(fixed), true
 	}
 	return json.RawMessage("{}"), false
+}
+
+func stripTrailingCommas(s string) string {
+	var out strings.Builder
+	out.Grow(len(s))
+	inStr, esc := false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inStr {
+			out.WriteByte(c)
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if c == '"' {
+			inStr = true
+			out.WriteByte(c)
+			continue
+		}
+		if c == ',' {
+			j := i + 1
+			for j < len(s) && slices.Contains([]byte{' ', '\t', '\r', '\n'}, s[j]) {
+				j++
+			}
+			if j < len(s) && (s[j] == '}' || s[j] == ']') {
+				continue
+			}
+		}
+		out.WriteByte(c)
+	}
+	return out.String()
 }

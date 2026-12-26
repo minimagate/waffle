@@ -106,3 +106,41 @@ func TestHomeAsRepoLoadsGlobalKnowledgeOnce(t *testing.T) {
 		t.Fatalf("commands %+v", c)
 	}
 }
+
+func TestFrontmatterAndTopLevelSymlink(t *testing.T) {
+	meta, body := Frontmatter("---\n---\nhello")
+	if len(meta) != 0 || body != "hello" {
+		t.Fatalf("empty frontmatter: %+v %q", meta, body)
+	}
+	meta, body = Frontmatter("---\ntools:\n  - Read\n  - Grep\nquote: 'Use \"foo\"'\n---\nbody\n")
+	if meta["tools"] != "Read, Grep" || meta["quote"] != `Use "foo"` || body != "body\n" {
+		t.Fatalf("parsed: %+v %q", meta, body)
+	}
+	meta, _ = Frontmatter("---\ntools:\n- Read\n- Edit\n---\n")
+	if meta["tools"] != "Read, Edit" {
+		t.Fatalf("unindented list: %+v", meta)
+	}
+	realDir := t.TempDir()
+	skillDir := filepath.Join(realDir, "demo")
+	_ = os.MkdirAll(skillDir, 0o755)
+	_ = os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: demo\ndescription: Demo.\n---\nBody."), 0o644)
+	root := t.TempDir()
+	_ = os.Symlink(realDir, filepath.Join(root, "core"))
+	k := Load(root, Repo{Name: "r", Root: t.TempDir()})
+	if s := k.Skills(); len(s) != 1 || s[0].Name != "demo" {
+		t.Fatalf("top-level symlink skipped: %+v", s)
+	}
+	p := k.MainPrompt(Setting{Agents: []string{""}})
+	if !strings.Contains(p, "<agents>") {
+		t.Fatal("empty agent name failed")
+	}
+	if _, ok := k.Expand("/ship\nline2"); ok {
+		t.Fatal("unknown command expanded")
+	}
+	_ = os.MkdirAll(filepath.Join(root, "commands"), 0o755)
+	_ = os.WriteFile(filepath.Join(root, "commands", "ship.md"), []byte("Run $ARGUMENTS"), 0o644)
+	k2 := Load(root, Repo{Name: "r", Root: t.TempDir()})
+	if got, ok := k2.Expand("/ship\tfast"); !ok || got != "Run fast" {
+		t.Fatalf("tab expand: %q %v", got, ok)
+	}
+}

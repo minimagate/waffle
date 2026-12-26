@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -106,4 +107,84 @@ func TestStreamEndings(t *testing.T) {
 	if !r.Calls[2].IsError || !strings.Contains(r.Calls[2].Text, "output limit") {
 		t.Errorf("a call cut by the output limit must not run: %+v", r.Calls[2])
 	}
+	if _, err := sse(t, `{"choices":[{"delta":{"content":"hi"}}]}`, `[DONE]`).Complete(ctx, Request{}); !errors.Is(err, errCut) {
+		t.Errorf("[DONE] without finish_reason: %v", err)
+	}
+	rawErrSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"error":{"message":"quota exceeded"}}`))
+	}))
+	t.Cleanup(rawErrSrv.Close)
+	if _, err := (&Model{Slug: "test/m", ID: "m", BaseURL: rawErrSrv.URL}).Complete(ctx, Request{}); err == nil || !strings.Contains(err.Error(), "quota exceeded") {
+		t.Errorf("http 200 raw json error: %v", err)
+	}
+}
+
+func TestRepairJSONPreservesStringsAndTrailingSlash(t *testing.T) {
+	in := `{"content":"a = []byte{1,}, b = [2,]",`
+	out, ok := RepairJSON(in)
+	if !ok || !strings.Contains(string(out), `{1,}`) || !strings.Contains(string(out), `[2,]`) {
+		t.Fatalf("RepairJSON corrupted string literal: %v %s", ok, out)
+	}
+	out2, ok2 := RepairJSON(`{"a":"foo\`)
+	if !ok2 || !json.Valid(out2) {
+		t.Fatalf("dangling backslash: %v %s", ok2, out2)
+	}
+}
+
+func TestAccumulatorEdgeCases(t *testing.T) {
+	var a Accumulator
+	a.Add(Delta{Call: &CallDelta{Index: 0, ID: "c1", Name: "read", Args: ""}})
+	a.Add(Delta{Call: &CallDelta{Index: 0, Name: "read"}})
+	a.Add(Delta{Usage: &Usage{In: 50, Out: 10}})
+	a.Add(Delta{Usage: &Usage{}})
+	a.Add(Delta{Finish: "length"})
+	r := a.Reply()
+	if len(r.Calls) != 1 || r.Calls[0].Name != "read" || r.Calls[0].IsError {
+		t.Fatalf("calls %+v", r.Calls)
+	}
+	if r.Usage.In != 50 || r.Usage.Out != 10 {
+		t.Fatalf("empty usage overwrote real usage: %+v", r.Usage)
+	}
+}
+
+func TestCostCacheFallbackAndLoadFacts(t *testing.T) {
+	f := Facts{PriceIn: 2, PriceOut: 4}
+	if c := f.Cost(Usage{In: 1_000_000, CacheRead: 500_000}, time.Now()); c != 2 {
+		t.Fatalf("cache read cost without PriceCacheRead = %v, want 2", c)
+	}
+	dir := t.TempDir()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", 500)
+	}))
+	t.Cleanup(srv.Close)
+	cache := dir + "/models-p.json"
+	if err := writeJSONForTest(cache, `{"data":[{"id":"m1","limit":{"context":100000}}]}`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadFacts(context.Background(), "p", srv.URL, "k", dir)
+	if err != nil || got["m1"].Context != 100000 {
+		t.Fatalf("stale fallback on 500 failed: %+v %v", got, err)
+	}
+}
+
+func writeJSONForTest(path, body string) error {
+	return writeCacheFile(path, []byte(body))
+}
+
+func writeCacheFile(path string, b []byte) error {
+	f, err := osCreate(path)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	_ = f.Close()
+	return err
+}
+
+var osCreate = func(path string) (interface {
+	Write([]byte) (int, error)
+	Close() error
+}, error) {
+	return os.Create(path)
 }

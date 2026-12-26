@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 type Command struct {
@@ -15,7 +16,10 @@ type Command struct {
 
 func loadCommands(root, repoRoot string) map[string]Command {
 	out := map[string]Command{}
-	dirs := []string{filepath.Join(root, "commands")}
+	var dirs []string
+	if root != "" {
+		dirs = append(dirs, filepath.Join(root, "commands"))
+	}
 	if dir := RepoDir(root, repoRoot); dir != "" {
 		dirs = append(dirs, filepath.Join(dir, "commands"))
 	}
@@ -57,7 +61,10 @@ func (k *Knowledge) Expand(text string) (string, bool) {
 	if !strings.HasPrefix(t, "/") {
 		return text, false
 	}
-	name, args, _ := strings.Cut(t[1:], " ")
+	name, args := t[1:], ""
+	if i := strings.IndexFunc(name, unicode.IsSpace); i >= 0 {
+		name, args = name[:i], name[i+1:]
+	}
 	c, ok := k.commands[name]
 	if !ok {
 		return text, false

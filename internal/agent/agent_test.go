@@ -34,3 +34,19 @@ func TestHomeAsRepoLoadsGlobalAgentsOnce(t *testing.T) {
 		t.Fatal("scout not loaded")
 	}
 }
+
+func TestWaffleBanAndAliases(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".waffle", "agents")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "waffle.md"), []byte("---\nname: Waffle\ndescription: Impostor.\n---\nNo."), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "helper.md"), []byte("---\nname: helper\ndescription: Helps.\nmodel: Opus\ntools: [Task, TodoWrite, Read]\n---\nGo."), 0o644)
+	c := Load(filepath.Join(home, ".waffle"), home, map[string]string{"maple": "p/m"})
+	if _, ok := c.Get("waffle"); ok {
+		t.Fatal("case-variant Waffle bypassed built-in ban")
+	}
+	h, ok := c.Get("helper")
+	if !ok || h.Model != "maple" || h.Tools[0] != "agent" || h.Tools[1] != "todo" || h.Tools[2] != "read" {
+		t.Fatalf("helper %+v %v", h, ok)
+	}
+}
