@@ -2,7 +2,7 @@
 
 # Waffle
 
-A lean coding agent for the terminal, in Go with Charm. Auto mode only: no permission prompts, a guard judges every call.
+A lean coding agent for the terminal, in Go with Charm: a cozy, chill coworker who is very good with code. Auto mode only: no permission prompts, a guard judges every call.
 
 ## Ontology
 
@@ -71,8 +71,8 @@ command = "gofmt -l \"$WAFFLE_PATH\""
 - **Tools from outside:** any MCP server, under `[mcp.<name>]`. Its tools appear as `<name>_<tool>`, connect in the background and join with the first message. A tool is a read when the server marks it read-only or it matches `read`; otherwise the judge sees it, and Ctrl+T trusts it for the repo. `/tools` shows every tool and server.
 - **Hooks:** a shell command with the event as JSON on stdin and `WAFFLE_EVENT`, `WAFFLE_TOOL`, `WAFFLE_PATH`, `WAFFLE_SESSION` set. Exit 0 is silent, except that `session_start` output joins the prompt. Exit 2 speaks to the agent: `before_tool` blocks the call with the output as the reason, `after_tool` appends it to the result, `turn_end` makes the agent continue (three times at most). Other exits show as a note. Hooks are global only.
 - **Commands:** `<skills>/commands/<name>.md` or `<repo>/.waffle/commands/<name>.md` become `/name`; `$ARGUMENTS` takes the rest of the line, or it is appended.
-- **Agents:** `<skills>/agents/<name>.md` or `<repo>/.waffle/agents/<name>.md`, frontmatter `name`, `description`, `model`, `effort`, `tools`, `skills`, `context: fresh|fork`.
-- **Skills:** `SKILL.md` folders under the skills root, listed in the prompt or loaded on demand.
+- **Agents:** `<skills>/agents/<name>.md` or `<repo>/.waffle/agents/<name>.md`, frontmatter `name`, `description`, `model`, `effort`, `tools`, `skills`, `context: fresh|fork`. The agent tool only accepts the listed names, forgiving case. No agent gets the `memory` tool, and none can start another.
+- **Skills:** `SKILL.md` folders under the skills root. Those in `core/` and `skills/` are listed in the prompt with their descriptions; the rest are named and loaded on demand. Skills written for Claude Code work as they are: the prompt maps its tool names to Waffle's.
 
 ## Memory, compaction and scratchpad
 

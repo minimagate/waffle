@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 )
 
-var Version = "0.6.0"
+var Version = "0.7.0"
 
 func UserAgent() string { return "waffle/" + Version }
 
