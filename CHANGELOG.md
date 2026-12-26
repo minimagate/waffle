@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.12
+
+The greeting sits flush left, in line with the prompt mark and the status line.
+
 ## 0.10.0-beta.11
 
 The greeting starts one column in from the edge, in line with the header.
