@@ -2,6 +2,14 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.0.1
+
+A cleanup and bug-fix release. Fixes races and shutdown edges across the turn engine, subagents, stdio MCP servers, streaming model calls and sessions, hardens the guard against tag injection, blind spots on long commands, lookalike URLs and subshell deny bypasses, fixes memory recall labeling, pre-compaction search, Unicode snippets and concurrent reflection, and keeps `web_fetch` off local and private URLs when falling back to extractors.
+
+In the TUI, fixes duplicate tool/agent IDs, pasted-text echoing, live markdown caching, program status priority for errors and cancels, nested and tilde code fences, theme reflow, display-width clipping across pickers, menus and the header, and grapheme-safe shimmering.
+
+Tightens packaging and docs: `install.sh` and `waffle -update` now use `/releases/latest`, release tarballs include `LICENSE` and check `gofmt`, CI runs with `-race` and cancels superseded runs, the README gains its pixel serif wordmark (dark and light), and the bounded-output test works with GNU `tr` on Linux.
+
 ## 1.0.0
 
 The first public release. Waffle is at github.com/minimagate/waffle, under the MIT license. Install it with Homebrew (`brew install minimagate/waffle/waffle`), the install script or `go install`, and keep it current with `waffle -update`. The icon is the pixel waffle from the header.
