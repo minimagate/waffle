@@ -257,12 +257,12 @@ func (k *Knowledge) MainPrompt(cwd string, toolNames []string, agents []string) 
 		sb.WriteString("\n<instructions scope=\"global\">\n" + k.Global + "\n</instructions>\n")
 	}
 	var listed []Skill
-	others := 0
+	var others []string
 	for _, s := range k.Skills() {
 		if s.Listed {
 			listed = append(listed, s)
 		} else {
-			others++
+			others = append(others, s.Name)
 		}
 	}
 	if len(listed) > 0 {
@@ -272,8 +272,14 @@ func (k *Knowledge) MainPrompt(cwd string, toolNames []string, agents []string) 
 		}
 		sb.WriteString("</skills>\n")
 	}
-	if others > 0 {
-		fmt.Fprintf(&sb, "\n%d more skills exist on demand (writing, creative work and other areas); skill_list finds them.\n", others)
+	if len(others) > 0 {
+		names := others
+		more := ""
+		if len(names) > 60 {
+			more = fmt.Sprintf(" and %d more", len(names)-60)
+			names = names[:60]
+		}
+		fmt.Fprintf(&sb, "\nMore skills, not described here: %s%s. When a task matches one by name, or is not plain coding, load it with skill_load (skill_list shows descriptions) before you start.\n", strings.Join(names, ", "), more)
 	}
 	if len(agents) > 0 {
 		sb.WriteString("\n<agents>\nCall one with the agent tool when its description fits; give it a self-contained task.\n")

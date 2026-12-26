@@ -44,7 +44,7 @@ func newTheme(dark bool) theme {
 	t.boxBg = ld(lipgloss.Color("#f0f0f0"), lipgloss.Color("#2b2b2b"))
 	t.tier = map[string]lipgloss.Style{}
 	t.plan = t.bold
-	t.auto = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#2f6fb3"), lipgloss.Color("#6ea8e6")))
+	t.auto = lipgloss.NewStyle().Foreground(lipgloss.Color("#1A75FF"))
 	return t
 }
 

@@ -91,7 +91,6 @@ type model struct {
 	picker     *picker
 	files      []string
 	next       []string
-	field      *delight.Field
 }
 
 func Run(eng *turn.Engine, opt Options) (int, []string) {
@@ -130,7 +129,6 @@ func newModel(eng *turn.Engine, opt Options) *model {
 	}
 	m.moment = delight.Remember(opt.DataDir, eng.Repo().Name, time.Now())
 	m.greeting = delight.Greeting(m.moment, opt.DataDir)
-	m.field = delight.NewField(m.moment)
 	m.setTheme(true)
 	m.loadHistory()
 	if opt.Prefill != "" {
@@ -255,10 +253,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.printing = false
 	case tickMsg:
 		m.frame++
-		if m.focused && m.width >= 60 {
-			m.field.Resize(m.width, 1)
-			m.field.Step()
-		}
 		if m.working && time.Since(m.wordAt) > 3*time.Second {
 			m.word = delight.Word(m.word)
 			m.wordAt = time.Now()
@@ -663,14 +657,6 @@ func (m *model) View() tea.View {
 		return tea.NewView("")
 	}
 	var parts []string
-	if s := strings.TrimSpace(m.stream.String()); s != "" {
-		wrapped := lipgloss.NewStyle().Width(max(20, m.width-2)).Render(s)
-		lines := strings.Split(wrapped, "\n")
-		if limit := max(3, m.height-10); len(lines) > limit {
-			lines = lines[len(lines)-limit:]
-		}
-		parts = append(parts, indent(strings.Join(lines, "\n"), "⏺ ", "  "))
-	}
 	blink := ifs(m.frame/6%2 == 0, "⏺", " ")
 	for _, id := range m.order {
 		parts = append(parts, m.callLine(m.th.dim.Render(blink), m.tools[id].call))
@@ -705,7 +691,9 @@ func (m *model) View() tea.View {
 	for _, q := range q2 {
 		parts = append(parts, m.th.faint.Render("  ⎿  queued: "+clip(q, m.width-16)))
 	}
-	parts = append(parts, m.particles())
+	if len(parts) > 0 {
+		parts = append(parts, "")
+	}
 	switch {
 	case m.picker != nil:
 		parts = append(parts, m.renderPicker())
@@ -727,21 +715,9 @@ func (m *model) View() tea.View {
 	return v
 }
 
-func (m *model) particles() string {
-	if m.width < 60 || m.field == nil {
-		return ""
-	}
-	lines := m.field.Render(true)
-	if len(lines) == 0 {
-		return ""
-	}
-	return lines[0]
-}
-
 func (m *model) promptBox() string {
 	bg := lipgloss.NewStyle().Background(m.th.boxBg)
 	w := max(20, m.width)
-	blank := bg.Render(strings.Repeat(" ", w))
 	var body []string
 	if m.searching {
 		hit := strings.ReplaceAll(m.searchHit(), "\n", " ")
@@ -756,7 +732,7 @@ func (m *model) promptBox() string {
 			body = append(body, line)
 		}
 	}
-	return blank + "\n" + strings.Join(body, "\n") + "\n" + blank
+	return strings.Join(body, "\n")
 }
 
 func (m *model) status() string {

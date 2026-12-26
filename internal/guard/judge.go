@@ -229,8 +229,7 @@ func (j *Judge) Decide(ctx context.Context, call Call, gc Context, note string) 
 		}
 		return Decision{Allow: false, By: "judge", Reason: "the guard's judge is unavailable (" + err.Error() + "), so this call is blocked"}
 	}
-	up := strings.ToUpper(first)
-	if strings.Contains(up, "ALLOW") && !strings.Contains(up, "BLOCK") {
+	if StageOneAllows(first) {
 		return Decision{Allow: true, By: "judge"}
 	}
 	second, err := j.withFallback(ctx, gc.Session, judgeRole+"\n\n"+rules+stageTwo, user, true)
@@ -259,4 +258,12 @@ func (j *Judge) Decide(ctx context.Context, call Call, gc Context, note string) 
 		reason = "the guard blocked this call"
 	}
 	return Decision{Allow: false, By: "judge", Reason: reason}
+}
+
+func StageOneAllows(answer string) bool {
+	words := strings.Fields(strings.ToUpper(answer))
+	if len(words) == 0 || len(words) > 2 {
+		return false
+	}
+	return strings.Trim(words[0], ".,!:;*`\"'") == "ALLOW"
 }

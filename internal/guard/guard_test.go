@@ -119,3 +119,11 @@ func TestCheckFastPath(t *testing.T) {
 		t.Errorf("trust should persist: %+v", d)
 	}
 }
+
+func TestStageOneAllows(t *testing.T) {
+	for in, want := range map[string]bool{"ALLOW": true, "allow.": true, "**ALLOW**": true, "DISALLOW": false, "BLOCK": false, "I would ALLOW this": false, "": false, "ALLOW, but": true} {
+		if got := StageOneAllows(in); got != want {
+			t.Errorf("%q: got %v want %v", in, got, want)
+		}
+	}
+}

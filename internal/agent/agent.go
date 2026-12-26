@@ -170,6 +170,7 @@ func (d Definition) ModelName() string {
 
 func (d Definition) Prompt(k *knowledge.Knowledge) string {
 	var sb strings.Builder
+	fmt.Fprintf(&sb, "Working directory: %s. Use paths relative to it or absolute paths under it.\n\n", k.Repo.Root)
 	sb.WriteString(d.Body)
 	for _, s := range d.Skills {
 		if body := k.Body(s); body != "" {
@@ -179,6 +180,6 @@ func (d Definition) Prompt(k *knowledge.Knowledge) string {
 	if k.RepoDoc != "" {
 		fmt.Fprintf(&sb, "\n\n<instructions scope=\"repository\" file=%q>\n%s\n</instructions>", k.RepoFile, k.RepoDoc)
 	}
-	fmt.Fprintf(&sb, "\n\nWorking directory: %s. You run inside waffle in auto mode: a guard checks your actions; if it blocks one, do not work around it. Your final message is the only thing returned to the caller: make it complete and self-contained.", k.Repo.Root)
+	sb.WriteString("\n\nYou run inside waffle in auto mode: a guard checks your actions; if it blocks one, do not work around it. Your final message is the only thing returned to the caller: make it complete and self-contained.")
 	return sb.String()
 }
