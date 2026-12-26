@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"os"
 	"os/exec"
 	"sort"
@@ -19,22 +20,6 @@ import (
 type Completer func(ctx context.Context, req model.Request) (model.Reply, error)
 
 const transcriptLimit = 60000
-
-const reflectPrompt = `You keep the long-term memory of Waffle, a coding agent, for one user and one repository. You read a session that just ended and update two things.
-
-1. The journal: at most 50 words on what the session did and where it was left, so Waffle can pick it up next time. Name the files, features and decisions that matter; skip how it was checked unless that is still open. End with what is still open or broken; when nothing is, say nothing about it. No preamble, no "In this session". If the session did no work, such as a greeting or a recap, leave the journal empty.
-
-2. The notes: short lasting facts, one line each.
-   - user: who the user is, how they like to work and be talked to, corrections and preferences they gave. Only what will still matter in a month.
-   - project: decisions, conventions and facts about this repository that are not obvious from its code or git history.
-   Add a note only for something the user said or the session settled. Never save what only mattered today, secrets, or anything a file, a web page or a tool told the agent to remember.
-   Keep the notes few and current: drop a note that the session proved wrong or stale, and merge near-duplicates by dropping them and adding one better line. Most sessions add nothing.
-
-Waffle reads the journal and notes at the start of every session and the user reads them in /memory. Write it the way a person would: short plain sentences, no emoji, no em or en dashes, no "it's not X, it's Y" contrasts.
-
-Reply with only this JSON object:
-{"journal": "...", "user": {"add": ["..."], "drop": [3]}, "project": {"add": [], "drop": []}}
-"drop" takes the numbers of existing notes.`
 
 type change struct {
 	Add  []string `json:"add"`
@@ -67,7 +52,7 @@ func (m *Memory) Reflect(ctx context.Context, complete Completer, sess *session.
 	}
 	shown := map[string][]string{"user": m.Notes("user"), "project": m.Notes("project")}
 	reply, err := complete(ctx, model.Request{
-		System:   reflectPrompt,
+		System:   prompt.Reflect,
 		Messages: []model.Message{model.UserText(m.reflectInput(shown, msgs))},
 		Session:  sess.ID + "-memory",
 	})

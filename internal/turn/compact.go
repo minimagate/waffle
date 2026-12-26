@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"path/filepath"
 	"strings"
 
@@ -13,19 +14,6 @@ import (
 	"github.com/michelangelogubinelli/waffle/internal/session"
 	"github.com/michelangelogubinelli/waffle/internal/tool"
 )
-
-const compactPrompt = `You compact a coding session so the same agent can continue it in a fresh context without the transcript. Write what it needs to keep working as if nothing was lost.
-
-Waffle appends three things to your summary by itself, so leave them out: the user's messages word for word, the files changed, and the open checklist.
-
-Write, in this order:
-1. The goal, in one or two lines.
-2. What is known now: facts learned about the code and the system, with paths, line numbers, names and values.
-3. Decisions made and why, including approaches that were tried and failed, with the exact errors.
-4. The current state: what works, what is broken, what was happening at the end.
-5. The next step.
-
-Be concrete and dense, with no preamble. The agent will pick up the style of what you write, so write it the way a person would: short plain sentences, no emoji, no em or en dashes, no "it's not X, it's Y" contrasts.`
 
 const (
 	tailShare    = 4
@@ -173,7 +161,7 @@ func (e *Engine) summarize(ctx context.Context, emit func(client.Event), sess *s
 		limit = 300000
 	}
 	reply, err := m.Complete(ctx, model.Request{
-		System:   compactPrompt,
+		System:   prompt.Compact,
 		Messages: []model.Message{model.UserText("<session>\n" + session.Clip(session.Render(older, 2000), limit) + "\n</session>\n\nWrite the summary.")},
 		Session:  sess.ID + "-compact",
 		Effort:   lowEffort(m),

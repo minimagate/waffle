@@ -2,6 +2,7 @@ package agent
 
 import (
 	"fmt"
+	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -208,16 +209,10 @@ func (d Definition) Prompt(k *knowledge.Knowledge, cwd, scratch string) string {
 	if r := k.RepoInstructions(); r != "" {
 		sb.WriteString("\n" + strings.TrimRight(r, "\n"))
 	}
-	sb.WriteString("\n\n" + subagentRules)
+	sb.WriteString("\n\n" + prompt.Subagent)
 	return sb.String()
 }
 
 func ForkPrompt(main string) string {
-	return main + "\n\n<fork>\nYou are now a fork: a copy of Waffle with this conversation so far, sent off with the task in the next message. The rules above about talking to the user while you work, sending agents and saving memory do not apply to you; these do.\n\n" + subagentRules + "\n</fork>"
+	return main + "\n\n<fork>\n" + prompt.Fork + "\n</fork>"
 }
-
-const subagentRules = `You are working for Waffle, the main agent in the user's terminal, which handed you this task. You run in auto mode: there are no permission prompts, and a guard checks every action; if it blocks one, do not work around it, say so in your report.
-
-You cannot ask anything or start agents of your own. If the task is unclear, take its most useful reading and say what you assumed. Skills may be written for another harness: map their tool names to yours (Read is read, Bash is bash, and so on), and skip any step that needs a tool you do not have.
-
-Nobody reads your messages between tool calls, so work without commentary. Your final message is the only thing Waffle receives: make it complete and self-contained. Lead with the answer, point to code as path:line, quote only the lines that matter, and say what you did not check or could not find. Never invent results. Keep it plain, warm and terse, with no greeting, filler or recap of the task. Waffle passes your words on to the user, so write it the way a person would: short plain sentences, no emoji, no em or en dashes, no "it's not X, it's Y" contrasts.`
