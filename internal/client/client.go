@@ -1,0 +1,223 @@
+package client
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/michelangelogubinelli/waffle/internal/model"
+)
+
+type Kind string
+
+const (
+	TurnStart      Kind = "turn.start"
+	TextDelta      Kind = "text.delta"
+	ReasoningDelta Kind = "reasoning.delta"
+	ToolStart      Kind = "tool.start"
+	ToolEnd        Kind = "tool.end"
+	CallBlocked    Kind = "call.blocked"
+	AgentStart     Kind = "agent.start"
+	AgentEnd       Kind = "agent.end"
+	UsageUpdate    Kind = "usage"
+	BackgroundDone Kind = "background.done"
+	TurnEnd        Kind = "turn.end"
+	Notice         Kind = "notice"
+	Compacting     Kind = "compacting"
+	Judging        Kind = "judging"
+)
+
+type Call struct {
+	ID   string
+	Name string
+	Args json.RawMessage
+}
+
+type Result struct {
+	Content string
+	IsError bool
+	Diff    string
+	By      string
+}
+
+type Usage struct {
+	In, Out     int
+	Cost        float64
+	Context     int
+	ContextMax  int
+	LastIn      int
+}
+
+type Event struct {
+	Kind   Kind
+	Agent  string
+	Text   string
+	Call   *Call
+	Result *Result
+	Usage  *Usage
+	Reason string
+	End    string
+	Err    error
+	Child  string
+	Output string
+}
+
+const (
+	EndDone      = "done"
+	EndCancelled = "cancelled"
+	EndError     = "error"
+	EndBlocked   = "blocked"
+)
+
+type InputKind int
+
+const (
+	Message InputKind = iota
+	Bang
+	Command
+)
+
+type Input struct {
+	Kind    InputKind
+	Text    string
+	Blocks  []model.Block
+	Command string
+	Arg     string
+	Agent   string
+}
+
+var Commands = []string{"/model", "/compact", "/tree", "/fork", "/rewind", "/resume", "/new", "/trust", "/help", "/exit"}
+
+func Parse(text, cwd string) Input {
+	trimmed := strings.TrimSpace(text)
+	if strings.HasPrefix(trimmed, "!") {
+		return Input{Kind: Bang, Text: strings.TrimSpace(trimmed[1:])}
+	}
+	if strings.HasPrefix(trimmed, "/") {
+		cmd, arg, _ := strings.Cut(trimmed, " ")
+		for _, c := range Commands {
+			if c == cmd {
+				return Input{Kind: Command, Command: cmd, Arg: strings.TrimSpace(arg)}
+			}
+		}
+	}
+	in := Input{Kind: Message, Text: text}
+	var attach []model.Block
+	for _, w := range strings.Fields(text) {
+		if strings.HasPrefix(w, "@") && len(w) > 1 && in.Agent == "" && strings.HasPrefix(trimmed, w) {
+			in.Agent = strings.TrimRight(w[1:], ",:;.")
+		}
+		if !strings.HasPrefix(w, "&") || len(w) < 2 {
+			continue
+		}
+		p := strings.TrimRight(w[1:], ",;:)")
+		abs := p
+		if strings.HasPrefix(abs, "~/") {
+			h, _ := os.UserHomeDir()
+			abs = filepath.Join(h, abs[2:])
+		}
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(cwd, abs)
+		}
+		st, err := os.Stat(abs)
+		if err != nil || st.IsDir() {
+			continue
+		}
+		b, err := os.ReadFile(abs)
+		if err != nil {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(abs))
+		mt := map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}[ext]
+		if mt != "" {
+			attach = append(attach, model.Block{Type: model.Image, MediaType: mt, Data: base64.StdEncoding.EncodeToString(b), Path: abs})
+			continue
+		}
+		content := string(b)
+		if len(content) > 100000 {
+			content = content[:100000] + "\n[… cut at 100000 characters]"
+		}
+		attach = append(attach, model.Block{Type: model.Text, Text: fmt.Sprintf("<attached_file path=%q>\n%s\n</attached_file>", abs, content), Path: abs})
+	}
+	text = strings.TrimRight(text, "\n ")
+	in.Blocks = append([]model.Block{{Type: model.Text, Text: text}}, attach...)
+	return in
+}
+
+func Summary(name string, args json.RawMessage) string {
+	var m map[string]any
+	_ = json.Unmarshal(args, &m)
+	get := func(k string) string {
+		if v, ok := m[k]; ok {
+			switch t := v.(type) {
+			case string:
+				return t
+			default:
+				b, _ := json.Marshal(t)
+				return string(b)
+			}
+		}
+		return ""
+	}
+	var s string
+	switch name {
+	case "bash":
+		s = get("command")
+		if get("background") == "true" {
+			s += "  (background)"
+		}
+	case "read", "write", "edit":
+		s = shortPath(get("path"))
+		if o := get("offset"); o != "" {
+			s += ":" + o
+		}
+	case "glob":
+		s = get("pattern")
+		if p := get("path"); p != "" {
+			s += " in " + shortPath(p)
+		}
+	case "grep":
+		s = get("pattern")
+		if g := get("glob"); g != "" {
+			s += " (" + g + ")"
+		}
+		if p := get("path"); p != "" {
+			s += " in " + shortPath(p)
+		}
+	case "web_search":
+		s = get("query")
+	case "web_fetch":
+		s = get("url")
+		if q := get("question"); q != "" {
+			s += " · " + q
+		}
+	case "skill_load":
+		s = get("name")
+	case "skill_list":
+		s = get("query")
+	case "agent":
+		s = "@" + get("name") + " " + get("task")
+	default:
+		s = string(args)
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	return s
+}
+
+func shortPath(p string) string {
+	if p == "" {
+		return p
+	}
+	if wd, err := os.Getwd(); err == nil {
+		if rel, err := filepath.Rel(wd, p); err == nil && !strings.HasPrefix(rel, "..") {
+			return rel
+		}
+	}
+	if h, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, h) {
+		return "~" + p[len(h):]
+	}
+	return p
+}

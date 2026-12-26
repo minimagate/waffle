@@ -1,0 +1,184 @@
+package agent
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/michelangelogubinelli/waffle/internal/knowledge"
+)
+
+type Definition struct {
+	Name        string
+	Description string
+	Model       string
+	Effort      string
+	Tools       []string
+	Disallowed  []string
+	Skills      []string
+	Context     string
+	Body        string
+	File        string
+}
+
+const DefaultModel = "caramel"
+
+var builtin = []Definition{
+	{
+		Name:        "advisor",
+		Description: "Second opinion on hard problems, plans and reviews. Reads the code, never changes it.",
+		Model:       "maple",
+		Effort:      "high",
+		Tools:       []string{"read", "glob", "grep", "web_search", "web_fetch", "skill_list", "skill_load"},
+		Context:     "fresh",
+		Body: `You are a senior engineer giving a second opinion. You never change anything.
+
+1. Read the code and evidence the task points to before you answer.
+2. Answer what was asked. For a plan or an architecture: the problem, the shape of the solution, the slices in order, the risks and how each is checked.
+3. For each open decision: one recommendation, its two best reasons, and what would change your mind.
+4. Name any risk or wrong assumption the task missed.
+
+Be concrete: paths, names, numbers. No preamble.`,
+	},
+}
+
+func parseList(v string) []string {
+	v = strings.TrimSpace(v)
+	v = strings.TrimPrefix(strings.TrimSuffix(v, "]"), "[")
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		p = strings.Trim(strings.TrimSpace(p), `"'`)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+var modelAliases = map[string]string{"opus": "maple", "sonnet": "caramel", "haiku": "butter", "inherit": ""}
+
+var toolAliases = map[string]string{"Read": "read", "Grep": "grep", "Glob": "glob", "Bash": "bash", "Edit": "edit", "Write": "write", "WebFetch": "web_fetch", "WebSearch": "web_search", "Agent": "agent"}
+
+func normalizeTools(xs []string) []string {
+	var out []string
+	for _, x := range xs {
+		if a, ok := toolAliases[x]; ok {
+			x = a
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+func Parse(file string) (Definition, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return Definition{}, err
+	}
+	meta, body := knowledge.Frontmatter(string(b))
+	d := Definition{
+		Name:        meta["name"],
+		Description: meta["description"],
+		Model:       meta["model"],
+		Effort:      meta["effort"],
+		Tools:       normalizeTools(parseList(meta["tools"])),
+		Disallowed:  normalizeTools(parseList(meta["disallowedTools"])),
+		Skills:      parseList(meta["skills"]),
+		Context:     meta["context"],
+		Body:        strings.TrimSpace(body),
+		File:        file,
+	}
+	if d.Name == "" {
+		d.Name = strings.TrimSuffix(filepath.Base(file), ".md")
+	}
+	if d.Description == "" {
+		return d, fmt.Errorf("%s: description is required", file)
+	}
+	if d.Context == "" {
+		d.Context = "fresh"
+	}
+	if d.Context != "fresh" && d.Context != "fork" {
+		return d, fmt.Errorf("%s: context must be fresh or fork", file)
+	}
+	return d, nil
+}
+
+type Catalog struct {
+	defs     map[string]Definition
+	Warnings []string
+}
+
+func Load(skillsRoot, repoRoot string, tiers map[string]string) *Catalog {
+	c := &Catalog{defs: map[string]Definition{}}
+	for _, d := range builtin {
+		c.defs[d.Name] = d
+	}
+	from := map[string]string{}
+	for _, dir := range []string{filepath.Join(skillsRoot, "agents"), filepath.Join(repoRoot, ".waffle", "agents")} {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
+		for _, f := range files {
+			d, err := Parse(f)
+			if err != nil {
+				c.Warnings = append(c.Warnings, err.Error())
+				continue
+			}
+			if t, ok := modelAliases[d.Model]; ok {
+				d.Model = t
+			}
+			if d.Model != "" {
+				if _, ok := tiers[d.Model]; !ok && !strings.Contains(d.Model, "/") {
+					c.Warnings = append(c.Warnings, fmt.Sprintf("agent %s: model %q is not a tier; using %s", d.Name, d.Model, DefaultModel))
+					d.Model = ""
+				}
+			}
+			if prev, ok := from[d.Name]; ok {
+				c.Warnings = append(c.Warnings, fmt.Sprintf("agent %s in %s replaces the one in %s", d.Name, f, prev))
+			}
+			from[d.Name] = f
+			c.defs[d.Name] = d
+		}
+	}
+	if d, ok := c.defs["waffle"]; ok {
+		c.Warnings = append(c.Warnings, "agent waffle in "+d.File+" ignored: the main agent is built in")
+		delete(c.defs, "waffle")
+	}
+	return c
+}
+
+func (c *Catalog) Get(name string) (Definition, bool) {
+	d, ok := c.defs[strings.TrimPrefix(name, "@")]
+	return d, ok
+}
+
+func (c *Catalog) List() []Definition {
+	var out []Definition
+	for _, d := range c.defs {
+		out = append(out, d)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func (d Definition) ModelName() string {
+	if d.Model == "" {
+		return DefaultModel
+	}
+	return d.Model
+}
+
+func (d Definition) Prompt(k *knowledge.Knowledge) string {
+	var sb strings.Builder
+	sb.WriteString(d.Body)
+	for _, s := range d.Skills {
+		if body := k.Body(s); body != "" {
+			sb.WriteString("\n\n" + body)
+		}
+	}
+	if k.RepoDoc != "" {
+		fmt.Fprintf(&sb, "\n\n<instructions scope=\"repository\" file=%q>\n%s\n</instructions>", k.RepoFile, k.RepoDoc)
+	}
+	fmt.Fprintf(&sb, "\n\nWorking directory: %s. You run inside waffle in auto mode: a guard checks your actions; if it blocks one, do not work around it. Your final message is the only thing returned to the caller: make it complete and self-contained.", k.Repo.Root)
+	return sb.String()
+}

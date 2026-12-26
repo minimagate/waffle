@@ -1,0 +1,555 @@
+package session
+
+import (
+	"bufio"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/michelangelogubinelli/waffle/internal/model"
+)
+
+type Kind string
+
+const (
+	Message    Kind = "message"
+	Snapshot   Kind = "snapshot"
+	Compaction Kind = "compaction"
+	Marker     Kind = "marker"
+)
+
+type Entry struct {
+	ID       string          `json:"id"`
+	ParentID string          `json:"parentId,omitempty"`
+	Time     time.Time       `json:"time"`
+	Kind     Kind            `json:"kind"`
+	Data     json.RawMessage `json:"data"`
+}
+
+type SnapshotData struct {
+	Path    string `json:"path"`
+	Existed bool   `json:"existed"`
+	File    string `json:"file,omitempty"`
+}
+
+type CompactionData struct {
+	Summary  string `json:"summary"`
+	KeptFrom string `json:"keptFrom,omitempty"`
+}
+
+type MarkerData struct {
+	Type  string `json:"type"`
+	Text  string `json:"text,omitempty"`
+	Child string `json:"child,omitempty"`
+}
+
+type Meta struct {
+	Cwd    string `json:"cwd"`
+	Repo   string `json:"repo"`
+	Agent  string `json:"agent"`
+	Parent string `json:"parent,omitempty"`
+	Tier   string `json:"tier,omitempty"`
+}
+
+type Session struct {
+	ID   string
+	Dir  string
+	Meta Meta
+
+	mu      sync.Mutex
+	file    *os.File
+	entries []Entry
+	index   map[string]int
+	leaf    string
+	next    int
+}
+
+func Root(dataDir string) string { return filepath.Join(dataDir, "sessions") }
+
+func NewID() string {
+	b := make([]byte, 3)
+	_, _ = rand.Read(b)
+	return time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b)
+}
+
+func Create(dataDir string, meta Meta) (*Session, error) {
+	s := &Session{ID: NewID(), Dir: Root(dataDir), Meta: meta, index: map[string]int{}}
+	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(s.Path(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	s.file = f
+	m, _ := json.Marshal(meta)
+	if _, err := s.appendRaw("", Marker, mustJSON(MarkerData{Type: "start", Text: string(m)})); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func (s *Session) Path() string { return filepath.Join(s.Dir, s.ID+".jsonl") }
+
+func (s *Session) DataDir() string { return filepath.Join(s.Dir, s.ID) }
+
+func Open(dataDir, id string) (*Session, error) {
+	dir := Root(dataDir)
+	if id == "" || id == "last" {
+		latest, err := Latest(dataDir, "")
+		if err != nil {
+			return nil, err
+		}
+		id = latest
+	}
+	s := &Session{ID: id, Dir: dir, index: map[string]int{}}
+	f, err := os.Open(s.Path())
+	if err != nil {
+		return nil, err
+	}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 1<<20), 1<<28)
+	for sc.Scan() {
+		var e Entry
+		if json.Unmarshal(sc.Bytes(), &e) != nil {
+			continue
+		}
+		s.index[e.ID] = len(s.entries)
+		s.entries = append(s.entries, e)
+		s.leaf = e.ID
+		var n int
+		if _, err := fmt.Sscanf(e.ID, "e%d", &n); err == nil && n >= s.next {
+			s.next = n + 1
+		}
+	}
+	f.Close()
+	if len(s.entries) > 0 {
+		var md MarkerData
+		_ = json.Unmarshal(s.entries[0].Data, &md)
+		_ = json.Unmarshal([]byte(md.Text), &s.Meta)
+	}
+	s.file, err = os.OpenFile(s.Path(), os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+type Info struct {
+	ID    string
+	Cwd   string
+	Title string
+	Time  time.Time
+}
+
+func Latest(dataDir, cwd string) (string, error) {
+	list, err := List(dataDir, cwd)
+	if err != nil {
+		return "", err
+	}
+	if len(list) == 0 {
+		return "", errors.New("no session to resume")
+	}
+	return list[0].ID, nil
+}
+
+func List(dataDir, cwd string) ([]Info, error) {
+	dir := Root(dataDir)
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Info
+	for _, e := range ents {
+		if !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		info := Info{ID: strings.TrimSuffix(e.Name(), ".jsonl"), Time: fi.ModTime()}
+		f, err := os.Open(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 0, 1<<20), 1<<26)
+		for i := 0; sc.Scan() && i < 40; i++ {
+			var en Entry
+			if json.Unmarshal(sc.Bytes(), &en) != nil {
+				continue
+			}
+			if i == 0 {
+				var md MarkerData
+				var meta Meta
+				_ = json.Unmarshal(en.Data, &md)
+				_ = json.Unmarshal([]byte(md.Text), &meta)
+				info.Cwd = meta.Cwd
+				if meta.Parent != "" {
+					info.Cwd = ""
+				}
+				continue
+			}
+			if en.Kind == Message {
+				var m model.Message
+				if json.Unmarshal(en.Data, &m) == nil && m.Role == model.User && m.Text() != "" {
+					info.Title = firstLine(m.Text(), 70)
+					break
+				}
+			}
+		}
+		f.Close()
+		if cwd != "" && info.Cwd != cwd {
+			continue
+		}
+		if info.Cwd == "" && cwd == "" {
+			continue
+		}
+		out = append(out, info)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
+	return out, nil
+}
+
+func firstLine(s string, n int) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+func (s *Session) appendRaw(parent string, kind Kind, data json.RawMessage) (Entry, error) {
+	e := Entry{ID: fmt.Sprintf("e%d", s.next), ParentID: parent, Time: time.Now().UTC(), Kind: kind, Data: data}
+	b, err := json.Marshal(e)
+	if err != nil {
+		return e, err
+	}
+	if _, err := s.file.Write(append(b, '\n')); err != nil {
+		return e, err
+	}
+	s.next++
+	s.index[e.ID] = len(s.entries)
+	s.entries = append(s.entries, e)
+	s.leaf = e.ID
+	return e, nil
+}
+
+func (s *Session) Append(kind Kind, v any) (Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.appendRaw(s.leaf, kind, mustJSON(v))
+}
+
+func (s *Session) AppendMessage(m model.Message) (Entry, error) { return s.Append(Message, m) }
+
+func (s *Session) AppendUnder(parent string, kind Kind, v any) (Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.index[parent]; !ok && parent != "" {
+		return Entry{}, fmt.Errorf("no entry %s", parent)
+	}
+	return s.appendRaw(parent, kind, mustJSON(v))
+}
+
+func (s *Session) Leaf() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.leaf
+}
+
+func (s *Session) Get(id string) (Entry, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i, ok := s.index[id]
+	if !ok {
+		return Entry{}, false
+	}
+	return s.entries[i], true
+}
+
+func (s *Session) All() []Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Entry(nil), s.entries...)
+}
+
+func (s *Session) PathEntries() []Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pathFrom(s.leaf)
+}
+
+func (s *Session) pathFrom(id string) []Entry {
+	var rev []Entry
+	for id != "" {
+		i, ok := s.index[id]
+		if !ok {
+			break
+		}
+		e := s.entries[i]
+		rev = append(rev, e)
+		id = e.ParentID
+	}
+	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+		rev[i], rev[j] = rev[j], rev[i]
+	}
+	return rev
+}
+
+func DecodeMessage(e Entry) (model.Message, bool) {
+	if e.Kind != Message {
+		return model.Message{}, false
+	}
+	var m model.Message
+	if json.Unmarshal(e.Data, &m) != nil {
+		return m, false
+	}
+	return m, true
+}
+
+const SummaryPrefix = "Summary of the earlier part of this session:\n\n"
+
+func (s *Session) Messages() []model.Message {
+	path := s.PathEntries()
+	start := 0
+	var summary string
+	for i := len(path) - 1; i >= 0; i-- {
+		if path[i].Kind == Compaction {
+			var cd CompactionData
+			_ = json.Unmarshal(path[i].Data, &cd)
+			summary = cd.Summary
+			start = i + 1
+			if cd.KeptFrom != "" {
+				for j := 0; j < i; j++ {
+					if path[j].ID == cd.KeptFrom {
+						start = j
+						break
+					}
+				}
+			}
+			break
+		}
+	}
+	var out []model.Message
+	if summary != "" {
+		out = append(out, model.UserText(SummaryPrefix+summary))
+	}
+	for _, e := range path[start:] {
+		if m, ok := DecodeMessage(e); ok {
+			out = append(out, m)
+		}
+	}
+	return normalize(out)
+}
+
+func normalize(msgs []model.Message) []model.Message {
+	var out []model.Message
+	for i := 0; i < len(msgs); i++ {
+		m := msgs[i]
+		if m.Role == model.Assistant {
+			calls := m.Calls()
+			if len(calls) > 0 {
+				have := map[string]bool{}
+				if i+1 < len(msgs) && msgs[i+1].Role == model.User {
+					for _, b := range msgs[i+1].Blocks {
+						if b.Type == model.ToolResult {
+							have[b.CallID] = true
+						}
+					}
+				}
+				var missing []model.Block
+				for _, c := range calls {
+					if !have[c.CallID] {
+						missing = append(missing, model.Block{Type: model.ToolResult, CallID: c.CallID, Name: c.Name, Text: "Cancelled before it ran.", IsError: true})
+					}
+				}
+				if len(missing) > 0 {
+					out = append(out, m)
+					if i+1 < len(msgs) && msgs[i+1].Role == model.User {
+						next := msgs[i+1]
+						next.Blocks = append(missing, next.Blocks...)
+						out = append(out, next)
+						i++
+					} else {
+						out = append(out, model.Message{Role: model.User, Blocks: missing})
+					}
+					continue
+				}
+			}
+		}
+		if len(out) > 0 && out[len(out)-1].Role == m.Role && m.Role == model.User {
+			last := &out[len(out)-1]
+			last.Blocks = append(append([]model.Block(nil), last.Blocks...), m.Blocks...)
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func (s *Session) SaveSnapshot(path string) error {
+	prev, err := os.ReadFile(path)
+	existed := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	sd := SnapshotData{Path: path, Existed: existed}
+	if existed {
+		dir := filepath.Join(s.DataDir(), "snapshots")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		name := fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(path))
+		if err := os.WriteFile(filepath.Join(dir, name), prev, 0o644); err != nil {
+			return err
+		}
+		sd.File = name
+	}
+	_, err = s.Append(Snapshot, sd)
+	return err
+}
+
+type Rewound struct {
+	Restored []string
+	Text     string
+}
+
+func (s *Session) Rewind() (Rewound, error) {
+	path := s.PathEntries()
+	last := -1
+	for i := len(path) - 1; i >= 0; i-- {
+		if m, ok := DecodeMessage(path[i]); ok && m.Role == model.User && m.Text() != "" && !isResultsOnly(m) {
+			last = i
+			break
+		}
+	}
+	if last < 0 {
+		return Rewound{}, errors.New("nothing to rewind")
+	}
+	var res Rewound
+	m, _ := DecodeMessage(path[last])
+	res.Text = m.Text()
+	seen := map[string]bool{}
+	for _, e := range path[last+1:] {
+		if e.Kind != Snapshot {
+			continue
+		}
+		var sd SnapshotData
+		if json.Unmarshal(e.Data, &sd) != nil || seen[sd.Path] {
+			continue
+		}
+		seen[sd.Path] = true
+		if sd.Existed {
+			b, err := os.ReadFile(filepath.Join(s.DataDir(), "snapshots", sd.File))
+			if err != nil {
+				return res, err
+			}
+			if err := os.WriteFile(sd.Path, b, 0o644); err != nil {
+				return res, err
+			}
+		} else {
+			_ = os.Remove(sd.Path)
+		}
+		res.Restored = append(res.Restored, sd.Path)
+	}
+	_, err := s.AppendUnder(path[last].ParentID, Marker, MarkerData{Type: "rewind", Text: firstLine(res.Text, 60)})
+	return res, err
+}
+
+func isResultsOnly(m model.Message) bool {
+	for _, b := range m.Blocks {
+		if b.Type != model.ToolResult {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Session) Branch(to string) error {
+	_, err := s.AppendUnder(to, Marker, MarkerData{Type: "branch"})
+	return err
+}
+
+func (s *Session) Fork(dataDir, upTo string) (*Session, error) {
+	s.mu.Lock()
+	path := s.pathFrom(upTo)
+	s.mu.Unlock()
+	meta := s.Meta
+	child, err := Create(dataDir, meta)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range path {
+		if e.Kind == Message || e.Kind == Compaction {
+			if _, err := child.Append(e.Kind, json.RawMessage(e.Data)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	_, err = child.Append(Marker, MarkerData{Type: "fork", Text: s.ID})
+	return child, err
+}
+
+func (s *Session) Close() error {
+	if s.file == nil {
+		return nil
+	}
+	return s.file.Close()
+}
+
+type Node struct {
+	Entry Entry
+	Text  string
+	Depth int
+	OnPath bool
+}
+
+func (s *Session) UserTree() []Node {
+	s.mu.Lock()
+	entries := append([]Entry(nil), s.entries...)
+	onPath := map[string]bool{}
+	for _, e := range s.pathFrom(s.leaf) {
+		onPath[e.ID] = true
+	}
+	s.mu.Unlock()
+	children := map[string][]Entry{}
+	for _, e := range entries {
+		children[e.ParentID] = append(children[e.ParentID], e)
+	}
+	var out []Node
+	var walk func(id string, depth int)
+	walk = func(id string, depth int) {
+		kids := children[id]
+		for i, e := range kids {
+			d := depth
+			if len(kids) > 1 && i > 0 {
+				d = depth + 1
+			}
+			if m, ok := DecodeMessage(e); ok && m.Role == model.User && !isResultsOnly(m) && m.Text() != "" {
+				out = append(out, Node{Entry: e, Text: firstLine(m.Text(), 70), Depth: d, OnPath: onPath[e.ID]})
+			}
+			walk(e.ID, d)
+		}
+	}
+	walk("", 0)
+	return out
+}

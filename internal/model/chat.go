@@ -1,0 +1,487 @@
+package model
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+var Version = "0.1.0"
+
+func UserAgent() string { return "waffle/" + Version }
+
+type Model struct {
+	Tier     string
+	Slug     string
+	Provider string
+	ID       string
+	BaseURL  string
+	Key      string
+	Facts    Facts
+	Effort   string
+}
+
+type wireCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+type wireMsg struct {
+	Role             string     `json:"role"`
+	Content          any        `json:"content"`
+	ReasoningContent string     `json:"reasoning_content,omitempty"`
+	Reasoning        string     `json:"reasoning,omitempty"`
+	ToolCalls        []wireCall `json:"tool_calls,omitempty"`
+	ToolCallID       string     `json:"tool_call_id,omitempty"`
+}
+
+type wirePart struct {
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	ImageURL *struct {
+		URL string `json:"url"`
+	} `json:"image_url,omitempty"`
+}
+
+func (m *Model) wireMessages(req Request) []wireMsg {
+	var out []wireMsg
+	if req.System != "" {
+		out = append(out, wireMsg{Role: "system", Content: req.System})
+	}
+	for _, msg := range req.Messages {
+		switch msg.Role {
+		case User:
+			var parts []wirePart
+			hasImage := false
+			for _, b := range msg.Blocks {
+				switch b.Type {
+				case ToolResult:
+					out = append(out, wireMsg{Role: "tool", ToolCallID: b.CallID, Content: b.Text})
+				case Text:
+					parts = append(parts, wirePart{Type: "text", Text: b.Text})
+				case Image:
+					if m.Facts.Vision {
+						hasImage = true
+						p := wirePart{Type: "image_url", ImageURL: &struct {
+							URL string `json:"url"`
+						}{URL: "data:" + b.MediaType + ";base64," + b.Data}}
+						parts = append(parts, p)
+					} else {
+						parts = append(parts, wirePart{Type: "text", Text: "[image " + b.Path + " not sent: this model has no image input]"})
+					}
+				}
+			}
+			if len(parts) == 0 {
+				continue
+			}
+			if hasImage {
+				out = append(out, wireMsg{Role: "user", Content: parts})
+			} else {
+				var sb strings.Builder
+				for i, p := range parts {
+					if i > 0 {
+						sb.WriteString("\n\n")
+					}
+					sb.WriteString(p.Text)
+				}
+				out = append(out, wireMsg{Role: "user", Content: sb.String()})
+			}
+		case Assistant:
+			w := wireMsg{Role: "assistant"}
+			var text strings.Builder
+			for _, b := range msg.Blocks {
+				switch b.Type {
+				case Text:
+					text.WriteString(b.Text)
+				case Reasoning:
+					if b.Provider == m.Provider+"/"+m.ID {
+						if m.Facts.ReasoningField == "reasoning" {
+							w.Reasoning += b.Text
+						} else {
+							w.ReasoningContent += b.Text
+						}
+					}
+				case ToolCall:
+					c := wireCall{ID: b.CallID, Type: "function"}
+					c.Function.Name = b.Name
+					c.Function.Arguments = string(b.Args)
+					if c.Function.Arguments == "" {
+						c.Function.Arguments = "{}"
+					}
+					w.ToolCalls = append(w.ToolCalls, c)
+				}
+			}
+			w.Content = text.String()
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func (m *Model) body(req Request) ([]byte, error) {
+	type tool struct {
+		Type     string     `json:"type"`
+		Function ToolSchema `json:"function"`
+	}
+	body := map[string]any{
+		"model":          m.ID,
+		"messages":       m.wireMessages(req),
+		"stream":         true,
+		"stream_options": map[string]any{"include_usage": true},
+	}
+	if len(req.Tools) > 0 {
+		var ts []tool
+		for _, t := range req.Tools {
+			ts = append(ts, tool{Type: "function", Function: t})
+		}
+		body["tools"] = ts
+	}
+	effort := req.Effort
+	if effort == "" {
+		effort = m.Effort
+	}
+	if effort != "" && len(m.Facts.Efforts) > 0 {
+		body["reasoning_effort"] = effort
+	}
+	if req.MaxTokens > 0 {
+		body["max_tokens"] = req.MaxTokens
+	}
+	if req.Temperature != nil {
+		body["temperature"] = *req.Temperature
+	}
+	return json.Marshal(body)
+}
+
+type StatusError struct {
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%d: %s", e.Code, e.Body)
+}
+
+func retryable(err error) bool {
+	var se *StatusError
+	if errors.As(err, &se) {
+		return se.Code == 429 || se.Code >= 500
+	}
+	return !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+}
+
+func (m *Model) open(ctx context.Context, req Request) (*http.Response, error) {
+	payload, err := m.body(req)
+	if err != nil {
+		return nil, err
+	}
+	var last error
+	for attempt := 0; attempt < 4; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Duration(attempt*attempt) * 700 * time.Millisecond):
+			}
+		}
+		hr, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(m.BaseURL, "/")+"/chat/completions", bytes.NewReader(payload))
+		if err != nil {
+			return nil, err
+		}
+		hr.Header.Set("Content-Type", "application/json")
+		hr.Header.Set("Accept", "text/event-stream")
+		hr.Header.Set("Authorization", "Bearer "+m.Key)
+		hr.Header.Set("User-Agent", UserAgent())
+		if req.Session != "" {
+			hr.Header.Set("x-opencode-session", req.Session)
+		}
+		resp, err := http.DefaultClient.Do(hr)
+		if err != nil {
+			last = err
+			if !retryable(err) {
+				return nil, err
+			}
+			continue
+		}
+		if resp.StatusCode != 200 {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			last = &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(b))}
+			if !retryable(last) {
+				return nil, last
+			}
+			continue
+		}
+		return resp, nil
+	}
+	return nil, last
+}
+
+type chunk struct {
+	Choices []struct {
+		Delta struct {
+			Content          string `json:"content"`
+			ReasoningContent string `json:"reasoning_content"`
+			Reasoning        string `json:"reasoning"`
+			ToolCalls        []struct {
+				Index    int    `json:"index"`
+				ID       string `json:"id"`
+				Function struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	Usage *struct {
+		PromptTokens        int `json:"prompt_tokens"`
+		CompletionTokens    int `json:"completion_tokens"`
+		PromptTokensDetails struct {
+			CachedTokens int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+		CompletionTokensDetails struct {
+			ReasoningTokens int `json:"reasoning_tokens"`
+		} `json:"completion_tokens_details"`
+		Opencode *struct {
+			ListCost *float64 `json:"list_cost"`
+		} `json:"opencode"`
+	} `json:"usage"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
+	resp, err := m.open(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan Delta, 64)
+	go func() {
+		defer close(out)
+		defer resp.Body.Close()
+		send := func(d Delta) bool {
+			select {
+			case out <- d:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		}
+		sc := bufio.NewScanner(resp.Body)
+		sc.Buffer(make([]byte, 0, 1<<16), 1<<24)
+		for sc.Scan() {
+			line := sc.Text()
+			if !strings.HasPrefix(line, "data:") {
+				continue
+			}
+			data := strings.TrimSpace(line[5:])
+			if data == "[DONE]" {
+				return
+			}
+			var c chunk
+			if err := json.Unmarshal([]byte(data), &c); err != nil {
+				continue
+			}
+			if c.Error != nil {
+				send(Delta{Err: errors.New(c.Error.Message)})
+				return
+			}
+			for _, ch := range c.Choices {
+				d := ch.Delta
+				if d.Content != "" && !send(Delta{Text: d.Content}) {
+					return
+				}
+				r := d.ReasoningContent
+				if r == "" {
+					r = d.Reasoning
+				}
+				if r != "" && !send(Delta{Reasoning: r}) {
+					return
+				}
+				for _, tc := range d.ToolCalls {
+					if !send(Delta{Call: &CallDelta{Index: tc.Index, ID: tc.ID, Name: tc.Function.Name, Args: tc.Function.Arguments}}) {
+						return
+					}
+				}
+				if ch.FinishReason != "" && !send(Delta{Finish: ch.FinishReason}) {
+					return
+				}
+			}
+			if c.Usage != nil {
+				u := Usage{
+					In:        c.Usage.PromptTokens,
+					Out:       c.Usage.CompletionTokens,
+					CacheRead: c.Usage.PromptTokensDetails.CachedTokens,
+					Reasoning: c.Usage.CompletionTokensDetails.ReasoningTokens,
+				}
+				if c.Usage.Opencode != nil && c.Usage.Opencode.ListCost != nil {
+					u.Cost, u.HasCost = *c.Usage.Opencode.ListCost, true
+				}
+				if !send(Delta{Usage: &u}) {
+					return
+				}
+			}
+		}
+		if err := sc.Err(); err != nil && ctx.Err() == nil {
+			send(Delta{Err: err})
+		}
+	}()
+	return out, nil
+}
+
+type Reply struct {
+	Text      string
+	Reasoning string
+	Calls     []Block
+	Usage     Usage
+	Finish    string
+}
+
+func (r Reply) Message(provider string) Message {
+	msg := Message{Role: Assistant}
+	if r.Reasoning != "" {
+		msg.Blocks = append(msg.Blocks, Block{Type: Reasoning, Text: r.Reasoning, Provider: provider})
+	}
+	if r.Text != "" {
+		msg.Blocks = append(msg.Blocks, Block{Type: Text, Text: r.Text})
+	}
+	msg.Blocks = append(msg.Blocks, r.Calls...)
+	return msg
+}
+
+type Accumulator struct {
+	text, reasoning strings.Builder
+	calls           []*CallDelta
+	usage           Usage
+	finish          string
+}
+
+func (a *Accumulator) Add(d Delta) {
+	a.text.WriteString(d.Text)
+	a.reasoning.WriteString(d.Reasoning)
+	if d.Call != nil {
+		for len(a.calls) <= d.Call.Index {
+			a.calls = append(a.calls, &CallDelta{Index: len(a.calls)})
+		}
+		c := a.calls[d.Call.Index]
+		if d.Call.ID != "" {
+			c.ID = d.Call.ID
+		}
+		if d.Call.Name != "" {
+			c.Name += d.Call.Name
+		}
+		c.Args += d.Call.Args
+	}
+	if d.Usage != nil {
+		a.usage = *d.Usage
+	}
+	if d.Finish != "" {
+		a.finish = d.Finish
+	}
+}
+
+func (a *Accumulator) Reply() Reply {
+	r := Reply{Text: a.text.String(), Reasoning: a.reasoning.String(), Usage: a.usage, Finish: a.finish}
+	for i, c := range a.calls {
+		if c.Name == "" {
+			continue
+		}
+		id := c.ID
+		if id == "" {
+			id = fmt.Sprintf("call_%d_%d", time.Now().UnixNano(), i)
+		}
+		args, ok := RepairJSON(c.Args)
+		b := Block{Type: ToolCall, CallID: id, Name: c.Name, Args: args}
+		if !ok {
+			b.IsError = true
+			b.Text = c.Args
+		}
+		r.Calls = append(r.Calls, b)
+	}
+	return r
+}
+
+func (m *Model) Complete(ctx context.Context, req Request) (Reply, error) {
+	ch, err := m.Stream(ctx, req)
+	if err != nil {
+		return Reply{}, err
+	}
+	var acc Accumulator
+	for d := range ch {
+		if d.Err != nil {
+			return acc.Reply(), d.Err
+		}
+		acc.Add(d)
+	}
+	if ctx.Err() != nil {
+		return acc.Reply(), ctx.Err()
+	}
+	return acc.Reply(), nil
+}
+
+func RepairJSON(s string) (json.RawMessage, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return json.RawMessage("{}"), true
+	}
+	if json.Valid([]byte(s)) {
+		return json.RawMessage(s), true
+	}
+	t := strings.TrimPrefix(strings.TrimPrefix(s, "```json"), "```")
+	t = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(t), "```"))
+	if json.Valid([]byte(t)) {
+		return json.RawMessage(t), true
+	}
+	var stack []byte
+	inStr, esc := false, false
+	for i := 0; i < len(t); i++ {
+		c := t[i]
+		if inStr {
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '{':
+			stack = append(stack, '}')
+		case '[':
+			stack = append(stack, ']')
+		case '}', ']':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		}
+	}
+	fixed := t
+	if inStr {
+		fixed += `"`
+	}
+	fixed = strings.TrimRight(fixed, ", \n\t")
+	for i := len(stack) - 1; i >= 0; i-- {
+		fixed += string(stack[i])
+	}
+	fixed = strings.NewReplacer(",}", "}", ",]", "]", ", }", "}", ", ]", "]").Replace(fixed)
+	if json.Valid([]byte(fixed)) {
+		return json.RawMessage(fixed), true
+	}
+	return json.RawMessage("{}"), false
+}

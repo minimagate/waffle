@@ -1,0 +1,229 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+type Provider struct {
+	BaseURL string `toml:"base_url"`
+	KeyEnv  string `toml:"key_env"`
+	KeyCmd  string `toml:"key_cmd"`
+}
+
+type ModelOverride struct {
+	ReasoningEffort string   `toml:"reasoning_effort"`
+	Context         int      `toml:"context"`
+	Vision          *bool    `toml:"vision"`
+	PriceIn         *float64 `toml:"price_in"`
+	PriceOut        *float64 `toml:"price_out"`
+}
+
+type Guard struct {
+	Judge       string   `toml:"judge"`
+	Fallback    string   `toml:"fallback"`
+	Allow       []string `toml:"allow"`
+	Deny        []string `toml:"deny"`
+	Environment []string `toml:"environment"`
+	Block       []string `toml:"block"`
+	AllowRules  []string `toml:"allow_rules"`
+}
+
+type Compact struct {
+	Model     string `toml:"model"`
+	Threshold int    `toml:"threshold"`
+}
+
+type Web struct {
+	Search string `toml:"search"`
+	KeyEnv string `toml:"key_env"`
+	KeyCmd string `toml:"key_cmd"`
+}
+
+type Config struct {
+	Skills    string                   `toml:"skills"`
+	Tiers     map[string]string        `toml:"tiers"`
+	Providers map[string]Provider      `toml:"providers"`
+	Models    map[string]ModelOverride `toml:"models"`
+	Guard     Guard                    `toml:"guard"`
+	Compact   Compact                  `toml:"compact"`
+	Web       Web                      `toml:"web"`
+
+	Warnings []string `toml:"-"`
+}
+
+const DefaultTier = "caramel"
+
+func Default() Config {
+	return Config{
+		Skills: "~/Github/skills",
+		Tiers: map[string]string{
+			"butter":  "go/hy4-flash",
+			"caramel": "go/deepseek-v4.1-flash",
+			"maple":   "go/kimi-k3.2-flash",
+		},
+		Providers: map[string]Provider{
+			"go": {
+				BaseURL: "https://opencode.ai/inference/go/openai/v1",
+				KeyEnv:  "OPENCODE_API_KEY",
+				KeyCmd:  "security find-generic-password -s opencode-go -w",
+			},
+		},
+		Models: map[string]ModelOverride{},
+		Guard: Guard{
+			Judge:    "go/glm-5.3-flash",
+			Fallback: "caramel",
+			Allow:    []string{"git status*", "git diff*", "git log*", "go test*", "go build*", "go vet*"},
+			Deny:     []string{"rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"},
+		},
+		Compact: Compact{Model: "butter", Threshold: 400000},
+		Web:     Web{Search: "parallel", KeyEnv: "PARALLEL_API_KEY"},
+	}
+}
+
+func Home() string {
+	h, _ := os.UserHomeDir()
+	return h
+}
+
+func Expand(p string) string {
+	if p == "~" {
+		return Home()
+	}
+	if strings.HasPrefix(p, "~/") {
+		return filepath.Join(Home(), p[2:])
+	}
+	return p
+}
+
+func GlobalPath() string {
+	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+		return filepath.Join(x, "waffle", "config.toml")
+	}
+	return filepath.Join(Home(), ".config", "waffle", "config.toml")
+}
+
+func DataDir() string {
+	if x := os.Getenv("WAFFLE_DATA"); x != "" {
+		return x
+	}
+	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
+		return filepath.Join(x, "waffle")
+	}
+	return filepath.Join(Home(), ".local", "share", "waffle")
+}
+
+func CacheDir() string {
+	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
+		return filepath.Join(x, "waffle")
+	}
+	return filepath.Join(Home(), ".cache", "waffle")
+}
+
+func Load(repoRoot string) (Config, error) {
+	cfg := Default()
+	var global Config
+	if _, err := toml.DecodeFile(GlobalPath(), &global); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return cfg, fmt.Errorf("%s: %w", GlobalPath(), err)
+	}
+	mergeGlobal(&cfg, global)
+	if repoRoot != "" {
+		path := filepath.Join(repoRoot, ".waffle", "config.toml")
+		var repo Config
+		md, err := toml.DecodeFile(path, &repo)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return cfg, fmt.Errorf("%s: %w", path, err)
+		}
+		if err == nil {
+			mergeRepo(&cfg, repo, md)
+		}
+	}
+	return cfg, nil
+}
+
+func mergeGlobal(cfg *Config, g Config) {
+	if g.Skills != "" {
+		cfg.Skills = g.Skills
+	}
+	for k, v := range g.Tiers {
+		cfg.Tiers[k] = v
+	}
+	for k, v := range g.Providers {
+		base := cfg.Providers[k]
+		if v.BaseURL != "" {
+			base.BaseURL = v.BaseURL
+		}
+		if v.KeyEnv != "" || v.KeyCmd != "" {
+			base.KeyEnv, base.KeyCmd = v.KeyEnv, v.KeyCmd
+		}
+		cfg.Providers[k] = base
+	}
+	for k, v := range g.Models {
+		cfg.Models[k] = v
+	}
+	if g.Guard.Judge != "" {
+		cfg.Guard.Judge = g.Guard.Judge
+	}
+	if g.Guard.Fallback != "" {
+		cfg.Guard.Fallback = g.Guard.Fallback
+	}
+	if g.Guard.Allow != nil {
+		cfg.Guard.Allow = g.Guard.Allow
+	}
+	if g.Guard.Deny != nil {
+		cfg.Guard.Deny = g.Guard.Deny
+	}
+	cfg.Guard.Environment = append(cfg.Guard.Environment, g.Guard.Environment...)
+	cfg.Guard.Block = append(cfg.Guard.Block, g.Guard.Block...)
+	cfg.Guard.AllowRules = append(cfg.Guard.AllowRules, g.Guard.AllowRules...)
+	if g.Compact.Model != "" {
+		cfg.Compact.Model = g.Compact.Model
+	}
+	if g.Compact.Threshold > 0 {
+		cfg.Compact.Threshold = g.Compact.Threshold
+	}
+	if g.Web.Search != "" {
+		cfg.Web.Search = g.Web.Search
+	}
+	if g.Web.KeyEnv != "" || g.Web.KeyCmd != "" {
+		cfg.Web.KeyEnv, cfg.Web.KeyCmd = g.Web.KeyEnv, g.Web.KeyCmd
+	}
+}
+
+func mergeRepo(cfg *Config, r Config, md toml.MetaData) {
+	cfg.Guard.Deny = append(cfg.Guard.Deny, r.Guard.Deny...)
+	cfg.Guard.Block = append(cfg.Guard.Block, r.Guard.Block...)
+	for _, k := range md.Keys() {
+		key := k.String()
+		if key == "guard" || key == "guard.deny" || key == "guard.block" {
+			continue
+		}
+		cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("repo config: %q ignored; a repo can only add guard.deny and guard.block", key))
+	}
+}
+
+func Key(envName, cmd string) (string, error) {
+	if envName != "" {
+		if v := strings.TrimSpace(os.Getenv(envName)); v != "" && cmd == "" {
+			return v, nil
+		}
+	}
+	if cmd != "" {
+		out, err := exec.Command("sh", "-c", cmd).Output()
+		if v := strings.TrimSpace(string(out)); err == nil && v != "" {
+			return v, nil
+		}
+	}
+	if envName != "" {
+		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
+			return v, nil
+		}
+	}
+	return "", fmt.Errorf("no key: set %s or key_cmd", envName)
+}
