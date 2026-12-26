@@ -33,7 +33,7 @@ The agent does not spend turns keeping memory. When a session in which the user 
 
 ## Recall
 
-The prompt holds the notes and the last three journal entries; `recall` reaches the rest. With a query it searches every note, the whole journal and the user's and Waffle's words in the last 200 sessions of this repository, newest first: a text matches when it has at least two thirds of the query's words, and each session shows at most three snippets, eight sessions at most. With a session id from the results it returns that conversation, clipped to 40,000 characters. It reads sessions without opening them for writing, so another running Waffle is never disturbed, and only sessions of this repository are found. It is a read, so the judge does not see it; subagents do not get it.
+The prompt holds the notes and the last three journal entries; `recall` reaches the rest. With a query it searches every note, the whole journal and the user's and Waffle's words in the last 200 sessions of this repository, newest first: a text matches when it has at least two thirds of the query's words, and each session shows at most three snippets, eight sessions at most. With no query it lists the latest journal entries and sessions. With a session id from the results it returns that conversation, clipped to 40,000 characters. It reads sessions without opening them for writing, so another running Waffle is never disturbed, and only sessions of this repository are found. It is a read, so the judge does not see it; subagents do not get it.
 
 Reflection runs at the end of a session and also each time the main session's context is summarized, so a session left open for days still updates memory. A later reflection of the same session replaces its journal entry.
 

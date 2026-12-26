@@ -69,7 +69,7 @@ type RecallTool struct{}
 func (RecallTool) Name() string   { return "recall" }
 func (RecallTool) Effect() Effect { return Read }
 func (RecallTool) Description() string {
-	return "Search what you remember beyond the notes in your prompt: every note, the whole journal and the earlier conversations in this repository, newest first. Use it when the user refers to earlier work you do not see, such as what you decided last week, how a past bug was fixed or where a thread was left. Pass query to search, or session with an id from the results to read that whole conversation."
+	return "Search what you remember beyond the notes in your prompt: every note, the whole journal and the earlier conversations in this repository, newest first. Use it when the user refers to earlier work you do not see, such as what you decided last week, how a past bug was fixed or where a thread was left. Pass query to search, nothing to list the latest sessions and journal entries, or session with an id from the results to read that whole conversation."
 }
 func (RecallTool) Schema() json.RawMessage {
 	return schema(`"query":{"type":"string","description":"A few distinctive words to look for"},"session":{"type":"string","description":"A session id from a search result, to read that conversation"}`)

@@ -113,7 +113,7 @@ func (m *Memory) sessions() []session.Info {
 func (m *Memory) Recall(query, skip string) (string, error) {
 	words := terms(query)
 	if len(words) == 0 {
-		return "", errors.New("say what to look for")
+		return m.recent(skip), nil
 	}
 	need := max(1, (len(words)*2+2)/3)
 	var sb strings.Builder
@@ -175,6 +175,37 @@ func (m *Memory) Recall(query, skip string) (string, error) {
 		return fmt.Sprintf("Nothing in memory, the journal or the last %d sessions in %s matches %q.", min(len(list), recallScan), m.project, query), nil
 	}
 	return strings.TrimSpace(sb.String()) + "\n\nPass a session id to read that conversation.", nil
+}
+
+func (m *Memory) recent(skip string) string {
+	var sb strings.Builder
+	journal := m.Journal()
+	if len(journal) > 0 {
+		sb.WriteString("Journal, newest first:\n")
+		for i := len(journal) - 1; i >= max(0, len(journal)-recallSessions); i-- {
+			e := journal[i]
+			fmt.Fprintf(&sb, "- %s · session %s: %s\n", e.When, e.Session, strings.ReplaceAll(e.Text, "\n", " "))
+		}
+		sb.WriteString("\n")
+	}
+	shown := 0
+	for _, info := range m.sessions() {
+		if shown >= recallSessions*2 {
+			break
+		}
+		if info.ID == skip {
+			continue
+		}
+		if shown == 0 {
+			sb.WriteString("Latest sessions, newest first:\n")
+		}
+		fmt.Fprintf(&sb, "- %s · %s · %q\n", info.ID, info.Time.Local().Format("Mon 2 Jan 2006 15:04"), info.Title)
+		shown++
+	}
+	if sb.Len() == 0 {
+		return "No earlier sessions in " + m.project + " yet."
+	}
+	return strings.TrimSpace(sb.String()) + "\n\nPass a query to search them, or a session id to read one."
 }
 
 func (m *Memory) Transcript(id string) (string, error) {

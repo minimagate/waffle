@@ -64,8 +64,8 @@ func TestRecallSearchesNotesJournalAndSessions(t *testing.T) {
 	if out, _ := m.Recall("kubernetes", ""); !strings.HasPrefix(out, "Nothing") {
 		t.Errorf("no-match result %q", out)
 	}
-	if _, err := m.Recall(" ", ""); err == nil {
-		t.Error("an empty query was accepted")
+	if out, err := m.Recall(" ", hit); err != nil || !strings.Contains(out, "Moved the billing worker") || !strings.Contains(out, "rename the header") || strings.Contains(out, "- "+hit) {
+		t.Errorf("an empty query should list the latest work, skipping the current session: %v\n%s", err, out)
 	}
 
 	tr, err := m.Transcript(hit)
