@@ -20,8 +20,8 @@ var waffleSprite = []string{
 }
 
 var waffleInk = map[byte]string{
-	'h': "#f8d488", 'k': "#f2bc5c", 'o': "#eba640", 'r': "#d38a2c",
-	's': "#9a5414", 'p': "#8e4a12", 'q': "#b5651a",
+	'h': "#f8d488", 'k': "#f2bc5c", 'o': "#eba640", 'r': "#d9802a",
+	's': "#933a18", 'p': "#873416", 'q': "#c4601c",
 }
 
 func spriteLines(rows []string, ink map[byte]string) []string {
