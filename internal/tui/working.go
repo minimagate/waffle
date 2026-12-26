@@ -42,13 +42,21 @@ func (m *model) phase() string {
 	return m.live.verb
 }
 
-func (m *model) spinner(since time.Time) string {
+func (m *model) spinner(since time.Time) string { return spin(since, m.th.soft) }
+
+func spin(since time.Time, st lipgloss.Style) string {
 	i := int(time.Since(since)/(120*time.Millisecond)) % len(spinFrames)
-	return m.th.soft.Render(spinFrames[i])
+	return st.Render(spinFrames[i])
 }
 
 func (m *model) shimmer(word string, since time.Time) string {
-	base, glint := rgb(m.th.shimmer), rgb(m.th.glint)
+	return shimmerBetween(word, since, m.th.shimmer, m.th.glint)
+}
+
+func (m *model) hue(i int) color.Color { return m.th.hues[i%len(m.th.hues)] }
+
+func shimmerBetween(word string, since time.Time, from, to color.Color) string {
+	base, glint := rgb(from), rgb(to)
 	runes := []rune(word)
 	const period, sigma = 2200 * time.Millisecond, 1.6
 	t := float64(time.Since(since)%period) / float64(period)

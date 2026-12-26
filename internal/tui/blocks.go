@@ -31,7 +31,7 @@ func (m *model) replyBlock(text string, first bool) block {
 	return func(w int) string {
 		body := m.md.render(text, max(20, w-gutterWidth-1), m.th.dark)
 		if first {
-			return entry(markItem, body)
+			return entry(m.th.dim.Render(markReply), body)
 		}
 		return continued(body)
 	}

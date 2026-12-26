@@ -116,7 +116,8 @@ func (m *model) agentLine(a *liveAgent) string {
 		info += " · " + plural(a.steps, "step")
 	}
 	meta := m.th.faint.Render(info)
-	line := m.agentLead(m.spinner(a.start), m.width, m.shimmer(agent.DisplayName(a.name), a.start), a.title, meta)
+	hue := m.hue(a.hue)
+	line := m.agentLead(spin(a.start, lipgloss.NewStyle().Foreground(hue)), m.width, shimmerBetween(agent.DisplayName(a.name), a.start, hue, m.th.glint), a.title, meta)
 	if a.last != nil {
 		line += "\n" + m.th.faint.Render(detailFirst+clip(m.callText(a.last), m.width-detailWidth-1))
 	}

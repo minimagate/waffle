@@ -21,6 +21,7 @@ type liveAgent struct {
 	start time.Time
 	steps int
 	last  *client.Call
+	hue   int
 }
 
 type liveTurn struct {
@@ -173,7 +174,7 @@ func (m *model) onAgentEvent(ev client.Event) {
 	l := &m.live
 	switch ev.Kind {
 	case client.AgentStart:
-		a := &liveAgent{name: ev.Agent, title: agentTitle(ev), start: time.Now()}
+		a := &liveAgent{name: ev.Agent, title: agentTitle(ev), start: time.Now(), hue: l.freeHue()}
 		l.agents[ev.Child] = a
 		l.agentOrder = append(l.agentOrder, ev.Child)
 		m.print(m.sentBlock(a))
@@ -285,4 +286,16 @@ func (m *model) printParagraphs() {
 	rest := s[cut:]
 	m.live.stream.Reset()
 	m.live.stream.WriteString(rest)
+}
+
+func (l *liveTurn) freeHue() int {
+	used := map[int]bool{}
+	for _, a := range l.agents {
+		used[a.hue] = true
+	}
+	h := 0
+	for used[h] {
+		h++
+	}
+	return h
 }

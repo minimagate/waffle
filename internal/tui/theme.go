@@ -27,6 +27,7 @@ type theme struct {
 	boxBg   color.Color
 	shimmer color.Color
 	glint   color.Color
+	hues    []color.Color
 	code    *chroma.Style
 }
 
@@ -42,6 +43,9 @@ func newTheme(dark bool) theme {
 	t.addBg, t.delBg = lipgloss.Color(p.addBg), lipgloss.Color(p.delBg)
 	t.accent, t.boxBg = lipgloss.Color(p.accent), lipgloss.Color(p.box)
 	t.shimmer, t.glint = lipgloss.Color(p.shimmer), lipgloss.Color(p.glint)
+	for _, hex := range p.agentHues() {
+		t.hues = append(t.hues, lipgloss.Color(hex))
+	}
 	t.code = codeStyle(p)
 	return t
 }

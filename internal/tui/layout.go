@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	markUser = "❯"
-	markItem = "⏺"
-	markTurn = "✻"
+	markUser  = "◆"
+	markItem  = "⏺"
+	markReply = "➜"
+	markTurn  = "✻"
 )
 
 const (

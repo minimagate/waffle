@@ -20,33 +20,33 @@ type syntax struct {
 
 var darkPalette = palette{
 	dim: "#99999d", faint: "#66666a", soft: "#808084", value: "#b3b3b7",
-	ok: "#52cc94", warn: "#f0c060", fail: "#f5718d",
+	ok: "#1cc38a", warn: "#fda431", fail: "#f65b66",
 	add: "#86c9a5", del: "#ec8fa0", addBg: "#1d3b30", delBg: "#4a2530",
-	accent: "#a2b0f8", box: "#2b2b2e", codeBlock: "#8a8a8e",
-	shimmer: "#99999d", glint: "#d6d6da",
+	accent: "#7f94f5", box: "#2b2b2e", codeBlock: "#8a8a8e",
+	shimmer: "#999999", glint: "#d6d6d6",
 	syntax: syntax{
-		text: "#e4e4ea", punct: "#a9aab4", comment: "#7d7f99",
-		keyword: "#c792ff", decorator: "#d6a3ff",
-		function: "#82aaff", kind: "#5fc8f4",
-		str: "#f2a86b", doc: "#c79a72", escape: "#f78cf0",
-		number: "#ff7a6b", operator: "#ff6f91", variable: "#ff7a90", builtin: "#ff9454",
-		attr: "#ffb07a",
+		text: "#e4e4ea", punct: "#a3a5b8", comment: "#7c80a0",
+		keyword: "#7f94f5", decorator: "#f96185",
+		function: "#f9b136", kind: "#02c2df",
+		str: "#d85731", doc: "#d7733e", escape: "#1ccae2",
+		number: "#f96185", operator: "#75a9ec", variable: "#ff6258", builtin: "#ef8539",
+		attr: "#f69d33",
 	},
 }
 
 var lightPalette = palette{
 	dim: "#6b6c70", faint: "#95969a", soft: "#7c7d81", value: "#55565a",
-	ok: "#22805a", warn: "#9a6a14", fail: "#b83a58",
+	ok: "#04754b", warn: "#b26401", fail: "#9f0237",
 	add: "#3a7d5e", del: "#b0445e", addBg: "#d5eee0", delBg: "#f8d9e0",
-	accent: "#4c5bc8", box: "#f0f0f2", codeBlock: "#58585c",
-	shimmer: "#6b6b6f", glint: "#2e2e32",
+	accent: "#2f45b8", box: "#f0f0f2", codeBlock: "#58585c",
+	shimmer: "#6b6b6b", glint: "#2e2e2e",
 	syntax: syntax{
-		text: "#2c2c34", punct: "#5b5c66", comment: "#8d8fa3",
-		keyword: "#8a3fd6", decorator: "#7a3fc0",
-		function: "#2f5fd8", kind: "#0a78b8",
-		str: "#b5541c", doc: "#8a5a34", escape: "#b02aa8",
-		number: "#c8322f", operator: "#c2185b", variable: "#c2324a", builtin: "#c25a10",
-		attr: "#a65a1a",
+		text: "#2a2b36", punct: "#5a5c70", comment: "#8a8ea8",
+		keyword: "#2f45b8", decorator: "#ba1f50",
+		function: "#aa6a01", kind: "#066777",
+		str: "#a42e0c", doc: "#a1420c", escape: "#07757c",
+		number: "#ba1f50", operator: "#2c5da7", variable: "#be212e", builtin: "#9b480b",
+		attr: "#9e5801",
 	},
 }
 
@@ -55,4 +55,9 @@ func paletteFor(dark bool) palette {
 		return darkPalette
 	}
 	return lightPalette
+}
+
+func (p palette) agentHues() []string {
+	s := p.syntax
+	return []string{s.function, s.builtin, s.str, s.keyword, s.kind, s.number}
 }
