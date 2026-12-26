@@ -3,8 +3,9 @@
 TOML, through `BurntSushi/toml`.
 
 - **Global:** `~/.config/waffle/config.toml`.
-- **Repo:** optional `<repo>/.waffle/config.toml`, shared with the repo. It can only add deny rules and tighten; never keys, allow rules or trust.
-- **Keys:** from `key_env` or `key_cmd`, never from a file.
+- **Repo:** optional `<repo>/.waffle/config.toml`, shared with the repo. It can only add `guard.deny` and `guard.block`; never keys, allow rules or trust. Anything else is ignored with a warning.
+- **Defaults:** waffle runs with no config file; everything below is the default except the example `environment`, `block` and `allow_rules`.
+- **Keys:** from `key_cmd` when set, else `key_env`; never from a file. The default for `go` reads the `opencode-go` Keychain item.
 - **Not in config:** the look, animations, greetings and seasons.
 
 ```toml
@@ -18,16 +19,19 @@ maple   = "go/kimi-k3.2-flash"
 [providers.go]
 base_url = "https://opencode.ai/inference/go/openai/v1"
 key_env  = "OPENCODE_API_KEY"
+key_cmd  = "security find-generic-password -s opencode-go -w"
 
 [models."deepseek-v4.1-flash"]
 reasoning_effort = "high"
 
 [guard]
-judge     = "go/jev-1.16"
-fallback  = "butter"
-threshold = 0.9
-allow     = ["git status*", "git diff*", "go test*", "go build*"]
-deny      = ["rm -rf /*", "rm -rf ~*", "git push --force*", "sudo *"]
+judge       = "go/glm-5.3-flash"
+fallback    = "caramel"
+allow       = ["git status*", "git diff*", "go test*", "go build*"]
+deny        = ["rm -rf /*", "rm -rf ~*", "git push --force*", "sudo *"]
+environment = ["github.com/logven: our organization"]
+block       = ["Running database migrations against anything but localhost."]
+allow_rules = ["Running bin/ci and bin/dev in logven."]
 
 [compact]
 model     = "butter"

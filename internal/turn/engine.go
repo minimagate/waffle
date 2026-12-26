@@ -101,7 +101,7 @@ func (e *Engine) newEnv(s *session.Session) *tool.Env {
 }
 
 func (e *Engine) Events() <-chan client.Event { return e.events }
-func (e *Engine) Session() *session.Session  { return e.opt.Session }
+func (e *Engine) Session() *session.Session   { return e.opt.Session }
 func (e *Engine) Prompt() string              { return e.prompt }
 
 func (e *Engine) emit(ev client.Event) { e.events <- ev }
@@ -355,13 +355,13 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 	}
 	e.emit(client.Event{Kind: client.TurnStart, Text: in.Text})
 	r := &runner{
-		e:       e,
-		sess:    e.opt.Session,
-		env:     e.env,
-		tools:   e.tools,
-		system:  e.prompt,
+		e:        e,
+		sess:     e.opt.Session,
+		env:      e.env,
+		tools:    e.tools,
+		system:   e.prompt,
 		getModel: e.Model,
-		main:    true,
+		main:     true,
 	}
 	end, err := r.loop(ctx)
 	e.saveUsage()

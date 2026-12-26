@@ -8,8 +8,8 @@ The three names I pick from. `/model` switches the main agent between them; hist
 
 | Tier | Level | Default use |
 |---|---|---|
-| `butter` | fast, cheap | compaction, the judge's fallback, `web_fetch` answers, titles |
-| `caramel` | balanced | the main agent |
+| `butter` | fast, cheap | compaction, `web_fetch` answers |
+| `caramel` | balanced | the main agent, the judge's fallback |
 | `maple` | strongest | the `advisor` agent |
 
 A tier points at a slug, `<provider>/<model id>`: the first segment picks the provider, the rest is sent as the model id.

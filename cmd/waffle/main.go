@@ -26,15 +26,15 @@ func main() {
 
 func run() int {
 	var (
-		prompt   = flag.String("p", "", "run one turn headless and print the answer")
-		resume   = flag.String("r", "", "resume a session by id, or \"last\"")
-		cont     = flag.Bool("c", false, "continue the latest session in this directory")
-		tier     = flag.String("model", "", "tier or provider/model slug for the main agent")
-		plan     = flag.Bool("plan", false, "start in plan mode")
-		verbose  = flag.Bool("v", false, "headless: print tool calls to stderr")
-		version  = flag.Bool("version", false, "print the version")
+		prompt     = flag.String("p", "", "run one turn headless and print the answer")
+		resume     = flag.String("r", "", "resume a session by id, or \"last\"")
+		cont       = flag.Bool("c", false, "continue the latest session in this directory")
+		tier       = flag.String("model", "", "tier or provider/model slug for the main agent")
+		plan       = flag.Bool("plan", false, "start in plan mode")
+		verbose    = flag.Bool("v", false, "headless: print tool calls to stderr")
+		version    = flag.Bool("version", false, "print the version")
 		showPrompt = flag.Bool("print-prompt", false, "print the main agent's system prompt and exit")
-		check    = flag.String("guard", "", "judge one bash command with the guard, as if I had asked for it in -p, and exit")
+		check      = flag.String("guard", "", "judge one bash command with the guard, as if I had asked for it in -p, and exit")
 	)
 	flag.Parse()
 	if *version {

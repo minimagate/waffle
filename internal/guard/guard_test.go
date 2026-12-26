@@ -13,12 +13,12 @@ import (
 
 func TestSplit(t *testing.T) {
 	cases := map[string][]string{
-		"git status && go test ./...":      {"git status", "go test ./..."},
-		"ls | head -3; echo 'a && b'":      {"ls", "head -3", "echo a && b"},
-		"FOO=1 go build ./cmd/x 2>&1":      {"go build ./cmd/x"},
-		"cat a > out.txt":                  {"cat a"},
-		"echo \"x | y\" || true":           {"echo x | y", "true"},
-		"cd sub\nmake":                     {"cd sub", "make"},
+		"git status && go test ./...": {"git status", "go test ./..."},
+		"ls | head -3; echo 'a && b'": {"ls", "head -3", "echo a && b"},
+		"FOO=1 go build ./cmd/x 2>&1": {"go build ./cmd/x"},
+		"cat a > out.txt":             {"cat a"},
+		"echo \"x | y\" || true":      {"echo x | y", "true"},
+		"cd sub\nmake":                {"cd sub", "make"},
 	}
 	for in, want := range cases {
 		p := Split(in)

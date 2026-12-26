@@ -517,9 +517,9 @@ func (s *Session) Close() error {
 }
 
 type Node struct {
-	Entry Entry
-	Text  string
-	Depth int
+	Entry  Entry
+	Text   string
+	Depth  int
 	OnPath bool
 }
 

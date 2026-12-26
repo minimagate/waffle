@@ -67,14 +67,14 @@ type Decision struct {
 }
 
 type Guard struct {
-	cfg        config.Guard
-	allow      []string
-	trustPath  string
-	mu         sync.Mutex
-	trust      []string
-	judge      *Judge
-	Warnings   []string
-	protected  []string
+	cfg       config.Guard
+	allow     []string
+	trustPath string
+	mu        sync.Mutex
+	trust     []string
+	judge     *Judge
+	Warnings  []string
+	protected []string
 }
 
 type trustFile struct {

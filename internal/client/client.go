@@ -44,11 +44,11 @@ type Result struct {
 }
 
 type Usage struct {
-	In, Out     int
-	Cost        float64
-	Context     int
-	ContextMax  int
-	LastIn      int
+	In, Out    int
+	Cost       float64
+	Context    int
+	ContextMax int
+	LastIn     int
 }
 
 type Event struct {
