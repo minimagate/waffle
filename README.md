@@ -2,7 +2,7 @@
 
 # Waffle
 
-A lean coding agent for the terminal, in Go with Charm: a cozy, chill coworker who is very good with code. Auto mode only: no permission prompts, a guard judges every call.
+A lean coding agent for the terminal, in Go with Charm: warm, helpful and collaborative, with no gimmicks. Auto mode only: no permission prompts, a guard judges every call.
 
 ## Ontology
 
@@ -13,7 +13,7 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 | Model | A tier (butter, caramel, maple) pointing at an OpenAI-compatible endpoint | `internal/model` |
 | Agent | Instructions, a tier and a tool list; the main agent and every subagent | `internal/agent` |
 | Knowledge | What Waffle knows: instructions, skills, commands | `internal/knowledge` |
-| Prompt | Waffle's character, voice and rules, and the prompts for agents, recaps, memory, compaction and pages, in one place; the judge's prompt stays with the guard | `internal/prompt` |
+| Prompt | The main prompt and the prompts for agents, recaps, memory, compaction and pages, in one place; the judge's prompt stays with the guard | `internal/prompt` |
 | Memory | Notes, the journal and the reflection that keeps them current | `internal/memory` |
 | Tool | A named action with a schema and an effect: built in, or from an MCP server | `internal/tool`, `internal/mcp` |
 | Session | The append-only JSONL tree of what happened, with snapshots and a scratchpad | `internal/session` |

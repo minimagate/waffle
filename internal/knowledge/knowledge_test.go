@@ -67,7 +67,7 @@ func TestSkillsFolderIsListed(t *testing.T) {
 	if !strings.Contains(p, "- how-we-work: About how-we-work.") || strings.Contains(p, "- mail:") || !strings.Contains(p, "not described here: mail.") {
 		t.Fatalf("skills in prompt:\n%s", p)
 	}
-	if !strings.Contains(p, "such as scout: never a capitalised form like Scout") {
+	if !strings.Contains(p, "such as scout. To the user, call it Scout.") {
 		t.Fatal("agent examples do not use the first agent")
 	}
 }

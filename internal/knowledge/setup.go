@@ -2,7 +2,6 @@ package knowledge
 
 import (
 	"errors"
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,7 +75,7 @@ func (k *Knowledge) SetupPrompt(made []string) string {
 	} else {
 		sb.WriteString("3. Create WAFFLE.md.\n")
 	}
-	sb.WriteString("4. Keep it short, about 60 lines at most: what the project is in two sentences, the exact commands that matter, the layout in a few lines, conventions that are not obvious from the code, and known pitfalls. Facts only, no generic advice. " + prompt.Setup + "\n")
+	sb.WriteString("4. Keep it short, about 60 lines at most: what the project is in two sentences, the exact commands that matter, the layout in a few lines, conventions that are not obvious from the code, and known pitfalls. Facts only, no generic advice.\n")
 	sb.WriteString("5. If a task that repeats here deserves a /command or a project agent in .waffle/, suggest it in one line of your reply, not in WAFFLE.md; do not create it.\n\n")
 	sb.WriteString("End with what you wrote, in a few lines.")
 	return sb.String()
