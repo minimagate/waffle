@@ -168,7 +168,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setTheme(msg.IsDark())
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.input.SetWidth(max(10, m.width-gutterWidth-2))
+		m.input.SetWidth(max(10, m.width-gutterWidth-1))
 		m.start()
 		cmds = append(cmds, m.out.resized(m.width))
 	case reflowMsg:

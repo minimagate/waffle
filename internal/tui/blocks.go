@@ -22,13 +22,18 @@ func (m *model) errorBlock(s string) block {
 
 func (m *model) userBlock(text string) block {
 	return func(w int) string {
-		return m.shaded(strings.Split(paint(m.th.box(), wrapPlain(text, max(20, w)-gutterWidth-2)), "\n"), w)
+		plain := wrapPlain(text, max(20, w)-gutterWidth-1)
+		lines := strings.Split(paint(m.th.box(), plain), "\n")
+		if cmd := m.commandWord(text); cmd != "" && strings.HasPrefix(plain[0], cmd) {
+			lines[0] = m.th.box().Foreground(m.th.accent).Render(cmd) + m.th.box().Render(plain[0][len(cmd):])
+		}
+		return m.shaded(lines, w)
 	}
 }
 
 func (m *model) replyBlock(text string, first bool) block {
 	return func(w int) string {
-		body := m.md.render(text, max(20, w-gutterWidth-2), m.th.dark)
+		body := m.md.render(text, max(20, w-gutterWidth-1), m.th.dark)
 		if first {
 			return entry(markItem, body)
 		}
@@ -38,7 +43,7 @@ func (m *model) replyBlock(text string, first bool) block {
 
 func (m *model) thoughtBlock(text string, limit int) block {
 	return func(w int) string {
-		lines := thoughtLines(text, w-len(margin)-2)
+		lines := thoughtLines(text, w-len(margin)-1)
 		more := 0
 		if limit > 0 && len(lines) > limit {
 			lines, more = lines[:limit], len(lines)-limit
@@ -285,7 +290,7 @@ func (m *model) toolBody(call *client.Call, res *client.Result, w int) string {
 				dels++
 			}
 		}
-		return m.th.dim.Render(fmt.Sprintf("%d added, %d removed", adds, dels)) + "\n" + m.diff(res.Diff, w, 24)
+		return m.th.dim.Render(fmt.Sprintf("%d added, %d removed", adds, dels)) + "\n" + m.diff(res.Diff, argPath(call.Args), w, 24)
 	}
 	if call.Name == "todo" && !res.IsError {
 		return m.todoList(call.Args, w)
@@ -308,37 +313,8 @@ func (m *model) toolBody(call *client.Call, res *client.Result, w int) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *model) diffBlock(diff string) block {
-	return func(w int) string { return detail(m.diff(diff, w, 0)) }
-}
-
-func (m *model) diff(diff string, w, limit int) string {
-	body, more := collapse(diff, limit)
-	w = max(20, w-detailWidth)
-	var out []string
-	for _, l := range strings.Split(body, "\n") {
-		if l == "" {
-			continue
-		}
-		kind := l[0]
-		num, text, _ := strings.Cut(l[1:], "\t")
-		text = strings.ReplaceAll(text, "\t", "    ")
-		row := clip(fmt.Sprintf("%4s %c %s", num, kind, text), w)
-		p := len(fmt.Sprintf("%4s ", num))
-		switch {
-		case kind == '+' && len(row) > p:
-			pad := strings.Repeat(" ", max(0, w-lipgloss.Width(row)))
-			out = append(out, m.th.add.Render(row[:p])+m.th.addSign.Render(row[p:p+1])+m.th.add.Render(row[p+1:]+pad))
-		case kind == '-' && len(row) > p:
-			out = append(out, m.th.del.Render(row[:p])+m.th.delSign.Render(row[p:p+1])+m.th.del.Render(row[p+1:]))
-		default:
-			out = append(out, m.th.faint.Render(row))
-		}
-	}
-	if more > 0 {
-		out = append(out, m.more(more))
-	}
-	return strings.Join(out, "\n")
+func (m *model) diffBlock(diff, path string) block {
+	return func(w int) string { return detail(m.diff(diff, path, w, 0)) }
 }
 
 func (m *model) blockedBlock(call *client.Call, reason string, hook bool) block {
@@ -356,6 +332,32 @@ func (m *model) blockedBlock(call *client.Call, reason string, hook bool) block 
 
 func (m *model) fileBlock(path, content string) block {
 	return func(w int) string {
-		return continued(m.th.dim.Render(path) + "\n" + paint(m.th.faint, wrapPlain(content, w-gutterWidth-2)))
+		return continued(m.th.dim.Render(path) + "\n" + paint(m.th.faint, wrapPlain(content, w-gutterWidth-1)))
 	}
+}
+
+func argPath(args json.RawMessage) string {
+	var in struct {
+		Path string `json:"path"`
+	}
+	_ = json.Unmarshal(args, &in)
+	return in.Path
+}
+
+func (m *model) commandWord(text string) string {
+	word, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	if !strings.HasPrefix(word, "/") || strings.Contains(word, "\n") {
+		return ""
+	}
+	for _, c := range client.Commands {
+		if c == word {
+			return word
+		}
+	}
+	for _, c := range m.eng.Commands() {
+		if "/"+c.Name == word {
+			return word
+		}
+	}
+	return ""
 }

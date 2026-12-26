@@ -86,6 +86,21 @@ func (m *model) command(in client.Input) tea.Cmd {
 		}
 		m.next = []string{}
 		return tea.Quit
+	case "/waffle":
+		if m.live.working {
+			note(busy)
+			return nil
+		}
+		in, made, err := m.eng.Setup()
+		if err != nil {
+			note("setup: " + err.Error())
+			return nil
+		}
+		if len(made) > 0 {
+			note("created " + strings.Join(made, ", "))
+		}
+		m.sent[strings.TrimSpace(in.Text)] = "/waffle"
+		m.eng.Submit(in)
 	case "/copy":
 		text := lastReply(m.eng.Session().Messages())
 		if text == "" {

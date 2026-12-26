@@ -35,9 +35,9 @@ func (mn *menu) view(th theme, width int) string {
 		label := it.label + strings.Repeat(" ", w-len([]rune(it.label)))
 		hint := clip(it.hint, max(0, width-w-8))
 		if i == mn.sel {
-			lines[i] = margin + th.bold.Render(label) + "  " + th.dim.Render(hint)
+			lines[i] = bodyIndent + th.bold.Render(label) + "  " + th.dim.Render(hint)
 		} else {
-			lines[i] = margin + th.dim.Render(label) + "  " + th.faint.Render(hint)
+			lines[i] = bodyIndent + th.dim.Render(label) + "  " + th.faint.Render(hint)
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -51,6 +51,7 @@ var commandHints = map[string]string{
 	"/rewind":  "undo the last turn's file changes",
 	"/resume":  "open an earlier session in this directory",
 	"/new":     "start a fresh session",
+	"/waffle":  "set this repo up: .waffle/ and a WAFFLE.md written from the code",
 	"/copy":    "copy the last reply to the clipboard",
 	"/memory":  "what Waffle remembers about you and this repo",
 	"/tools":   "every tool, with MCP servers and their state",

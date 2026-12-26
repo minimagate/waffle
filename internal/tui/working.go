@@ -34,6 +34,8 @@ func (m *model) phase() string {
 	switch {
 	case m.live.compacting:
 		return "Compacting"
+	case m.live.reason.Len() > 0 && m.live.stream.Len() == 0 && m.opt.Thinking > 0:
+		return "Thinking"
 	case m.live.todo != "":
 		return clip(m.live.todo, max(12, m.width-40))
 	}

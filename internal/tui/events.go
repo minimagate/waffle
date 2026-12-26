@@ -34,6 +34,7 @@ type liveTurn struct {
 	todo       string
 	outChars   int
 	stream     strings.Builder
+	view       liveView
 	reason     strings.Builder
 	tools      map[string]*liveTool
 	order      []string
@@ -103,7 +104,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		m.print(m.toolBlock(ev.Call, ev.Result))
 		m.lastFull = m.fullBlock(ev.Result.Content)
 		if ev.Result.Diff != "" {
-			m.lastFull = m.diffBlock(ev.Result.Diff)
+			m.lastFull = m.diffBlock(ev.Result.Diff, argPath(ev.Call.Args))
 		}
 	case client.CallBlocked:
 		m.flushText()

@@ -25,6 +25,8 @@ A tool's **effect** is all the turn and the guard need: `read` runs in parallel 
 - `waffle` opens the TUI; `waffle -p "task"` runs one turn headless; `-c` continues, `-r id` resumes.
 - Enter sends. While Waffle works, Enter steers the current turn and Alt+Enter queues a follow-up; Esc stops and puts queued messages back in the prompt.
 - `!cmd` runs a command yourself, `&path` attaches a file, `@agent task` sends an agent, `/help` lists commands.
+- The transcript prints into the terminal's scrollback and stays: replies stream paragraph by paragraph, thinking prints as a short faint note once it ends (ctrl+o shows it all), edits show a syntax-highlighted diff. Waffle checks in with you while it works instead of chaining silent tool calls.
+- `/waffle` sets a repo up: it creates `.waffle/` (config, agents, commands, skills) and has the agent write `WAFFLE.md` from the code. Waffle reads `AGENTS.md` (or `CLAUDE.md`) first, then `WAFFLE.md` for what is specific to Waffle.
 
 ## Config
 
@@ -37,7 +39,7 @@ skills = "~/Github/skills"
 caramel = "go/deepseek-v4.1-flash"
 
 [ui]
-thinking = 3            # lines of reasoning shown while it streams; 0 hides it
+thinking = 3            # first lines of reasoning printed when it ends; 0 hides it
 
 [guard]
 allow = ["go test*", "github_*"]   # commands, or external tool names

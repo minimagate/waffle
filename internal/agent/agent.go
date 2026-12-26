@@ -189,8 +189,8 @@ func (d Definition) Prompt(k *knowledge.Knowledge, scratch string) string {
 			sb.WriteString("\n\n" + body)
 		}
 	}
-	if k.RepoDoc != "" {
-		fmt.Fprintf(&sb, "\n\n<instructions scope=\"repository\" file=%q>\n%s\n</instructions>", k.RepoFile, k.RepoDoc)
+	if r := k.RepoInstructions(); r != "" {
+		sb.WriteString("\n" + strings.TrimRight(r, "\n"))
 	}
 	sb.WriteString(`
 

@@ -55,3 +55,26 @@ func TestCommands(t *testing.T) {
 		t.Fatalf("commands %+v", c)
 	}
 }
+
+func TestScaffoldAndDocs(t *testing.T) {
+	repo := t.TempDir()
+	_ = os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("Use make."), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "CLAUDE.md"), []byte("ignored"), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "WAFFLE.md"), []byte("Waffle notes."), 0o644)
+	made, err := Scaffold(repo)
+	if err != nil || len(made) != 4 {
+		t.Fatalf("made %v %v", made, err)
+	}
+	if again, _ := Scaffold(repo); len(again) != 0 {
+		t.Fatalf("second run made %v", again)
+	}
+	k := Load("", Repo{Name: "r", Root: repo}, t.TempDir())
+	got := k.RepoInstructions()
+	if !strings.Contains(got, `file="AGENTS.md"`) || !strings.Contains(got, "Waffle notes.") || strings.Contains(got, "ignored") || strings.Index(got, "AGENTS") > strings.Index(got, "WAFFLE") {
+		t.Fatalf("instructions %s", got)
+	}
+	p := k.SetupPrompt(made)
+	if !strings.Contains(p, "Waffle also reads AGENTS.md") || !strings.Contains(p, "improve it in place") {
+		t.Fatalf("prompt %s", p)
+	}
+}

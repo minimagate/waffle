@@ -58,12 +58,12 @@ func Diff(a, b string) string {
 			ops = append(ops, op{' ', xm[i], pre + j + 1})
 			i++
 			j++
-		case j < m && (i == n || lcs[i][j+1] >= lcs[i+1][j]):
-			ops = append(ops, op{'+', ym[j], pre + j + 1})
-			j++
-		default:
+		case i < n && (j == m || lcs[i+1][j] >= lcs[i][j+1]):
 			ops = append(ops, op{'-', xm[i], pre + i + 1})
 			i++
+		default:
+			ops = append(ops, op{'+', ym[j], pre + j + 1})
+			j++
 		}
 	}
 	for k := 0; k < min(2, suf); k++ {

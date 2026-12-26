@@ -92,7 +92,7 @@ type Input struct {
 	Agent   string
 }
 
-var Commands = []string{"/model", "/compact", "/tree", "/fork", "/rewind", "/resume", "/new", "/copy", "/memory", "/tools", "/trust", "/help", "/exit"}
+var Commands = []string{"/model", "/compact", "/tree", "/fork", "/rewind", "/resume", "/new", "/waffle", "/copy", "/memory", "/tools", "/trust", "/help", "/exit"}
 
 func Parse(text, cwd string) Input {
 	trimmed := strings.TrimSpace(text)

@@ -8,21 +8,20 @@ import (
 )
 
 type theme struct {
-	dark    bool
-	dim     lipgloss.Style
-	faint   lipgloss.Style
-	soft    lipgloss.Style
-	value   lipgloss.Style
-	bold    lipgloss.Style
-	bad     lipgloss.Style
-	ok      lipgloss.Style
-	warn    lipgloss.Style
-	fail    lipgloss.Style
-	add     lipgloss.Style
-	addSign lipgloss.Style
-	del     lipgloss.Style
-	delSign lipgloss.Style
-	boxBg   color.Color
+	dark   bool
+	dim    lipgloss.Style
+	faint  lipgloss.Style
+	soft   lipgloss.Style
+	value  lipgloss.Style
+	bold   lipgloss.Style
+	bad    lipgloss.Style
+	ok     lipgloss.Style
+	warn   lipgloss.Style
+	fail   lipgloss.Style
+	addBg  color.Color
+	delBg  color.Color
+	accent color.Color
+	boxBg  color.Color
 }
 
 func newTheme(dark bool) theme {
@@ -33,15 +32,14 @@ func newTheme(dark bool) theme {
 	t.soft = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#7c7c7c"), lipgloss.Color("#808080")))
 	t.value = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#555555"), lipgloss.Color("#b3b3b3")))
 	t.bold = lipgloss.NewStyle().Bold(true)
-	green := ld(lipgloss.Color("#3f8f4a"), lipgloss.Color("#7fb98a"))
+	green := ld(lipgloss.Color("#2c7a39"), lipgloss.Color("#4eba65"))
 	t.ok = lipgloss.NewStyle().Foreground(green)
-	t.warn = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#a86d0a"), lipgloss.Color("#d9a75e")))
-	t.fail = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#c0392b"), lipgloss.Color("#e07a6f")))
+	t.warn = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#966c1e"), lipgloss.Color("#ffc107")))
+	t.fail = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#ab2b3f"), lipgloss.Color("#ff6b80")))
 	t.bad = t.fail.Bold(true)
-	t.add = lipgloss.NewStyle().Background(ld(lipgloss.Color("#ececec"), lipgloss.Color("#303030")))
-	t.addSign = t.add.Foreground(green)
-	t.del = t.faint
-	t.delSign = t.fail
+	t.addBg = ld(lipgloss.Color("#dcf5e0"), lipgloss.Color("#10301a"))
+	t.delBg = ld(lipgloss.Color("#fbe1e3"), lipgloss.Color("#3d1015"))
+	t.accent = ld(lipgloss.Color("#5A64C8"), lipgloss.Color("#B1B9F9"))
 	t.boxBg = ld(lipgloss.Color("#f0f0f0"), lipgloss.Color("#2b2b2b"))
 	return t
 }

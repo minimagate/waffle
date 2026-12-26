@@ -3,14 +3,11 @@ package turn
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
 
-	"github.com/michelangelogubinelli/waffle/internal/agent"
 	"github.com/michelangelogubinelli/waffle/internal/client"
-	"github.com/michelangelogubinelli/waffle/internal/config"
 	"github.com/michelangelogubinelli/waffle/internal/guard"
 	"github.com/michelangelogubinelli/waffle/internal/hook"
 	"github.com/michelangelogubinelli/waffle/internal/model"
@@ -35,6 +32,7 @@ type runner struct {
 	agent    string
 	task     string
 	nudges   int
+	silent   int
 }
 
 func stripOldReasoning(msgs []model.Message) []model.Message {
@@ -133,6 +131,15 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 		msg := model.Message{Role: model.User, Blocks: results}
 		if r.main {
 			msg.Blocks = append(msg.Blocks, r.e.takeSteering()...)
+			if strings.TrimSpace(reply.Text) == "" {
+				r.silent++
+			} else {
+				r.silent = 0
+			}
+			if r.silent >= silentSteps {
+				r.silent = 0
+				msg.Blocks = append(msg.Blocks, model.Block{Type: model.Text, Text: checkIn})
+			}
 		}
 		if _, err := r.sess.AppendMessage(msg); err != nil {
 			return client.EndError, err
@@ -342,6 +349,10 @@ func truncate(s string, n int) string {
 
 const maxNudges = 3
 
+const silentSteps = 3
+
+const checkIn = "<waffle>The user has only seen tool calls for a while. Before your next tool call, tell them in a sentence or two what you found so far and what you will do next.</waffle>"
+
 func (r *runner) turnEnd(ctx context.Context, reply string) string {
 	if !r.e.opt.Hooks.Has(hook.TurnEnd) || r.nudges >= maxNudges {
 		return ""
@@ -365,104 +376,4 @@ func (r *runner) notices(errs []string) {
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	return s
-}
-
-func (e *Engine) spawn(ctx context.Context, input json.RawMessage) tool.Result {
-	callID := tool.CallID(ctx)
-	var in struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Task        string `json:"task"`
-	}
-	if err := json.Unmarshal(input, &in); err != nil {
-		return tool.Errorf("invalid arguments: %v", err)
-	}
-	def, ok := e.opt.Agents.Get(in.Name)
-	if !ok {
-		var avail []string
-		for _, d := range e.opt.Agents.List() {
-			avail = append(avail, d.Name)
-		}
-		return tool.Errorf("no agent named %q; available: %s", in.Name, strings.Join(avail, ", "))
-	}
-	if e.opt.Headless {
-		answer, err := e.RunAgent(ctx, def, in.Description, in.Task, callID)
-		if err != nil {
-			return tool.Errorf("%s: %v", def.Name, err)
-		}
-		return tool.Result{Content: tool.Clip(answer)}
-	}
-	e.agents.Add(1)
-	go func() {
-		defer e.agents.Done()
-		answer, err := e.RunAgent(e.bg, def, in.Description, in.Task, callID)
-		e.agentDone(def.Name, answer, err)
-	}()
-	return tool.Result{Content: fmt.Sprintf("Started %s in the background; the user can see it working. Its answer will come to you as a message when it finishes. Go on with anything that does not depend on it, or end your turn with one short line at most.", agent.DisplayName(def.Name))}
-}
-
-func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, title, task, callID string) (string, error) {
-	m, err := e.opt.Registry.Resolve(ctx, def.ModelName())
-	if err != nil {
-		return "", err
-	}
-	parent := e.opt.Session
-	child, err := session.Create(config.DataDir(), session.Meta{Cwd: e.env.Cwd(), Repo: e.opt.Knowledge.Repo.Name, Agent: def.Name, Parent: parent.ID, Tier: def.ModelName()})
-	if err != nil {
-		return "", err
-	}
-	defer child.Close()
-	_, _ = parent.Append(session.Marker, session.MarkerData{Type: "agent", Text: def.Name, Child: child.ID})
-	e.emit(client.Event{Kind: client.AgentStart, Agent: def.Name, Title: title, Text: task, Child: child.ID, Call: &client.Call{ID: callID, Name: def.Name}})
-	e.loadExternal(ctx)
-	tools := e.toolSet().Without("agent")
-	if len(def.Tools) > 0 {
-		tools = tools.Only(def.Tools)
-	}
-	if len(def.Disallowed) > 0 {
-		tools = tools.Without(def.Disallowed...)
-	}
-	system := def.Prompt(e.opt.Knowledge, e.scratch)
-	if def.Context == "fork" {
-		system = e.prompt
-		for _, msg := range e.opt.Session.Messages() {
-			if msg.Role == model.Assistant {
-				var keep []model.Block
-				for _, b := range msg.Blocks {
-					if b.Type != model.ToolCall || b.CallID != callID {
-						keep = append(keep, b)
-					}
-				}
-				msg.Blocks = keep
-				if len(keep) == 0 {
-					continue
-				}
-			}
-			_, _ = child.AppendMessage(msg)
-		}
-	}
-	_, _ = child.AppendMessage(model.UserText(task))
-	env := e.newEnv(child)
-	env.SetCwd(e.env.Cwd())
-	env.OnBgDone = nil
-	env.Agent = nil
-	r := &runner{e: e, sess: child, env: env, tools: tools, system: system, getModel: func() *model.Model { return m }, effort: def.Effort, agent: def.Name, task: task}
-	end, err := r.loop(ctx)
-	answer := ""
-	for _, en := range child.PathEntries() {
-		if msg, ok := session.DecodeMessage(en); ok && msg.Role == model.Assistant && msg.Text() != "" {
-			answer = msg.Text()
-		}
-	}
-	e.emit(client.Event{Kind: client.AgentEnd, Agent: def.Name, Title: title, Text: answer, Child: child.ID, End: end, Err: err, Call: &client.Call{ID: callID, Name: def.Name}})
-	if err != nil {
-		return answer, err
-	}
-	if end == client.EndCancelled {
-		return answer, errors.New("cancelled")
-	}
-	if answer == "" {
-		return "", errors.New("the subagent ended without an answer")
-	}
-	return answer, nil
 }

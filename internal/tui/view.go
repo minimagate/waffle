@@ -38,6 +38,9 @@ func (m *model) View() tea.View {
 
 func (m *model) activity() []string {
 	var groups []string
+	if t := m.streaming(); t != "" {
+		groups = append(groups, t)
+	}
 	var calls []string
 	for _, id := range m.live.order {
 		calls = append(calls, m.callLine(m.live.tools[id].call, running, m.width, ""))
@@ -45,11 +48,11 @@ func (m *model) activity() []string {
 	if len(calls) > 0 {
 		groups = append(groups, strings.Join(calls, "\n"))
 	}
+	if m.live.working {
+		groups = append(groups, m.workingLine())
+	}
 	for _, id := range m.live.agentOrder {
 		groups = append(groups, m.agentLine(m.live.agents[id]))
-	}
-	if m.live.working {
-		groups = append(groups, m.workingLine()+m.thinking())
 	}
 	if p := m.pending(); p != "" {
 		groups = append(groups, p)
@@ -57,17 +60,26 @@ func (m *model) activity() []string {
 	return groups
 }
 
-func (m *model) thinking() string {
-	s := m.live.reason.String()
-	if m.opt.Thinking == 0 || strings.TrimSpace(s) == "" {
+type liveView struct {
+	size, width int
+	first       bool
+	text        string
+}
+
+func (m *model) streaming() string {
+	t := strings.TrimSpace(m.live.stream.String())
+	if t == "" {
 		return ""
 	}
-	if len(s) > 4096 {
-		s = strings.ToValidUTF8(s[len(s)-4096:], "")
+	first := !m.live.replying
+	if v := m.live.view; v.size != len(t) || v.width != m.width || v.first != first {
+		m.live.view = liveView{size: len(t), width: m.width, first: first, text: m.replyBlock(t, first)(m.width)}
 	}
-	lines := thoughtLines(s, m.width-detailWidth-1)
-	lines = lines[max(0, len(lines)-m.opt.Thinking):]
-	return "\n" + detail(paint(m.th.faint.Italic(true), lines))
+	lines := strings.Split(m.live.view.text, "\n")
+	if room := max(4, m.height-12); len(lines) > room {
+		lines = lines[len(lines)-room:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m *model) pending() string {
@@ -75,7 +87,7 @@ func (m *model) pending() string {
 	var lines []string
 	add := func(text, when string) {
 		tail := "  · " + when
-		body := clip(oneLine(m.unsent(text)), m.width-len(margin)-2-lipgloss.Width(tail)-1)
+		body := clip(oneLine(m.unsent(text)), m.width-len(margin)-1-lipgloss.Width(tail)-1)
 		lines = append(lines, margin+m.th.faint.Render(markUser)+" "+m.th.dim.Render(body)+m.th.faint.Render(tail))
 	}
 	for _, q := range steering {
@@ -121,7 +133,7 @@ func (m *model) footer() []string {
 
 func (m *model) statusLine() string {
 	if time.Since(m.quitAt) < 2*time.Second {
-		return margin + "press ctrl+c again to exit"
+		return bodyIndent + "press ctrl+c again to exit"
 	}
 	u := m.eng.Usage()
 	mode := "auto"
@@ -140,5 +152,5 @@ func (m *model) statusLine() string {
 	for i := 1; i < len(items); i++ {
 		items[i] = m.th.dim.Render(items[i])
 	}
-	return margin + strings.Join(items, sep)
+	return bodyIndent + strings.Join(items, sep)
 }

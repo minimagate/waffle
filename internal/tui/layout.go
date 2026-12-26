@@ -14,10 +14,10 @@ const (
 )
 
 const (
-	margin      = "  "
-	bodyIndent  = "    "
-	detailFirst = "    ⎿  "
-	detailRest  = "       "
+	margin      = ""
+	bodyIndent  = "  "
+	detailFirst = "  ⎿  "
+	detailRest  = "     "
 	gutterWidth = len(bodyIndent)
 	detailWidth = len(detailRest)
 )
@@ -37,7 +37,7 @@ func paint(st lipgloss.Style, lines []string) string {
 }
 
 func wrapped(st lipgloss.Style, s string, w int) string {
-	return continued(paint(st, wrapPlain(s, w-gutterWidth-2)))
+	return continued(paint(st, wrapPlain(s, w-gutterWidth-1)))
 }
 
 func (m *model) note(s string, w int) string { return wrapped(m.th.faint, s, w) }

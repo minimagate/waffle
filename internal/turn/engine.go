@@ -2,15 +2,11 @@ package turn
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/michelangelogubinelli/waffle/internal/agent"
 	"github.com/michelangelogubinelli/waffle/internal/client"
@@ -67,7 +63,6 @@ type Engine struct {
 	totalDenied int
 	usage       client.Usage
 	done        chan struct{}
-	wg          sync.WaitGroup
 	bg          context.Context
 	stopAgents  context.CancelFunc
 	agents      sync.WaitGroup
@@ -120,97 +115,17 @@ func (e *Engine) newEnv(s *session.Session) *tool.Env {
 	return env
 }
 
-func recentSessions(cur *session.Session, cwd string) []string {
-	list, err := session.List(config.DataDir(), cwd)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, s := range list {
-		if s.ID == cur.ID || s.Title == "" {
-			continue
-		}
-		out = append(out, s.Time.Local().Format("Mon 2 Jan 15:04")+": "+s.Title)
-		if len(out) == 3 {
-			break
-		}
-	}
-	return out
-}
-
 func (e *Engine) Warnings() []string { return e.warnings }
 
 func (e *Engine) Scratch() string { return e.scratch }
 
 func (e *Engine) Memory() *knowledge.Memory { return e.opt.Knowledge.Memory }
 
-func (e *Engine) Tools() []tool.Tool { return e.toolSet().List() }
-
-func (e *Engine) toolSet() *tool.Set {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.tools
-}
-
-func (e *Engine) Servers() ([]mcp.Status, bool) {
-	if e.opt.MCP == nil {
-		return nil, true
-	}
-	return e.opt.MCP.Status(), e.opt.MCP.Ready()
-}
-
-func (e *Engine) loadExternal(ctx context.Context) {
-	if e.opt.MCP == nil {
-		return
-	}
-	e.external.Do(func() {
-		quick, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-		ext, err := e.opt.MCP.Wait(quick)
-		cancel()
-		if err != nil && ctx.Err() == nil {
-			e.emit(client.Event{Kind: client.Notice, Text: "waiting for MCP servers"})
-			ext, err = e.opt.MCP.Wait(ctx)
-		}
-		if err != nil {
-			return
-		}
-		for _, st := range e.opt.MCP.Status() {
-			if st.Err != nil {
-				e.emit(client.Event{Kind: client.Notice, Text: fmt.Sprintf("MCP %s: %v", st.Name, st.Err)})
-			}
-		}
-		e.mu.Lock()
-		taken := map[string]bool{}
-		for _, t := range e.tools.List() {
-			taken[t.Name()] = true
-		}
-		all := e.tools.List()
-		for _, t := range ext {
-			if !taken[t.Name()] {
-				all = append(all, t)
-				taken[t.Name()] = true
-			}
-		}
-		e.tools = tool.NewSet(all...)
-		e.mu.Unlock()
-	})
-}
-
-func (e *Engine) Commands() []knowledge.Command { return e.opt.Knowledge.Commands() }
-
-func (e *Engine) Expand(text string) (string, bool) {
-	cmd, _, _ := strings.Cut(strings.TrimSpace(text), " ")
-	for _, c := range client.Commands {
-		if c == cmd {
-			return text, false
-		}
-	}
-	return e.opt.Knowledge.Expand(text)
-}
-
 func (e *Engine) Events() <-chan client.Event { return e.events }
-func (e *Engine) Session() *session.Session   { return e.opt.Session }
-func (e *Engine) Prompt() string              { return e.prompt }
+
+func (e *Engine) Session() *session.Session { return e.opt.Session }
+
+func (e *Engine) Prompt() string { return e.prompt }
 
 func (e *Engine) emit(ev client.Event) { e.events <- ev }
 
@@ -239,12 +154,6 @@ func (e *Engine) Running() bool {
 	return e.running
 }
 
-func (e *Engine) Usage() client.Usage {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.usage
-}
-
 func (e *Engine) Queued() (steering []string, followUps []string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -257,22 +166,6 @@ func (e *Engine) Queued() (steering []string, followUps []string) {
 		followUps = append(followUps, f.Text)
 	}
 	return
-}
-
-func (e *Engine) restoreUsage() {
-	for _, en := range e.opt.Session.All() {
-		if en.Kind != session.Marker {
-			continue
-		}
-		var md session.MarkerData
-		if err := json.Unmarshal(en.Data, &md); err != nil || md.Type != "usage" {
-			continue
-		}
-		var u client.Usage
-		if json.Unmarshal([]byte(md.Text), &u) == nil {
-			e.usage.In, e.usage.Out, e.usage.Cost = u.In, u.Out, u.Cost
-		}
-	}
 }
 
 func (e *Engine) SetTier(ctx context.Context, tier string) error {
@@ -406,83 +299,6 @@ func (e *Engine) startLocked(in client.Input) {
 	}()
 }
 
-func (e *Engine) userMessages() []string {
-	var out []string
-	for _, en := range e.opt.Session.PathEntries() {
-		m, ok := session.DecodeMessage(en)
-		if !ok || m.Role != model.User {
-			continue
-		}
-		var parts []string
-		for _, b := range m.Blocks {
-			if b.Type == model.Text && b.Path == "" && !strings.HasPrefix(b.Text, "<waffle>") {
-				parts = append(parts, b.Text)
-			}
-		}
-		if len(parts) > 0 {
-			out = append(out, strings.Join(parts, "\n"))
-		}
-	}
-	return out
-}
-
-func (e *Engine) guardContext(env *tool.Env, extra []string) guard.Context {
-	repo := e.opt.Knowledge.Repo
-	e.mu.Lock()
-	acts := append(append([]string(nil), extra...), e.actions...)
-	e.mu.Unlock()
-	branch := repo.Branch
-	if repo.Git {
-		if b, err := exec.Command("git", "-C", env.Cwd(), "branch", "--show-current").Output(); err == nil {
-			branch = strings.TrimSpace(string(b))
-		}
-	}
-	return guard.Context{
-		UserMessages: e.userMessages(),
-		Actions:      acts,
-		Cwd:          env.Cwd(),
-		Root:         repo.Root,
-		Repo:         repo.Name,
-		Remote:       repo.Remote,
-		Branch:       branch,
-		Session:      e.opt.Session.ID,
-		Scratch:      e.scratch,
-	}
-}
-
-func (e *Engine) addUsage(m *model.Model, u model.Usage, contextTokens bool) {
-	cost := m.Facts.Cost(u, time.Now())
-	e.mu.Lock()
-	e.usage.In += u.In
-	e.usage.Out += u.Out
-	e.usage.Cost += cost
-	if contextTokens {
-		e.usage.Context = u.In + u.Out
-		e.usage.LastIn = u.In
-	}
-	snap := e.usage
-	e.mu.Unlock()
-	e.emit(client.Event{Kind: client.UsageUpdate, Usage: &snap})
-}
-
-func (e *Engine) AddJudgeUsage(u guard.Usage) {
-	e.mu.Lock()
-	e.usage.In += u.Usage.In
-	e.usage.Out += u.Usage.Out
-	e.usage.Cost += u.Cost
-	snap := e.usage
-	e.mu.Unlock()
-	e.emit(client.Event{Kind: client.UsageUpdate, Usage: &snap})
-}
-
-func (e *Engine) saveUsage() {
-	e.mu.Lock()
-	u := e.usage
-	e.mu.Unlock()
-	b, _ := json.Marshal(u)
-	_, _ = e.opt.Session.Append(session.Marker, session.MarkerData{Type: "usage", Text: string(b)})
-}
-
 func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 	blocks := append(e.takeSteering(), in.Blocks...)
 	if in.Agent != "" {
@@ -513,18 +329,6 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 func (e *Engine) backgroundDone(bd tool.BackgroundDone) {
 	text := fmt.Sprintf("<waffle>Background command %s finished with exit %d: %s\nOutput: %s</waffle>", bd.ID, bd.Code, bd.Command, bd.Output)
 	e.emit(client.Event{Kind: client.BackgroundDone, Text: bd.Command, Output: bd.Output, Reason: fmt.Sprintf("exit %d", bd.Code)})
-	e.deliver(text)
-}
-
-func (e *Engine) agentDone(name, answer string, err error) {
-	if e.bg.Err() != nil {
-		return
-	}
-	who := agent.DisplayName(name)
-	text := fmt.Sprintf("<waffle>%s finished:\n\n%s</waffle>", who, answer)
-	if err != nil {
-		text = fmt.Sprintf("<waffle>%s stopped: %v\n\n%s</waffle>", who, err, answer)
-	}
 	e.deliver(text)
 }
 
@@ -559,127 +363,4 @@ func (e *Engine) takeSteering() []model.Block {
 	return s
 }
 
-func (e *Engine) Bang(ctx context.Context, command string) (string, error) {
-	res := tool.BashTool{}.Run(ctx, e.env, mustArgs(map[string]any{"command": command}))
-	text := fmt.Sprintf("I ran `%s` myself:\n\n```\n%s\n```", command, res.Content)
-	_, err := e.opt.Session.AppendMessage(model.UserText(text))
-	return res.Content, err
-}
-
-func (e *Engine) LastBlocked() (guard.Call, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	c, ok := e.blocked[e.lastBlocked]
-	return c, ok
-}
-
-func (e *Engine) Override(always bool) error {
-	e.mu.Lock()
-	call, ok := e.blocked[e.lastBlocked]
-	if ok {
-		delete(e.blocked, e.lastBlocked)
-		e.lastBlocked = ""
-	}
-	e.mu.Unlock()
-	if !ok {
-		return errors.New("no blocked call to allow")
-	}
-	if always {
-		if err := e.opt.Guard.AddTrust(call); err != nil {
-			return err
-		}
-	}
-	t, ok := e.toolSet().Get(call.Tool)
-	if !ok {
-		return fmt.Errorf("unknown tool %s", call.Tool)
-	}
-	go func() {
-		ev := &client.Call{ID: call.ID + "-override", Name: call.Tool, Args: call.Args}
-		e.emit(client.Event{Kind: client.ToolStart, Call: ev})
-		res := t.Run(tool.WithCallID(context.Background(), ev.ID), e.env, call.Args)
-		by := "you"
-		if always {
-			by = "you, always"
-		}
-		e.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: by}})
-		how := "once"
-		if always {
-			how = "always for this repository"
-		}
-		text := fmt.Sprintf("<waffle>The user overrode the guard and allowed your blocked %s call (%s). It has now run. Result:\n%s</waffle>", call.Tool, how, tool.Clip(res.Content))
-		e.mu.Lock()
-		e.consecutive = 0
-		if e.running {
-			e.steering = append(e.steering, model.Block{Type: model.Text, Text: text})
-			e.mu.Unlock()
-			return
-		}
-		e.startLocked(client.Input{Kind: client.Message, Blocks: []model.Block{{Type: model.Text, Text: text}}})
-		e.mu.Unlock()
-	}()
-	return nil
-}
-
-func (e *Engine) askPage(ctx context.Context, question, page string) (string, error) {
-	m, err := e.opt.Registry.Resolve(ctx, "butter")
-	if err != nil {
-		return "", err
-	}
-	req := model.Request{
-		System:   "You answer a question from one web page. Use only the page. Quote exact figures, names and dates. If the page does not answer it, say so. Keep it to one paragraph unless the question needs a list.",
-		Messages: []model.Message{model.UserText("<page>\n" + page + "\n</page>\n\nQuestion: " + question)},
-		Session:  e.opt.Session.ID + "-fetch",
-		Effort:   lowEffort(m),
-	}
-	reply, err := m.Complete(ctx, req)
-	e.addUsage(m, reply.Usage, false)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(reply.Text), nil
-}
-
-func lowEffort(m *model.Model) string {
-	for _, l := range []string{"none", "minimal", "low"} {
-		for _, f := range m.Facts.Efforts {
-			if f == l {
-				return l
-			}
-		}
-	}
-	return ""
-}
-
-func (e *Engine) Rewind() (session.Rewound, error) {
-	if e.Running() {
-		return session.Rewound{}, errors.New("waffle is working; press esc first")
-	}
-	return e.opt.Session.Rewind()
-}
-
-func (e *Engine) Branch(entryID string) (string, error) {
-	en, ok := e.opt.Session.Get(entryID)
-	if !ok {
-		return "", errors.New("no such entry")
-	}
-	m, _ := session.DecodeMessage(en)
-	return m.Text(), e.opt.Session.Branch(en.ParentID)
-}
-
-func (e *Engine) Fork(entryID string) (*session.Session, string, error) {
-	en, ok := e.opt.Session.Get(entryID)
-	if !ok {
-		return nil, "", errors.New("no such entry")
-	}
-	m, _ := session.DecodeMessage(en)
-	s, err := e.opt.Session.Fork(config.DataDir(), en.ParentID)
-	return s, m.Text(), err
-}
-
-func (e *Engine) Agents() []agent.Definition { return e.opt.Agents.List() }
-
 func (e *Engine) Repo() knowledge.Repo { return e.opt.Knowledge.Repo }
-
-func (e *Engine) TrustPath() string {
-	return filepath.Join(config.DataDir(), "trust", e.opt.Knowledge.Repo.Name+".toml")
-}
