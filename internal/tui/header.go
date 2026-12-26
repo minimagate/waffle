@@ -22,7 +22,7 @@ func (m *model) header(name string) string {
 		model += word(" with ") + value(effort) + word(" effort")
 	}
 	lines := beside(waffleArt, []string{"", name + " " + word("v"+m.opt.Version), project, model}, "  ")
-	return indent(strings.Join(lines, "\n"), margin, margin)
+	return indent(strings.Join(lines, "\n"), margin+" ", margin+" ")
 }
 
 const introShimmer = 4400 * time.Millisecond

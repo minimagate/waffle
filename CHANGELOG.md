@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.5
+
+The header sits one column in from the left edge, so the waffle no longer touches the side of the window.
+
 ## 0.10.0-beta.4
 
 The header waffle sits centred on the name, project and model lines, and its pockets are shaded top to bottom, so both sides match.
