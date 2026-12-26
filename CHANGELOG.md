@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.8
+
+Two pockets of the header waffle each hold one gold pixel, so it looks a little handmade.
+
 ## 0.10.0-beta.7
 
 The header waffle's darker shades are warmer: the mid browns lean orange and the deepest ones lean red.

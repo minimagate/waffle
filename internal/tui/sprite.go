@@ -9,11 +9,11 @@ import (
 var waffleSprite = []string{
 	"..........",
 	".khhhhhhk.",
-	"oppoppoppo",
+	"oppoppopko",
 	"oqqoqqoqqo",
 	"oooooooooo",
 	"oppoppoppo",
-	"rqqoqqoqqr",
+	"rqqokqoqqr",
 	"srrrrrrrrs",
 	".ssssssss.",
 	"..........",
