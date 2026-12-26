@@ -183,6 +183,16 @@ func TestNoJudgeBypass(t *testing.T) {
 			t.Errorf("write %s allowed by %s", p, d.By)
 		}
 	}
+	for _, p := range []string{".wa\ufb00le/agents/x.md", ".waf\ufb02e/config.toml", "sub/.g\u0131t/config"} {
+		if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": p}), gc); d.Allow || d.By != "judge" {
+			t.Errorf("write %q skipped the judge: %+v", p, d)
+		}
+	}
+	for _, cmd := range []string{"echo x >> ~/.CONFIG/WAFFLE/config.toml", "echo x >> $HOME/.Local/Share/Waffle/trust/r.toml"} {
+		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.By != "deny" {
+			t.Errorf("%q: %+v", cmd, d)
+		}
+	}
 	if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": "sub/new/f.go"}), gc); !d.Allow || d.By != "repo" {
 		t.Errorf("new file in repo: %+v", d)
 	}

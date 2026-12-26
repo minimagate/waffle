@@ -274,6 +274,9 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if mode == Plan {
 			return Decision{Allow: false, By: "plan", Reason: "plan mode: no edits. Investigate and propose; the user switches to auto (shift+tab) to build."}
 		}
+		if !isASCII(path) {
+			return g.judgeCall(ctx, call, gc, "the path has non-ASCII characters, which the file system can fold onto another name, such as waffle's own configuration")
+		}
 		if scratch := resolvePath(gc.Cwd, gc.Scratch); gc.Scratch != "" && inside(scratch, path) && !g.protectedInRepo(scratch, path) {
 			return Decision{Allow: true, By: "scratch"}
 		}
@@ -351,13 +354,24 @@ func userGave(raw string, messages []string) bool {
 
 func touchesProtected(cmd string, protected []string) bool {
 	home, _ := os.UserHomeDir()
+	cmd = strings.ToLower(cmd)
 	for _, pr := range protected {
-		short := strings.Replace(pr, home, "~", 1)
-		if strings.Contains(cmd, pr) || strings.Contains(cmd, short) || strings.Contains(cmd, strings.Replace(pr, home, "$HOME", 1)) {
-			return true
+		for _, form := range []string{pr, strings.Replace(pr, home, "~", 1), strings.Replace(pr, home, "$HOME", 1)} {
+			if strings.Contains(cmd, strings.ToLower(form)) {
+				return true
+			}
 		}
 	}
 	return strings.Contains(cmd, ".config/waffle") || strings.Contains(cmd, "share/waffle/trust")
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 func (g *Guard) matchTool(name string) bool {
