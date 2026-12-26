@@ -38,6 +38,7 @@ Stream(ctx, Request) (<-chan Delta, error)
 - **Reasoning:** read from `reasoning_content` or `reasoning`. Sent back only to the provider that produced it, and only within the current turn's tool loop; reasoning from earlier turns is dropped, as DeepSeek requires.
 - **Tool calls:** arguments that are not valid JSON get a light repair; if that fails, the error becomes the tool result so the model retries.
 - **Usage:** from each response's `usage`, streamed when the server supports it.
+- **Headers:** `User-Agent: waffle/<version>` on every request, and `x-opencode-session: <session id>` for OpenCode Go, one stable id per session, which it requires for routing and prompt caching.
 - **Caching:** open-model hosts cache prompt prefixes automatically; the adapter never reorders or rewrites what came before.
 
 ## Config

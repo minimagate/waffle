@@ -17,7 +17,7 @@ maple   = "go/kimi-k3.2-flash"
 
 [providers.go]
 base_url = "https://opencode.ai/inference/go/openai/v1"
-key_cmd  = "security find-generic-password -s opencode-go -w"
+key_env  = "OPENCODE_API_KEY"
 
 [models."deepseek-v4.1-flash"]
 reasoning_effort = "high"
