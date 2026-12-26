@@ -101,7 +101,7 @@ func Split(cmd string) Parsed {
 				j++
 			}
 			cur.WriteString(string(r[i:min(j+1, len(r))]))
-			word.WriteString(string(r[i+1 : min(j, len(r))]))
+			word.WriteString(unquoteDouble(r[i+1 : min(j, len(r))]))
 			inWord = true
 			i = j
 		case c == '`':
@@ -196,6 +196,21 @@ func Split(cmd string) Parsed {
 	return p
 }
 
+func unquoteDouble(r []rune) string {
+	var sb strings.Builder
+	for k := 0; k < len(r); k++ {
+		if r[k] == '\\' && k+1 < len(r) && strings.ContainsRune("$`\"\\\n", r[k+1]) {
+			k++
+			if r[k] != '\n' {
+				sb.WriteRune(r[k])
+			}
+			continue
+		}
+		sb.WriteRune(r[k])
+	}
+	return sb.String()
+}
+
 func expands(c rune) bool {
 	return c == '(' || c == '{' || c == '[' || c == '_' || unicode.IsLetter(c) || unicode.IsDigit(c) || strings.ContainsRune("@*#?!$-", c)
 }
@@ -265,10 +280,10 @@ var readOnlySub = map[string]map[string]bool{
 	"git": {"status": true, "log": true, "diff": true, "show": true, "rev-parse": true, "ls-files": true,
 		"blame": true, "describe": true, "shortlog": true, "reflog": true, "grep": true, "ls-tree": true,
 		"cat-file": true, "merge-base": true, "rev-list": true, "whatchanged": true, "worktree": false},
-	"go":    {"version": true, "env": true, "list": true, "doc": true, "vet": true},
-	"npm":   {"ls": true, "list": true},
-	"gh":    {"status": true},
-	"brew":  {"list": true},
+	"go":   {"version": true, "env": true, "list": true, "doc": true, "vet": true},
+	"npm":  {"ls": true, "list": true},
+	"gh":   {"status": true},
+	"brew": {"list": true},
 }
 
 func IsReadOnly(p Part) bool {
@@ -301,7 +316,7 @@ func IsReadOnly(p Part) bool {
 	case "git":
 		return gitReadOnly(args)
 	case "go":
-		if anyArg(singleDash(args), "-toolexec*", "-exec*", "-vettool*", "-overlay*", "-w", "-u", "-modfile*", "-pgo*") {
+		if goRisky(args) {
 			return false
 		}
 		if firstNonFlag(args) == "list" && slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "@") }) {
@@ -406,13 +421,23 @@ func singleDash(args []string) []string {
 	return out
 }
 
+func goRisky(args []string) bool {
+	return anyArg(singleDash(args), "-toolexec*", "-exec*", "-vettool*", "-overlay*", "-w", "-u", "-modfile*", "-pgo*", "-ldflags*", "-gcflags*", "-asmflags*", "-gccgoflags*", "-C*")
+}
+
+func AllowSafe(p Part) bool {
+	return !p.Glob && !(len(p.Words) > 0 && p.Words[0] == "go" && goRisky(p.Words[1:]))
+}
+
+var gitGlobalSafe = map[string]bool{"--no-pager": true, "-P": true, "--no-optional-locks": true, "--literal-pathspecs": true, "--no-replace-objects": true}
+
 func gitReadOnly(args []string) bool {
-	for i, a := range args {
-		if a == "-c" || a == "-C" || strings.HasPrefix(a, "--config-env") || strings.HasPrefix(a, "--exec-path") || strings.HasPrefix(a, "--git-dir") || strings.HasPrefix(a, "--work-tree") || strings.HasPrefix(a, "--namespace") {
-			return false
-		}
-		if !strings.HasPrefix(a, "-") && (i == 0 || (args[i-1] != "-C" && args[i-1] != "--git-dir" && args[i-1] != "--work-tree")) {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
 			break
+		}
+		if !gitGlobalSafe[a] {
+			return false
 		}
 	}
 	if anyArg(args, "--output*", "--ext-diff", "-O*", "--open-files-in-pager*") {

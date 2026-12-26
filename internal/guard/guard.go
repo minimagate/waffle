@@ -357,7 +357,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 				moved = moved || len(p.Words) > 0 && (p.Words[0] == "cd" || p.Words[0] == "pushd")
 				switch {
 				case IsReadOnly(p) && !(moved && p.Words[0] == "git"):
-				case !WritesFiles(p) && g.matchAny(g.allow, p):
+				case !WritesFiles(p) && AllowSafe(p) && g.matchAny(g.allow, p):
 					if by == "readonly" {
 						by = "allow"
 					}
