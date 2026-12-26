@@ -45,14 +45,12 @@ type Tool interface {
 type Env struct {
 	mu         sync.Mutex
 	cwd        string
-	Root       string
 	SessionDir string
 	reads      map[string]time.Time
 	Snapshot   func(path string) error
 	OnBgDone   func(BackgroundDone)
 	Skills     Skills
 	Memory     Memory
-	Scratch    string
 	Agent      func(ctx context.Context, input json.RawMessage) Result
 	Ask        Asker
 	Search     Searcher
@@ -60,8 +58,8 @@ type Env struct {
 	Owner      string
 }
 
-func NewEnv(cwd, root, sessionDir string) *Env {
-	return &Env{cwd: cwd, Root: root, SessionDir: sessionDir, reads: map[string]time.Time{}, Jobs: NewJobs()}
+func NewEnv(cwd, sessionDir string) *Env {
+	return &Env{cwd: cwd, SessionDir: sessionDir, reads: map[string]time.Time{}, Jobs: NewJobs()}
 }
 
 func (e *Env) Cwd() string {
@@ -152,18 +150,25 @@ type capped struct {
 func (c *capped) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	half := outputLimit / 2
 	n := len(p)
 	c.total += n
-	if room := outputLimit - len(c.head); room > 0 {
+	if room := half - len(c.head); room > 0 {
 		k := min(room, len(p))
 		c.head = append(c.head, p[:k]...)
 		p = p[k:]
 	}
 	c.tail = append(c.tail, p...)
-	if extra := len(c.tail) - outputLimit; extra > 0 {
+	if extra := len(c.tail) - half; extra > 0 {
 		c.tail = append(c.tail[:0], c.tail[extra:]...)
 	}
 	return n, nil
+}
+
+func (c *capped) Cut() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.total > len(c.head)+len(c.tail)
 }
 
 func (c *capped) String() string {
@@ -171,13 +176,33 @@ func (c *capped) String() string {
 	defer c.mu.Unlock()
 	kept := len(c.head) + len(c.tail)
 	if cut := c.total - kept; cut > 0 {
+		head := c.head
+		head = trimTrailingPartialUTF8(head)
 		tail := c.tail
 		for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
 			tail = tail[1:]
 		}
-		return string(c.head) + fmt.Sprintf("\n\n[… %d bytes cut …]\n\n", cut) + string(tail)
+		cut = c.total - len(head) - len(tail)
+		return string(head) + fmt.Sprintf("\n\n[… %d bytes cut …]\n\n", cut) + string(tail)
 	}
 	return string(c.head) + string(c.tail)
+}
+
+func trimTrailingPartialUTF8(b []byte) []byte {
+	if len(b) == 0 || utf8.Valid(b) {
+		return b
+	}
+	start := len(b)
+	for i := 0; i < utf8.UTFMax && start > 0; i++ {
+		start--
+		if utf8.RuneStart(b[start]) {
+			if !utf8.FullRune(b[start:]) {
+				return b[:start]
+			}
+			break
+		}
+	}
+	return b
 }
 
 func schema(props string, required ...string) json.RawMessage {

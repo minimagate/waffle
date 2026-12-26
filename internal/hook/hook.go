@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -63,6 +64,11 @@ func New(list []config.Hook) (*Hooks, []string) {
 			warnings = append(warnings, fmt.Sprintf("hook on %s: command is empty", c.Event))
 			continue
 		}
+		for _, p := range c.Tools {
+			if _, err := filepath.Match(p, ""); err != nil {
+				warnings = append(warnings, fmt.Sprintf("hook %q: invalid tool pattern %q: %v", c.Command, p, err))
+			}
+		}
 		h.list = append(h.list, c)
 	}
 	return h, warnings
@@ -87,6 +93,9 @@ func (h *Hooks) Run(ctx context.Context, p Payload) Outcome {
 	}
 	var ctxs, feedback []string
 	for _, c := range h.list {
+		if ctx.Err() != nil {
+			break
+		}
 		if Event(c.Event) != p.Event || !matches(c.Tools, p.Tool) {
 			continue
 		}
@@ -130,6 +139,26 @@ func matches(patterns []string, name string) bool {
 
 const maxOutput = 20000
 
+type cappedBuf struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *cappedBuf) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if rem := maxOutput*4 - b.buf.Len(); rem > 0 {
+		b.buf.Write(p[:min(rem, len(p))])
+	}
+	return len(p), nil
+}
+
+func (b *cappedBuf) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func run(ctx context.Context, c config.Hook, p Payload) (string, int, error) {
 	timeout := defaultTimeout
 	if c.Timeout > 0 {
@@ -154,7 +183,7 @@ func run(ctx context.Context, c config.Hook, p Payload) (string, int, error) {
 	cmd.Dir = p.Cwd
 	cmd.Stdin = bytes.NewReader(in)
 	cmd.Env = append(os.Environ(), "WAFFLE_EVENT="+string(p.Event), "WAFFLE_SESSION="+p.Session, "WAFFLE_TOOL="+p.Tool, "WAFFLE_PATH="+argPath(p.Args))
-	var buf bytes.Buffer
+	var buf cappedBuf
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
 	err := cmd.Run()
@@ -164,6 +193,9 @@ func run(ctx context.Context, c config.Hook, p Payload) (string, int, error) {
 		return text, -1, errors.New("stopped")
 	case own.Err() != nil:
 		return text, -1, fmt.Errorf("timed out after %s", timeout)
+	}
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil {
+		return text, cmd.ProcessState.ExitCode(), nil
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {

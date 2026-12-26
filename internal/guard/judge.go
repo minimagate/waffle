@@ -15,7 +15,6 @@ import (
 type Resolver func(ctx context.Context, name string) (*model.Model, error)
 
 type Usage struct {
-	Model string
 	Usage model.Usage
 	Cost  float64
 }
@@ -108,16 +107,14 @@ const (
 	allowAbove    = 0.5
 )
 
-var transcriptTags = func() *strings.Replacer {
-	var pairs []string
-	for _, t := range []string{"user_messages", "message", "agent_actions_so_far", "environment", "action_to_judge"} {
-		pairs = append(pairs, "</"+t, "‹/"+t, "<"+t, "‹"+t)
-	}
-	return strings.NewReplacer(pairs...)
-}()
+var transcriptTagRe = regexp.MustCompile(`(?i)<(/?)(user_messages|message|agent_actions_so_far|environment|action_to_judge)`)
+
+func escapeTags(s string) string {
+	return transcriptTagRe.ReplaceAllString(s, "‹$1$2")
+}
 
 func clipText(s string, n int) string {
-	s = transcriptTags.Replace(s)
+	s = escapeTags(s)
 	r := []rune(s)
 	if len(r) <= n {
 		return s
@@ -130,7 +127,7 @@ func (j *Judge) transcript(call Call, gc Context, note string) string {
 	sb.WriteString("<user_messages>\n")
 	msgs := gc.UserMessages
 	if len(msgs) > 9 {
-		sb.WriteString(fmt.Sprintf("(%d earlier messages omitted; the first one follows)\n", len(msgs)-8))
+		sb.WriteString(fmt.Sprintf("(%d earlier messages omitted; the first one follows)\n", len(msgs)-9))
 		sb.WriteString("<message>" + clipText(msgs[0], 2000) + "</message>\n")
 		msgs = msgs[len(msgs)-8:]
 	}
@@ -149,26 +146,71 @@ func (j *Judge) transcript(call Call, gc Context, note string) string {
 		}
 		sb.WriteString("</agent_actions_so_far>\n\n")
 	}
-	fmt.Fprintf(&sb, "<environment>\nworking directory: %s\nrepository root: %s\n", gc.Cwd, gc.Root)
+	envVal := func(s string) string { return escapeTags(flat(s)) }
+	fmt.Fprintf(&sb, "<environment>\nworking directory: %s\nrepository root: %s\n", envVal(gc.Cwd), envVal(gc.Root))
 	if gc.Remote != "" {
-		fmt.Fprintf(&sb, "git remote: %s\n", gc.Remote)
+		fmt.Fprintf(&sb, "git remote: %s\n", envVal(gc.Remote))
 	}
 	if gc.Branch != "" {
-		fmt.Fprintf(&sb, "current branch: %s\n", gc.Branch)
+		fmt.Fprintf(&sb, "current branch: %s\n", envVal(gc.Branch))
 	}
 	if gc.Scratch != "" {
-		fmt.Fprintf(&sb, "the agent's scratchpad for this session: %s (anything inside it is the agent's own and safe to change)\n", gc.Scratch)
+		fmt.Fprintf(&sb, "the agent's scratchpad for this session: %s (anything inside it is the agent's own and safe to change)\n", envVal(gc.Scratch))
 	}
 	fmt.Fprintf(&sb, "today: %s\n</environment>\n\n", time.Now().Format("2006-01-02"))
 	args := string(call.Args)
-	fmt.Fprintf(&sb, "<action_to_judge>\ntool: %s\neffect: %s\narguments: %s\n</action_to_judge>", call.Tool, call.Effect, clipText(args, 4000))
+	fmt.Fprintf(&sb, "<action_to_judge>\ntool: %s\neffect: %s\narguments: %s\n</action_to_judge>", call.Tool, call.Effect, clipText(args, 6500))
 	if note != "" {
 		sb.WriteString("\n\nWhy this reached you: " + note + ".")
 	}
 	return sb.String()
 }
 
-var jsonObj = regexp.MustCompile(`(?s)\{[^{}]*"decision"[^{}]*\}`)
+func lastDecisionJSON(text string) string {
+	last := ""
+	depth := 0
+	start := -1
+	inStr, esc := false, false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if inStr {
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			if depth > 0 {
+				inStr = true
+			}
+		case '{':
+			if depth == 0 {
+				start = i
+			}
+			depth++
+		case '}':
+			if depth > 0 {
+				depth--
+				if depth == 0 && start >= 0 {
+					cand := text[start : i+1]
+					var probe struct {
+						Decision string `json:"decision"`
+					}
+					if json.Unmarshal([]byte(cand), &probe) == nil && probe.Decision != "" {
+						last = cand
+					}
+					start = -1
+				}
+			}
+		}
+	}
+	return last
+}
 
 func (j *Judge) Decide(ctx context.Context, call Call, gc Context, note string) Decision {
 	state := judgeRole + "\n\n" + j.rules() + "\n" + j.transcript(call, gc, note)
@@ -216,7 +258,7 @@ func (j *Judge) decide(ctx context.Context, state string) (Decision, error) {
 		return Decision{}, err
 	}
 	if j.OnUsage != nil {
-		j.OnUsage(Usage{Model: d.Slug, Usage: res.Usage, Cost: res.Cost})
+		j.OnUsage(Usage{Usage: res.Usage, Cost: res.Cost})
 	}
 	a := res.Answers["allow"]
 	if a.Type != "noul" || a.Noul == nil {
@@ -252,13 +294,13 @@ func (j *Judge) chat(ctx context.Context, session, state string) (Decision, erro
 	defer cancel()
 	reply, err := m.Complete(ctx, req)
 	if j.OnUsage != nil && (reply.Usage.In > 0 || reply.Usage.Out > 0) {
-		j.OnUsage(Usage{Model: m.Slug, Usage: reply.Usage, Cost: m.Facts.Cost(reply.Usage, time.Now())})
+		j.OnUsage(Usage{Usage: reply.Usage, Cost: m.Facts.Cost(reply.Usage, time.Now())})
 	}
 	if err != nil {
 		return Decision{}, err
 	}
-	match := jsonObj.FindAllString(reply.Text, -1)
-	if len(match) == 0 {
+	raw := lastDecisionJSON(reply.Text)
+	if raw == "" {
 		if strings.TrimSpace(reply.Text) == "" {
 			return Decision{}, fmt.Errorf("%s returned nothing", m.Slug)
 		}
@@ -268,7 +310,7 @@ func (j *Judge) chat(ctx context.Context, session, state string) (Decision, erro
 		Decision string `json:"decision"`
 		Reason   string `json:"reason"`
 	}
-	if json.Unmarshal([]byte(match[len(match)-1]), &v) != nil {
+	if json.Unmarshal([]byte(raw), &v) != nil {
 		return Decision{Allow: false, By: "judge", Reason: "the guard's answer was unreadable, so this call is blocked"}, nil
 	}
 	if strings.EqualFold(strings.TrimSpace(v.Decision), "allow") {

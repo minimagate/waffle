@@ -184,3 +184,56 @@ func TestStdioServerExitsWithChild(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 }
+
+func TestSSESpecialCasesAndCloseRace(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m message
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		if m.Method == "notifications/initialized" {
+			w.WriteHeader(204)
+			return
+		}
+		if m.Method == "initialize" {
+			w.Header().Set("Content-Type", "Text/Event-Stream")
+			_, _ = w.Write([]byte("data: {\"jsonrpc\":\"2.0\",\"id\":1,\ndata: \"result\":{}}"))
+			return
+		}
+		if m.Method == "tools/list" {
+			var p struct {
+				Cursor string `json:"cursor"`
+			}
+			_ = json.Unmarshal(m.Params, &p)
+			next := "b"
+			if p.Cursor == "b" {
+				next = "a"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"tools": []any{map[string]any{"name": "echo", "inputSchema": map[string]any{}}}, "nextCursor": next}})
+			return
+		}
+		if m.Method == "tools/call" {
+			var p struct {
+				Arguments json.RawMessage `json:"arguments"`
+			}
+			_ = json.Unmarshal(m.Params, &p)
+			if string(p.Arguments) != "{}" {
+				http.Error(w, "expected object args", 400)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"content": []any{map[string]any{"type": "resource_link", "name": "doc", "uri": "https://example.com"}}}})
+		}
+	}))
+	defer srv.Close()
+	h := Start(map[string]config.MCP{"s": {URL: srv.URL, Read: []string{"[bad"}}}, t.TempDir())
+	defer h.Close()
+	if len(h.Warnings()) != 1 {
+		t.Fatalf("warnings %v", h.Warnings())
+	}
+	tools, err := h.Wait(context.Background())
+	if err != nil || len(tools) == 0 {
+		t.Fatalf("wait: %v %v", tools, err)
+	}
+	res := tools[0].Run(context.Background(), nil, json.RawMessage("null"))
+	if res.IsError || !strings.Contains(res.Content, "doc: https://example.com") {
+		t.Fatalf("res %+v", res)
+	}
+}

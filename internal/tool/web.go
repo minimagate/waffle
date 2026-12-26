@@ -45,6 +45,8 @@ func NewSearcher(backend, key string) Searcher {
 	}
 }
 
+var webClient = &http.Client{Timeout: 30 * time.Second}
+
 func postJSON(ctx context.Context, u string, headers map[string]string, body any, out any) error {
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -58,12 +60,15 @@ func postJSON(ctx context.Context, u string, headers map[string]string, body any
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := webClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	rb, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return err
+	}
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(rb[:min(len(rb), 500)])))
 	}
@@ -99,8 +104,7 @@ func (p parallel) Search(ctx context.Context, query string, n int) ([]SearchResu
 func (p parallel) Extract(ctx context.Context, u string) (string, error) {
 	var out struct {
 		Results []struct {
-			FullContent string   `json:"full_content"`
-			Excerpts    []string `json:"excerpts"`
+			FullContent string `json:"full_content"`
 		} `json:"results"`
 	}
 	err := postJSON(ctx, "https://api.parallel.ai/v1beta/extract", p.headers(), map[string]any{
@@ -175,8 +179,10 @@ func (WebSearchTool) Run(ctx context.Context, env *Env, input json.RawMessage) R
 		return Errorf("web search has no key: set PARALLEL_API_KEY (or [web] key_env / key_cmd)")
 	}
 	n := in.Max
-	if n <= 0 || n > 15 {
+	if n <= 0 {
 		n = 8
+	} else if n > 15 {
+		n = 15
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -213,7 +219,42 @@ func (WebFetchTool) Schema() json.RawMessage {
 	return schema(`"url":{"type":"string"},"question":{"type":"string"}`, "url")
 }
 
+func isLocalHost(host string) bool {
+	if host == "" {
+		return true
+	}
+	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") || strings.HasSuffix(strings.ToLower(host), ".local") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+	}
+	return false
+}
+
+func publicExtractURL(u *url.URL) (string, bool) {
+	if u == nil || u.Scheme != "http" && u.Scheme != "https" {
+		return "", false
+	}
+	host := u.Hostname()
+	if isLocalHost(host) || net.ParseIP(host) != nil {
+		return "", false
+	}
+	clean := *u
+	clean.User = nil
+	return clean.String(), true
+}
+
 var fetchClient = &http.Client{
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if len(via) > 0 && !isLocalHost(via[0].URL.Hostname()) && isLocalHost(req.URL.Hostname()) {
+			return fmt.Errorf("redirect to local address %s blocked", req.URL.Hostname())
+		}
+		return nil
+	},
 	Transport: &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
@@ -252,24 +293,35 @@ func fetchMarkdown(ctx context.Context, env *Env, raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	finalURL := u
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL
+	}
 	if resp.StatusCode >= 400 {
 		if env.Search != nil {
-			if md, err := env.Search.Extract(ctx, u.String()); err == nil && md != "" {
-				return md, nil
+			if pub, ok := publicExtractURL(finalURL); ok {
+				if md, err := env.Search.Extract(ctx, pub); err == nil && md != "" {
+					return md, nil
+				}
 			}
 		}
 		return "", fmt.Errorf("%s", resp.Status)
 	}
-	ct := resp.Header.Get("Content-Type")
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	if strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "audio/") || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "application/pdf") || strings.HasPrefix(ct, "application/zip") || strings.HasPrefix(ct, "application/octet-stream") || bytes.IndexByte(body[:min(len(body), 8000)], 0) >= 0 {
+		return "", fmt.Errorf("unsupported binary content (%s, %d bytes)", ct, len(body))
+	}
 	text := string(body)
 	if strings.Contains(ct, "html") || strings.HasPrefix(strings.TrimSpace(strings.ToLower(text)), "<!doctype html") || strings.Contains(text[:min(len(text), 500)], "<html") {
-		md, err := htmltomarkdown.ConvertString(text, converter.WithDomain(u.Scheme+"://"+u.Host))
+		md, err := htmltomarkdown.ConvertString(text, converter.WithDomain(finalURL.Scheme+"://"+finalURL.Host))
 		if err == nil {
 			text = md
 		}
 		if len(strings.TrimSpace(text)) < 400 && env.Search != nil {
-			if md, err := env.Search.Extract(ctx, u.String()); err == nil && len(md) > len(text) {
-				text = md
+			if pub, ok := publicExtractURL(finalURL); ok {
+				if md, err := env.Search.Extract(ctx, pub); err == nil && len(md) > len(text) {
+					text = md
+				}
 			}
 		}
 	}
@@ -291,7 +343,7 @@ func (WebFetchTool) Run(ctx context.Context, env *Env, input json.RawMessage) Re
 	if in.Question != "" && env.Ask != nil {
 		page := md
 		if len(page) > 400000 {
-			page = page[:400000]
+			page = page[:runeStart(page, 400000)]
 		}
 		ans, err := env.Ask(ctx, in.Question, page)
 		if err != nil {

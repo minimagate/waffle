@@ -27,7 +27,7 @@ func (BashTool) Description() string {
 	return "Run a shell command in bash. Each call is a fresh shell; the working directory carries over between calls. Default timeout 120s, at most 600s. Set background true for long-running work such as servers or long builds: output goes to a file you can read, and you are told when it finishes. Prefer the read, grep, glob and edit tools over cat, grep, find and sed."
 }
 func (BashTool) Schema() json.RawMessage {
-	return schema(`"command":{"type":"string"},"timeout":{"type":"integer","description":"Seconds"},"background":{"type":"boolean"},"description":{"type":"string","description":"What it does, in a few words"}`, "command")
+	return schema(`"command":{"type":"string"},"timeout":{"type":"integer","description":"Seconds"},"background":{"type":"boolean"}`, "command")
 }
 
 func (BashTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
@@ -90,25 +90,28 @@ func (BashTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		}
 	}
 	out := strings.TrimRight(buf.String(), "\n")
+	if !buf.Cut() {
+		out = Clip(out)
+	}
 	code := 0
 	if ee, ok := waitErr.(*exec.ExitError); ok {
 		code = ee.ExitCode()
 	}
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:
-		return Result{Content: Clip(out) + fmt.Sprintf("\n\n[timed out after %s]", timeout), IsError: true}
+		return Result{Content: out + fmt.Sprintf("\n\n[timed out after %s]", timeout), IsError: true}
 	case ctx.Err() != nil:
-		return Result{Content: Clip(out) + "\n\n[cancelled]", IsError: true}
+		return Result{Content: out + "\n\n[cancelled]", IsError: true}
 	case code != 0:
 		if out == "" {
 			out = "(no output)"
 		}
-		return Result{Content: Clip(out) + fmt.Sprintf("\n\n[exit %d]", code), IsError: true}
+		return Result{Content: out + fmt.Sprintf("\n\n[exit %d]", code), IsError: true}
 	}
 	if out == "" {
 		out = "(no output)"
 	}
-	return Result{Content: Clip(out)}
+	return Result{Content: out}
 }
 
 func shellEnv() []string {
@@ -116,15 +119,19 @@ func shellEnv() []string {
 }
 
 func runBackground(env *Env, command string) Result {
-	dir := filepath.Join(env.SessionDir, "background")
+	base := env.SessionDir
+	if base == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, "background")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Errorf("%v", err)
 	}
-	logPath := filepath.Join(dir, fmt.Sprintf("%d.log", time.Now().UnixNano()))
-	f, err := os.Create(logPath)
+	f, err := os.CreateTemp(dir, "bg-*.log")
 	if err != nil {
 		return Errorf("%v", err)
 	}
+	logPath := f.Name()
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.Command("bash", "-c", command)
 	cmd.Dir = env.Cwd()

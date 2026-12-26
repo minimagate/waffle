@@ -6,6 +6,9 @@ import (
 )
 
 func diff(a, b string) string {
+	if a == b {
+		return ""
+	}
 	x := splitLines(a)
 	y := splitLines(b)
 	pre := 0

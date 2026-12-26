@@ -25,12 +25,15 @@ type Status struct {
 }
 
 type Hub struct {
-	done    chan struct{}
-	mu      sync.Mutex
-	servers []*server
-	tools   []tool.Tool
-	status  []Status
-	closed  bool
+	ctx      context.Context
+	cancel   context.CancelFunc
+	done     chan struct{}
+	mu       sync.Mutex
+	servers  []*server
+	tools    []tool.Tool
+	status   []Status
+	warnings []string
+	closed   bool
 }
 
 type server struct {
@@ -39,7 +42,8 @@ type server struct {
 }
 
 func Start(servers map[string]config.MCP, dir string) *Hub {
-	h := &Hub{done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	h := &Hub{ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	names := make([]string, 0, len(servers))
 	for n := range servers {
 		names = append(names, n)
@@ -49,20 +53,22 @@ func Start(servers map[string]config.MCP, dir string) *Hub {
 	tools := make([][]tool.Tool, len(names))
 	var wg sync.WaitGroup
 	for i, n := range names {
+		cfg := servers[n]
+		for _, p := range append(append([]string(nil), cfg.Tools...), cfg.Read...) {
+			if _, err := filepath.Match(p, ""); err != nil {
+				h.warnings = append(h.warnings, fmt.Sprintf("mcp %s: invalid glob pattern %q: %v", n, p, err))
+			}
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
-			defer cancel()
-			srv, ts, err := connect(ctx, n, servers[n], dir)
-			results[i] = Status{Name: n, Err: err}
+			sctx, scancel := context.WithTimeout(h.ctx, connectTimeout)
+			defer scancel()
+			srv, ts, err := connect(sctx, n, cfg, dir)
 			if err != nil {
+				results[i] = Status{Name: n, Err: err}
 				return
 			}
-			for _, t := range ts {
-				results[i].Tools = append(results[i].Tools, t.Name())
-			}
-			tools[i] = ts
 			h.mu.Lock()
 			if h.closed {
 				h.mu.Unlock()
@@ -71,15 +77,23 @@ func Start(servers map[string]config.MCP, dir string) *Hub {
 			}
 			h.servers = append(h.servers, srv)
 			h.mu.Unlock()
+			st := Status{Name: n}
+			for _, t := range ts {
+				st.Tools = append(st.Tools, t.Name())
+			}
+			results[i] = st
+			tools[i] = ts
 		}()
 	}
 	go func() {
 		wg.Wait()
 		h.mu.Lock()
 		h.status = results
-		h.tools = nil
-		for _, ts := range tools {
-			h.tools = append(h.tools, ts...)
+		if !h.closed {
+			h.tools = nil
+			for _, ts := range tools {
+				h.tools = append(h.tools, ts...)
+			}
 		}
 		h.mu.Unlock()
 		close(h.done)
@@ -113,10 +127,18 @@ func (h *Hub) Status() []Status {
 	return append([]Status(nil), h.status...)
 }
 
+func (h *Hub) Warnings() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.warnings...)
+}
+
 func (h *Hub) Close() {
+	h.cancel()
 	h.mu.Lock()
 	servers := h.servers
 	h.servers = nil
+	h.tools = nil
 	h.closed = true
 	h.mu.Unlock()
 	var wg sync.WaitGroup
@@ -177,7 +199,8 @@ func connect(ctx context.Context, name string, cfg config.MCP, dir string) (*ser
 	srv := &server{name: name, conn: c}
 	var list []remote
 	cursor := ""
-	for {
+	seen := map[string]bool{}
+	for pages := 0; pages < 100; pages++ {
 		var page struct {
 			Tools      []remote `json:"tools"`
 			NextCursor string   `json:"nextCursor"`
@@ -191,9 +214,10 @@ func connect(ctx context.Context, name string, cfg config.MCP, dir string) (*ser
 			return nil, nil, fmt.Errorf("tools/list: %w", err)
 		}
 		list = append(list, page.Tools...)
-		if page.NextCursor == "" || page.NextCursor == cursor {
+		if page.NextCursor == "" || seen[page.NextCursor] {
 			break
 		}
+		seen[page.NextCursor] = true
 		cursor = page.NextCursor
 	}
 	var tools []tool.Tool
@@ -267,7 +291,7 @@ func (t *remoteTool) Effect() tool.Effect     { return t.effect }
 func (t *remoteTool) Source() string          { return t.srv.name }
 
 func (t *remoteTool) Run(ctx context.Context, env *tool.Env, input json.RawMessage) tool.Result {
-	if len(input) == 0 {
+	if trimmed := strings.TrimSpace(string(input)); trimmed == "" || trimmed == "null" {
 		input = json.RawMessage("{}")
 	}
 	var out struct {
@@ -276,6 +300,8 @@ func (t *remoteTool) Run(ctx context.Context, env *tool.Env, input json.RawMessa
 			Text     string `json:"text"`
 			Data     string `json:"data"`
 			MimeType string `json:"mimeType"`
+			URI      string `json:"uri"`
+			Name     string `json:"name"`
 			Resource *struct {
 				URI  string `json:"uri"`
 				Text string `json:"text"`
@@ -304,7 +330,14 @@ func (t *remoteTool) Run(ctx context.Context, env *tool.Env, input json.RawMessa
 				parts = append(parts, fmt.Sprintf("[resource %s]\n%s", c.Resource.URI, c.Resource.Text))
 			}
 		case "resource_link":
-			parts = append(parts, "[resource link]")
+			switch {
+			case c.Name != "" && c.URI != "":
+				parts = append(parts, fmt.Sprintf("[resource link %s: %s]", c.Name, c.URI))
+			case c.URI != "":
+				parts = append(parts, fmt.Sprintf("[resource link: %s]", c.URI))
+			default:
+				parts = append(parts, "[resource link]")
+			}
 		}
 	}
 	if len(parts) == 0 && len(out.Structured) > 0 {

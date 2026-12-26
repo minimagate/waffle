@@ -78,6 +78,17 @@ func splitCommand(cmd string) []part {
 			i = j
 		case (c == '<' || c == '>') && i+1 < len(r) && r[i+1] == '(':
 			cur.WriteRune(c)
+			cur.WriteRune('(')
+			i++
+		case c == '$' && i+1 < len(r) && r[i+1] == '(':
+			flushPart()
+			i++
+		case c == '(' || c == ')' || c == '`':
+			flushPart()
+		case c == '{' && !inWord && len(words) == 0:
+			flushPart()
+		case c == '}' && !inWord:
+			flushPart()
 		case c == ';' || c == '\n':
 			flushPart()
 		case c == '&' && i+1 < len(r) && r[i+1] == '&':
@@ -133,7 +144,7 @@ func splitCommand(cmd string) []part {
 				}
 			}
 			target = true
-		case c == ' ' || c == '\t':
+		case c == ' ' || c == '\t' || c == '\r':
 			flushWord()
 			cur.WriteRune(c)
 		default:

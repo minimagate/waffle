@@ -65,15 +65,6 @@ func (j *Jobs) find(id string) *jobEntry {
 	return nil
 }
 
-func (j *Jobs) Get(id string) (Job, bool) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if e := j.find(id); e != nil {
-		return e.Job, true
-	}
-	return Job{}, false
-}
-
 func (j *Jobs) Set(id, state, detail string) {
 	j.mu.Lock()
 	defer j.mu.Unlock()

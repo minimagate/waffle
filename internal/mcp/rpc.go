@@ -66,15 +66,16 @@ func decodeResult(m message, out any) error {
 }
 
 type stdio struct {
-	cmd     *exec.Cmd
-	in      io.WriteCloser
-	wmu     sync.Mutex
-	next    atomic.Int64
-	mu      sync.Mutex
-	pending map[int64]chan message
-	dead    error
-	stderr  tail
-	exited  chan struct{}
+	cmd      *exec.Cmd
+	in       io.WriteCloser
+	wmu      sync.Mutex
+	next     atomic.Int64
+	mu       sync.Mutex
+	pending  map[int64]chan message
+	dead     error
+	stderr   tail
+	exited   chan struct{}
+	readDone chan struct{}
 }
 
 type tail struct {
@@ -110,27 +111,35 @@ func dialStdio(command []string, env map[string]string, dir string) (*stdio, err
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = time.Second
-	s := &stdio{cmd: cmd, pending: map[int64]chan message{}, exited: make(chan struct{})}
+	s := &stdio{cmd: cmd, pending: map[int64]chan message{}, exited: make(chan struct{}), readDone: make(chan struct{})}
 	cmd.Stderr = &s.stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
 	}
-	out, err := cmd.StdoutPipe()
+	pr, pw, err := os.Pipe()
 	if err != nil {
+		in.Close()
 		return nil, err
 	}
+	cmd.Stdout = pw
 	if err := cmd.Start(); err != nil {
+		in.Close()
+		pr.Close()
+		pw.Close()
 		return nil, err
 	}
+	pw.Close()
 	s.in = in
-	go s.read(out)
-	go s.wait()
+	go s.read(pr)
+	go s.wait(pr)
 	return s, nil
 }
 
-func (s *stdio) read(r io.Reader) {
-	br := bufio.NewReaderSize(r, 1<<16)
+func (s *stdio) read(pr *os.File) {
+	defer close(s.readDone)
+	defer pr.Close()
+	br := bufio.NewReaderSize(pr, 1<<16)
 	for {
 		line, err := br.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
@@ -143,10 +152,16 @@ func (s *stdio) read(r io.Reader) {
 			break
 		}
 	}
-	_ = syscall.Kill(-s.cmd.Process.Pid, syscall.SIGTERM)
+	select {
+	case <-s.exited:
+	default:
+		if s.cmd.Process != nil {
+			_ = syscall.Kill(-s.cmd.Process.Pid, syscall.SIGTERM)
+		}
+	}
 }
 
-func (s *stdio) wait() {
+func (s *stdio) wait(pr *os.File) {
 	werr := s.cmd.Wait()
 	dead := errors.New("the server exited")
 	if werr != nil {
@@ -163,6 +178,11 @@ func (s *stdio) wait() {
 	}
 	s.mu.Unlock()
 	close(s.exited)
+	select {
+	case <-s.readDone:
+	case <-time.After(100 * time.Millisecond):
+		_ = pr.Close()
+	}
 }
 
 func lastLine(s string) string {
@@ -180,7 +200,7 @@ func (s *stdio) handle(m message) {
 			reply["error"] = rpcError{Code: -32601, Message: "method not supported by waffle"}
 		}
 		b, _ := json.Marshal(reply)
-		_ = s.write(b)
+		go func() { _ = s.write(b) }()
 	case m.Method != "":
 	default:
 		var id int64
@@ -345,12 +365,19 @@ func (h *httpConn) call(ctx context.Context, method string, params, out any) err
 	}
 	defer resp.Body.Close()
 	want, _ := json.Marshal(id)
-	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+	if !strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
 		var m message
 		if err := json.NewDecoder(resp.Body).Decode(&m); err != nil {
 			return fmt.Errorf("bad response: %w", err)
 		}
 		return decodeResult(m, out)
+	}
+	parseEvent := func(raw string) (bool, error) {
+		var m message
+		if json.Unmarshal([]byte(raw), &m) == nil && m.Method == "" && bytes.Equal(m.ID, want) {
+			return true, decodeResult(m, out)
+		}
+		return false, nil
 	}
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 0, 1<<16), 1<<24)
@@ -358,17 +385,24 @@ func (h *httpConn) call(ctx context.Context, method string, params, out any) err
 	for sc.Scan() {
 		line := sc.Text()
 		if v, ok := strings.CutPrefix(line, "data:"); ok {
+			if data.Len() > 0 {
+				data.WriteByte('\n')
+			}
 			data.WriteString(strings.TrimPrefix(v, " "))
 			continue
 		}
 		if line != "" || data.Len() == 0 {
 			continue
 		}
-		var m message
 		raw := data.String()
 		data.Reset()
-		if json.Unmarshal([]byte(raw), &m) == nil && m.Method == "" && bytes.Equal(m.ID, want) {
-			return decodeResult(m, out)
+		if matched, err := parseEvent(raw); matched {
+			return err
+		}
+	}
+	if data.Len() > 0 {
+		if matched, err := parseEvent(data.String()); matched {
+			return err
 		}
 	}
 	if err := sc.Err(); err != nil {

@@ -10,7 +10,6 @@ import (
 type SkillInfo struct {
 	Name        string
 	Description string
-	Dir         string
 }
 
 type Skills interface {

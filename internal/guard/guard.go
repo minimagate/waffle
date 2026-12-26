@@ -43,13 +43,9 @@ func (c Call) Command() string {
 func (c Call) Path() string {
 	var in struct {
 		Path string `json:"path"`
-		URL  string `json:"url"`
 	}
 	_ = json.Unmarshal(c.Args, &in)
-	if in.Path != "" {
-		return in.Path
-	}
-	return in.URL
+	return in.Path
 }
 
 func (c Call) URL() string {
@@ -101,7 +97,7 @@ type trustFile struct {
 func New(cfg config.Guard, repo string, judge *Judge) *Guard {
 	g := &Guard{cfg: cfg, judge: judge}
 	for _, a := range cfg.Allow {
-		if strings.ContainsAny(a, " \t") || a == "*" || a == "bash" {
+		if strings.ContainsAny(a, " \t") || strings.Trim(a, "*") == "" || a == "bash" {
 			g.Warnings = append(g.Warnings, fmt.Sprintf("guard: allow entry %q ignored: allow names external tools; every command goes to the judge", a))
 			continue
 		}
@@ -109,20 +105,16 @@ func New(cfg config.Guard, repo string, judge *Judge) *Guard {
 	}
 	g.trustPath = filepath.Join(config.DataDir(), "trust", repo+".toml")
 	g.trust = g.loadTrust()
-	g.protected = []string{
-		filepath.Dir(config.GlobalPath()),
-		filepath.Join(config.DataDir(), "trust"),
+	for _, pr := range []string{filepath.Dir(config.GlobalPath()), filepath.Join(config.DataDir(), "trust")} {
+		g.protected = append(g.protected, pr)
+		if rp := realPath(pr); rp != pr && !slices.Contains(g.protected, rp) {
+			g.protected = append(g.protected, rp)
+		}
 	}
 	return g
 }
 
 func (g *Guard) TrustPath() string { return g.trustPath }
-
-func (g *Guard) Trust() []string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return append([]string(nil), g.trust...)
-}
 
 func (g *Guard) loadTrust() []string {
 	var tf trustFile
@@ -370,9 +362,32 @@ func userGave(raw string, messages []string) bool {
 		return false
 	}
 	for _, m := range messages {
-		if strings.Contains(m, raw) {
-			return true
+		start := 0
+		for {
+			i := strings.Index(m[start:], raw)
+			if i < 0 {
+				break
+			}
+			end := start + i + len(raw)
+			if urlEndsAt(m, end) {
+				return true
+			}
+			start += i + 1
 		}
+	}
+	return false
+}
+
+func urlEndsAt(s string, i int) bool {
+	if i >= len(s) {
+		return true
+	}
+	c := s[i]
+	if strings.ContainsRune(" \t\r\n\"')]>`,;", rune(c)) {
+		return true
+	}
+	if c == '.' {
+		return i+1 >= len(s) || strings.ContainsRune(" \t\r\n\"')]>`,;", rune(s[i+1]))
 	}
 	return false
 }
@@ -401,7 +416,7 @@ func isASCII(s string) bool {
 
 func (g *Guard) matchTool(name string) bool {
 	for _, p := range g.allow {
-		if p == name || (strings.Contains(p, "*") && !strings.Contains(p, " ") && wildcard(p, name)) {
+		if p == name || (strings.Contains(p, "*") && wildcard(p, name)) {
 			return true
 		}
 	}

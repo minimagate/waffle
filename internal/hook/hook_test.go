@@ -61,3 +61,25 @@ func TestStuckHooksStop(t *testing.T) {
 		t.Fatalf("cancel took %s: %+v", took, out)
 	}
 }
+
+func TestHookGlobWarningAndCancelStopsChain(t *testing.T) {
+	h, warn := New([]config.Hook{
+		{Event: "before_tool", Tools: []string{"[bad"}, Command: "true"},
+		{Event: "after_tool", Command: "echo one; sleep 2"},
+		{Event: "after_tool", Command: "echo two"},
+	})
+	if len(warn) != 1 || !strings.Contains(warn[0], "invalid tool pattern") {
+		t.Fatalf("warnings %v", warn)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	out := h.Run(ctx, Payload{Event: AfterTool, Cwd: t.TempDir()})
+	if strings.Contains(out.Context, "two") {
+		t.Fatalf("second hook ran after cancel: %+v", out)
+	}
+	h2, _ := New([]config.Hook{{Event: "after_tool", Command: "yes 1234567890 | head -c 500000; exit 2"}})
+	out2 := h2.Run(context.Background(), Payload{Event: AfterTool, Cwd: t.TempDir()})
+	if len([]rune(out2.Feedback)) > maxOutput {
+		t.Fatalf("hook output exceeded maxOutput: %d", len([]rune(out2.Feedback)))
+	}
+}

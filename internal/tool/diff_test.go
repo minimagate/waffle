@@ -8,4 +8,7 @@ func TestDiffRemovalsFirst(t *testing.T) {
 	if got != want {
 		t.Fatalf("got\n%q\nwant\n%q", got, want)
 	}
+	if got := diff("same\nline\n", "same\nline\n"); got != "" {
+		t.Fatalf("identical diff should be empty, got %q", got)
+	}
 }

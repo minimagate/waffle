@@ -74,8 +74,11 @@ func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 			Image: &model.Block{Type: model.Image, MediaType: mt, Data: base64.StdEncoding.EncodeToString(b), Path: path}}
 	}
 	if st.Size() > maxWhole {
-		env.MarkRead(path)
-		return readLines(path, in.Offset, in.Limit)
+		res := readLines(ctx, path, in.Offset, in.Limit)
+		if !res.IsError {
+			env.MarkRead(path)
+		}
+		return res
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -123,7 +126,7 @@ const (
 	maxWhole = 8 << 20
 )
 
-func readLines(path string, offset, limit int) Result {
+func readLines(ctx context.Context, path string, offset, limit int) Result {
 	f, err := os.Open(path)
 	if err != nil {
 		return Errorf("%v", err)
@@ -145,8 +148,14 @@ func readLines(path string, offset, limit int) Result {
 	var sb strings.Builder
 	line := 0
 	for {
+		if ctx.Err() != nil {
+			return Errorf("cancelled")
+		}
 		l, err := r.ReadString('\n')
 		if l == "" && err != nil {
+			if err != io.EOF {
+				return Errorf("%v", err)
+			}
 			break
 		}
 		line++
@@ -162,6 +171,9 @@ func readLines(path string, offset, limit int) Result {
 			fmt.Fprintf(&sb, "%6d\t%s\n", line, l)
 		}
 		if err != nil {
+			if err != io.EOF {
+				return Errorf("%v", err)
+			}
 			break
 		}
 	}
@@ -208,6 +220,9 @@ func (WriteTool) Run(ctx context.Context, env *Env, input json.RawMessage) Resul
 	}
 	env.MarkRead(path)
 	n := strings.Count(in.Content, "\n")
+	if in.Content != "" && !strings.HasSuffix(in.Content, "\n") {
+		n++
+	}
 	verb := "Created"
 	if old != nil {
 		verb = "Wrote"
@@ -237,11 +252,18 @@ func (EditTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		return Errorf("%v", err)
 	}
 	path := env.Abs(in.Path)
-	b, err := os.ReadFile(path)
+	st, err := os.Stat(path)
 	if err != nil {
 		return Errorf("%v", err)
 	}
+	if !st.Mode().IsRegular() {
+		return Errorf("%s is not a regular file", path)
+	}
 	if err := env.CheckFresh(path); err != nil {
+		return Errorf("%v", err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
 		return Errorf("%v", err)
 	}
 	if in.Old == in.New {
@@ -308,13 +330,17 @@ func (GlobTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	if in.Path != "" {
 		root = env.Abs(in.Path)
 	}
+	if _, err := os.Stat(root); err != nil {
+		return Errorf("%v", err)
+	}
 	pat := in.Pattern
 	if filepath.IsAbs(pat) {
 		rel, err := filepath.Rel(root, pat)
-		if err == nil && !strings.HasPrefix(rel, "..") {
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			pat = rel
 		}
 	}
+	alts := expandBraces(pat)
 	type hit struct {
 		path string
 		mod  int64
@@ -334,10 +360,13 @@ func (GlobTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
-		if match(pat, filepath.ToSlash(rel)) {
-			info, err := d.Info()
-			if err == nil {
-				hits = append(hits, hit{p, info.ModTime().UnixNano()})
+		slash := filepath.ToSlash(rel)
+		for _, alt := range alts {
+			if matchParts(strings.Split(alt, "/"), strings.Split(slash, "/")) {
+				if info, err := d.Info(); err == nil {
+					hits = append(hits, hit{p, info.ModTime().UnixNano()})
+				}
+				break
 			}
 		}
 		if len(hits) > 5000 {
@@ -357,16 +386,7 @@ func (GlobTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		}
 		sb.WriteString(h.path + "\n")
 	}
-	return Result{Content: sb.String()}
-}
-
-func match(pattern, path string) bool {
-	for _, alt := range expandBraces(pattern) {
-		if matchParts(strings.Split(alt, "/"), strings.Split(path, "/")) {
-			return true
-		}
-	}
-	return false
+	return Result{Content: Clip(sb.String())}
 }
 
 func expandBraces(p string) []string {
@@ -454,26 +474,33 @@ func (GrepTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		if in.IgnoreCase {
 			args = append(args, "-i")
 		}
+		if in.Context > 0 {
+			args = append(args, fmt.Sprintf("-C%d", in.Context))
+		}
 		if in.FilesOnly {
 			args = append(args, "-l")
 		}
 		if in.Glob != "" {
 			args = append(args, "--include="+in.Glob)
 		}
-		args = append(args, "-e", in.Pattern, target)
+		args = append(args, "-e", in.Pattern, "--", target)
 		cmd = exec.CommandContext(ctx, "grep", args...)
 	}
-	out, err := cmd.Output()
+	var out capped
+	var stderr capped
+	cmd.Stdout = &out
+	cmd.Stderr = &stderr
+	err := cmd.Run()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 1 {
 			return Result{Content: "No matches."}
 		}
-		if ee, ok := err.(*exec.ExitError); ok {
-			return Errorf("%s", strings.TrimSpace(string(ee.Stderr)))
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return Errorf("%s", msg)
 		}
 		return Errorf("%v", err)
 	}
-	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(out.String(), "\n"), "\n")
 	if len(lines) > 400 {
 		extra := len(lines) - 400
 		lines = append(lines[:400], fmt.Sprintf("(%d more lines; narrow the search)", extra))

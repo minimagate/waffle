@@ -263,3 +263,37 @@ func TestRulesStayOneLine(t *testing.T) {
 		t.Errorf("a rule opened its own section:\n%s", r)
 	}
 }
+
+func TestGuardHardening(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WAFFLE_DATA", filepath.Join(dir, "data"))
+	repo := filepath.Join(dir, "repo")
+	_ = os.MkdirAll(repo, 0o755)
+	gcfg := config.Default().Guard
+	gcfg.Allow = []string{"**"}
+	g := New(gcfg, "repo", nil)
+	if len(g.Warnings) != 1 {
+		t.Fatalf("expected ** allow warning, got %v", g.Warnings)
+	}
+	gc := Context{Cwd: repo, Root: repo, Git: true, UserMessages: []string{"check https://example.com/docs"}}
+	if d := g.Check(context.Background(), Auto, call("web_fetch", tool.Read, map[string]any{"url": "https://example.co"}), gc); d.Allow {
+		t.Fatalf("lookalike URL prefix bypassed judge: %+v", d)
+	}
+	for _, cmd := range []string{"(sudo rm -rf /tmp/x)", "echo $(sudo id)"} {
+		if d := g.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.By != "deny" {
+			t.Errorf("%q should be denied: %+v", cmd, d)
+		}
+	}
+	if d := g.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": "cp a.{go,ts} b/"}), gc); d.By != "judge" {
+		t.Errorf("brace expansion should reach judge: %+v", d)
+	}
+	realCfg := filepath.Join(dir, "realcfg")
+	linkCfg := filepath.Join(dir, "linkcfg")
+	_ = os.MkdirAll(realCfg, 0o755)
+	_ = os.Symlink(realCfg, linkCfg)
+	t.Setenv("XDG_CONFIG_HOME", linkCfg)
+	g2 := New(config.Default().Guard, "repo", nil)
+	if !touchesProtected("echo x >> "+realPath(realCfg)+"/waffle/config.toml", g2.protected) {
+		t.Fatal("symlinked protected dir missed")
+	}
+}
