@@ -1,0 +1,73 @@
+# Changelog
+
+Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
+
+## 0.10.0-beta.1
+
+The first beta of 0.10.0. Waffle itself behaves as in 0.9.4; this release packages it.
+
+- `scripts/release` checks the tree, vets and tests it, then builds stripped binaries for macOS and Linux on arm64 and amd64 into `dist/<version>/`, as tarballs with `SHA256SUMS`.
+- The README says how to install Waffle and which keys the defaults need.
+- This changelog.
+
+## 0.9.4
+
+Strings are a copper bourbon and numbers, constants and decorators a dark red, so the warm tokens stop reading as one orange.
+
+## 0.9.3
+
+The palette is gold, orange, bourbon and a deeper blue; pink is gone.
+
+## 0.9.2
+
+Diff line backgrounds are faint, so the syntax colours carry the diff.
+
+## 0.9.1
+
+`recall` with no query lists the latest work in the repo.
+
+## 0.9.0
+
+- Subagents and background commands are jobs with ids such as `scout-1`: the `jobs` tool, `/jobs` and `/stop` list them, send a running agent a correction, wake a finished one with a follow-up, or stop them.
+- The `recall` tool searches every note, the whole journal and earlier conversations in the repo.
+- Reflection also runs when a long session compacts.
+
+## 0.8.5
+
+The same colours, listed in one order by role in `palette.go`.
+
+## 0.8.4
+
+Added and removed diff lines use vivid colours on deep tints, at the same saturation as the rest of the palette.
+
+## 0.8.3
+
+Every hue shares the accent's lightness and saturation in OKLCH, around a deep blue with gold and bourbon. The user mark is a diamond and agent replies start with an arrow, so a message and an action are told apart.
+
+## 0.8.2
+
+Every colour lives in `palette.go`, dark and light, and a waffle syntax style replaces monokai.
+
+## 0.8.1
+
+Skills, agents and commands are read from `~/.waffle` by default and linked skill folders are followed. Every prompt lives in `internal/prompt` around one lean, warm character with no emoji, em dashes or other tells of AI writing, and `docs/` describes each subsystem.
+
+## 0.7.0
+
+The agent tool takes the agents' real names, forgiving case, and no subagent can touch memory. Waffle gets its character: a cozy, chill coworker who is very good with code.
+
+## 0.6.0
+
+Jev judges every shell command; the hand-written list of read-only commands is gone. Code checks only what can block: deny rules, Waffle's own files and the length limit. Writes skip the judge only inside a real git repository, on paths resolved through every symlink.
+
+## 0.5.0
+
+The beta. Jev, a decision model on OpenRouter, becomes the judge, with the fallback tier behind it and a block when both fail. Six adversarial review rounds close dozens of ways around the guard, and the engine survives cut streams, stuck hooks, dying MCP servers, concurrent memory writers and crashes mid-write.
+
+## 0.4.0
+
+The harness is tested end to end against `internal/fake`. Memory gains a journal and a reflection that runs after each session, and compaction prunes old tool outputs before it summarizes.
+
+## 0.3.0
+
+`/waffle` sets a repository up and writes `WAFFLE.md`. Diffs are syntax highlighted, replies stream paragraph by paragraph, and Waffle checks in while it works.

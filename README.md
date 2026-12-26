@@ -28,6 +28,16 @@ A tool's **effect** is all the turn and the guard need: `read` runs in parallel 
 
 The **judge** is Jev, a decision model on OpenRouter (`OPENROUTER_API_KEY`): one call of about 250ms and a few hundredths of a cent, which returns how likely the call is to be fine and, when it is not, the block rule it breaks. That rule is the reason the agent sees. Jev sees your messages, the agent's earlier calls and the call itself, never tool output. Without a key, or when Jev fails, the `fallback` tier judges instead; when both fail, the call is blocked.
 
+## Install
+
+Waffle runs on macOS and Linux and builds with Go 1.27.5 or later. From a checkout, `go install ./cmd/waffle` installs it; `scripts/release` vets and tests the tree, then builds tarballs for macOS and Linux on arm64 and amd64 into `dist/<version>/` with their `SHA256SUMS`. `waffle -version` prints the version, and [CHANGELOG.md](CHANGELOG.md) lists what changed.
+
+The defaults read three keys from the environment:
+
+- `OPENCODE_API_KEY` for the butter, caramel and maple tiers on OpenCode Go. On macOS the Keychain item `opencode-go` is tried first.
+- `OPENROUTER_API_KEY` for Jev, the judge. Without it the fallback tier judges.
+- `PARALLEL_API_KEY` for web search.
+
 ## Using it
 
 - `waffle` opens the TUI; `waffle -p "task"` runs one turn headless; `-c` continues, `-r id` resumes.
