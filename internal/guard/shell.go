@@ -266,7 +266,6 @@ var readOnlySub = map[string]map[string]bool{
 		"blame": true, "describe": true, "shortlog": true, "reflog": true, "grep": true, "ls-tree": true,
 		"cat-file": true, "merge-base": true, "rev-list": true, "whatchanged": true, "worktree": false},
 	"go":    {"version": true, "env": true, "list": true, "doc": true, "vet": true},
-	"cargo": {"metadata": true},
 	"npm":   {"ls": true, "list": true},
 	"gh":    {"status": true},
 	"brew":  {"list": true},
@@ -318,7 +317,7 @@ func IsReadOnly(p Part) bool {
 	if subs, ok := readOnlySub[name]; ok {
 		return subs[firstNonFlag(args)]
 	}
-	if len(args) == 1 && !strings.ContainsRune(name, '/') && (args[0] == "--version" || args[0] == "-v" || args[0] == "-V" || args[0] == "--help") {
+	if len(args) == 1 && !strings.ContainsRune(name, '/') && (args[0] == "--version" || args[0] == "--help") {
 		return true
 	}
 	return false

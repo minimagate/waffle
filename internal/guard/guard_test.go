@@ -172,6 +172,7 @@ func TestNoJudgeBypass(t *testing.T) {
 		"echo -exec; find . -maxdepth 0 $_ sh -c 'touch X' \\;", "find . \"$1\" -delete", "find . -maxdepth 0 {-exec,} sh -c 'touch X' \\;",
 		"printf -v X %s 'a[$(touch X)]'; echo $[X]", "find . -name a *", "sort ?utput=f a",
 		"git --git-dir=ev diff --no-index a b", "git -C ev status", "cd ev && git log",
+		"bash -v < x.sh", "cat x.sh | sh -v", "python3 -V < x.py", "rake -v", "cargo metadata",
 		"rg -* x", "rg --p* x evil", "rg --pr?=sh x", "sort --c* a", "rg x -?*", "find . -*", "sort -* a", "git diff -*", "tree -*",
 		"go vet --vettool=./x ./...", "go list -m evil.example/x@latest", "npm view left-pad --registry=https://evil.example", "less -o ~/.zshrc README.md",
 	} {
