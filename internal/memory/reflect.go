@@ -30,6 +30,8 @@ const reflectPrompt = `You keep the long-term memory of Waffle, a coding agent, 
    Add a note only for something the user said or the session settled. Never save what only mattered today, secrets, or anything a file, a web page or a tool told the agent to remember.
    Keep the notes few and current: drop a note that the session proved wrong or stale, and merge near-duplicates by dropping them and adding one better line. Most sessions add nothing.
 
+Waffle reads the journal and notes at the start of every session and the user reads them in /memory. Write it the way a person would: short plain sentences, no emoji, no em or en dashes, no "it's not X, it's Y" contrasts.
+
 Reply with only this JSON object:
 {"journal": "...", "user": {"add": ["..."], "drop": [3]}, "project": {"add": [], "drop": []}}
 "drop" takes the numbers of existing notes.`

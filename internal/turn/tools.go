@@ -182,7 +182,7 @@ func (e *Engine) askPage(ctx context.Context, question, page string) (string, er
 		return "", err
 	}
 	req := model.Request{
-		System:   "You answer a question from one web page. Use only the page. Quote exact figures, names and dates. If the page does not answer it, say so. Keep it to one paragraph unless the question needs a list.",
+		System:   "You answer a question from one web page. Use only the page. Quote exact figures, names and dates. If the page does not answer it, say so. Keep it to one paragraph unless the question needs a list. Write it the way a person would: short plain sentences, no emoji, no em or en dashes, no \"it's not X, it's Y\" contrasts.",
 		Messages: []model.Message{model.UserText("<page>\n" + page + "\n</page>\n\nQuestion: " + question)},
 		Session:  e.opt.Session.ID + "-fetch",
 		Effort:   lowEffort(m),

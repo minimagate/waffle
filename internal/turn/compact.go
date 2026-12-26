@@ -25,7 +25,7 @@ Write, in this order:
 4. The current state: what works, what is broken, what was happening at the end.
 5. The next step.
 
-Be concrete and dense. No preamble.`
+Be concrete and dense, with no preamble. The agent will pick up the style of what you write, so write it the way a person would: short plain sentences, no emoji, no em or en dashes, no "it's not X, it's Y" contrasts.`
 
 const (
 	tailShare    = 4
