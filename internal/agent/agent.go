@@ -161,6 +161,14 @@ func (c *Catalog) List() []Definition {
 	return out
 }
 
+func DisplayName(name string) string {
+	r := []rune(strings.NewReplacer("-", " ", "_", " ").Replace(name))
+	if len(r) == 0 {
+		return name
+	}
+	return strings.ToUpper(string(r[0])) + string(r[1:])
+}
+
 func (d Definition) ModelName() string {
 	if d.Model == "" {
 		return DefaultModel
@@ -168,9 +176,13 @@ func (d Definition) ModelName() string {
 	return d.Model
 }
 
-func (d Definition) Prompt(k *knowledge.Knowledge) string {
+func (d Definition) Prompt(k *knowledge.Knowledge, scratch string) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Working directory: %s. Use paths relative to it or absolute paths under it.\n\n", k.Repo.Root)
+	fmt.Fprintf(&sb, "Working directory: %s. Use paths relative to it or absolute paths under it.\n%s\n", k.Repo.Root, knowledge.Today())
+	if scratch != "" {
+		fmt.Fprintf(&sb, "Scratchpad: %s, shared with the main agent. Write there freely to try code or keep long output, instead of /tmp or the repository.\n", scratch)
+	}
+	sb.WriteString("\n")
 	sb.WriteString(d.Body)
 	for _, s := range d.Skills {
 		if body := k.Body(s); body != "" {
@@ -180,6 +192,10 @@ func (d Definition) Prompt(k *knowledge.Knowledge) string {
 	if k.RepoDoc != "" {
 		fmt.Fprintf(&sb, "\n\n<instructions scope=\"repository\" file=%q>\n%s\n</instructions>", k.RepoFile, k.RepoDoc)
 	}
-	sb.WriteString("\n\nYou run inside waffle in auto mode: a guard checks your actions; if it blocks one, do not work around it. Your final message is the only thing returned to the caller: make it complete and self-contained.")
+	sb.WriteString(`
+
+You are working for Waffle, the main agent in the user's terminal, which handed you this task. You run in auto mode: there are no permission prompts, and a guard checks every action; if it blocks one, do not work around it, say so in your report.
+
+Nobody reads your messages between tool calls, so work without commentary. Your final message is the only thing Waffle receives: make it complete and self-contained. Lead with the answer, point to code as path:line, quote only the lines that matter, and say what you did not check or could not find. Never invent results. Keep it plain and warm in tone but terse: no greeting, no filler, no recap of the task.`)
 	return sb.String()
 }

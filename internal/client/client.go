@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/michelangelogubinelli/waffle/internal/model"
@@ -20,6 +21,7 @@ const (
 	ToolStart      Kind = "tool.start"
 	ToolEnd        Kind = "tool.end"
 	CallBlocked    Kind = "call.blocked"
+	Steered        Kind = "steered"
 	AgentStart     Kind = "agent.start"
 	AgentEnd       Kind = "agent.end"
 	UsageUpdate    Kind = "usage"
@@ -54,6 +56,7 @@ type Usage struct {
 type Event struct {
 	Kind   Kind
 	Agent  string
+	Title  string
 	Text   string
 	Call   *Call
 	Result *Result
@@ -89,7 +92,7 @@ type Input struct {
 	Agent   string
 }
 
-var Commands = []string{"/model", "/compact", "/tree", "/fork", "/rewind", "/resume", "/new", "/trust", "/help", "/exit"}
+var Commands = []string{"/model", "/compact", "/tree", "/fork", "/rewind", "/resume", "/new", "/copy", "/memory", "/tools", "/trust", "/help", "/exit"}
 
 func Parse(text, cwd string) Input {
 	trimmed := strings.TrimSpace(text)
@@ -199,9 +202,33 @@ func Summary(name string, args json.RawMessage) string {
 	case "skill_list":
 		s = get("query")
 	case "agent":
-		s = "@" + get("name") + " " + get("task")
+		s = "@" + get("name") + " " + get("description")
+	case "memory":
+		s = get("action") + " " + get("text")
+	case "todo":
+		var in struct {
+			Items []struct{ Status string } `json:"items"`
+		}
+		_ = json.Unmarshal(args, &in)
+		done := 0
+		for _, it := range in.Items {
+			if it.Status == "done" {
+				done++
+			}
+		}
+		s = fmt.Sprintf("%d of %d done", done, len(in.Items))
 	default:
-		s = string(args)
+		var parts []string
+		for _, v := range m {
+			if t, ok := v.(string); ok && t != "" {
+				parts = append(parts, t)
+			}
+		}
+		sort.Strings(parts)
+		s = strings.Join(parts, " · ")
+		if s == "" && len(m) > 0 {
+			s = string(args)
+		}
 	}
 	s = strings.Join(strings.Fields(s), " ")
 	return s

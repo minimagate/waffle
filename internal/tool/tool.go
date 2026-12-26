@@ -53,7 +53,10 @@ type Skills interface {
 	Load(name string) (body string, dir string, err error)
 }
 
-type AgentRunner func(ctx context.Context, name, task string) (string, error)
+type Memory interface {
+	Remember(scope, note string) (int, error)
+	Forget(scope, text string) (int, error)
+}
 
 type Asker func(ctx context.Context, question, page string) (string, error)
 
@@ -73,7 +76,9 @@ type Env struct {
 	Snapshot  func(path string) error
 	OnBgDone  func(BackgroundDone)
 	Skills    Skills
-	RunAgent  AgentRunner
+	Memory    Memory
+	Scratch   string
+	Agent     func(ctx context.Context, input json.RawMessage) Result
 	Ask       Asker
 	Search    Searcher
 	bgCount   int
@@ -237,9 +242,20 @@ func (s *Set) Schemas() []model.ToolSchema {
 	return out
 }
 
-func All() []Tool {
+func Builtin() []Tool {
 	return []Tool{
 		ReadTool{}, GlobTool{}, GrepTool{}, WriteTool{}, EditTool{}, BashTool{},
-		SkillListTool{}, SkillLoadTool{}, WebSearchTool{}, WebFetchTool{}, AgentTool{},
+		SkillListTool{}, SkillLoadTool{}, WebSearchTool{}, WebFetchTool{}, TodoTool{}, MemoryTool{}, AgentTool{},
 	}
+}
+
+type callKey struct{}
+
+func WithCallID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, callKey{}, id)
+}
+
+func CallID(ctx context.Context) string {
+	id, _ := ctx.Value(callKey{}).(string)
+	return id
 }

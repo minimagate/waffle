@@ -114,6 +114,23 @@ func TestCheckFastPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("trusted", c, Auto, true, "trust")
+	scratch := filepath.Join(dir, "data", "sessions", "s1", "scratch")
+	gc.Scratch = scratch
+	expect("write scratch", call("write", tool.Write, map[string]any{"path": filepath.Join(scratch, "try.py")}), Auto, true, "scratch")
+	expect("write next to scratch", call("write", tool.Write, map[string]any{"path": filepath.Join(dir, "data", "sessions", "s1.jsonl")}), Auto, false, "judge")
+	ext := call("linear_create_issue", tool.Exec, map[string]any{"title": "x"})
+	expect("external", ext, Auto, false, "judge")
+	expect("external plan", ext, Plan, false, "plan")
+	if err := g.AddTrust(ext); err != nil {
+		t.Fatal(err)
+	}
+	expect("external trusted", ext, Auto, true, "trust")
+	gcfg := config.Default().Guard
+	gcfg.Allow = append(gcfg.Allow, "github_*")
+	ga := New(gcfg, "other", nil)
+	if d := ga.Check(ctx, Auto, call("github_list_prs", tool.Exec, nil), gc); !d.Allow {
+		t.Errorf("allow pattern for a tool: %+v", d)
+	}
 	g2 := New(config.Default().Guard, "repo", nil)
 	if d := g2.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "make test"}), gc); !d.Allow {
 		t.Errorf("trust should persist: %+v", d)

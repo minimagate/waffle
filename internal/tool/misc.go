@@ -83,26 +83,98 @@ type AgentTool struct{}
 func (AgentTool) Name() string   { return "agent" }
 func (AgentTool) Effect() Effect { return Agent }
 func (AgentTool) Description() string {
-	return "Run a subagent by name with a self-contained task. It works on its own and only its final answer comes back. Give it every fact it needs: it does not see this conversation unless it is a fork."
+	return "Send a subagent off with a self-contained task. In the interactive app it runs in the background: this call returns at once, and its final answer comes to you as a message when it finishes. Give it every fact it needs: it does not see this conversation unless it is a fork."
 }
 func (AgentTool) Schema() json.RawMessage {
-	return Schema(`"name":{"type":"string"},"task":{"type":"string"}`, "name", "task")
+	return Schema(`"name":{"type":"string"},"description":{"type":"string","description":"What it is doing, in 3 to 6 words, shown to the user"},"task":{"type":"string"}`, "name", "description", "task")
 }
 
 func (AgentTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
+	if env.Agent == nil {
+		return Errorf("a subagent cannot start another subagent")
+	}
+	return env.Agent(ctx, input)
+}
+
+type TodoItem struct {
+	Text   string `json:"text"`
+	Status string `json:"status"`
+}
+
+type TodoTool struct{}
+
+func (TodoTool) Name() string   { return "todo" }
+func (TodoTool) Effect() Effect { return Read }
+func (TodoTool) Description() string {
+	return "Keep a short checklist for work of three or more steps; the user sees it. Send the whole list every time, with exactly one item active while you work and items marked done as soon as they are. Skip it for quick tasks."
+}
+func (TodoTool) Schema() json.RawMessage {
+	return Schema(`"items":{"type":"array","items":{"type":"object","properties":{"text":{"type":"string"},"status":{"type":"string","enum":["pending","active","done"]}},"required":["text","status"],"additionalProperties":false}}`, "items")
+}
+
+func (TodoTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	var in struct {
-		Name string `json:"name"`
-		Task string `json:"task"`
+		Items []TodoItem `json:"items"`
 	}
 	if err := decode(input, &in); err != nil {
 		return Errorf("%v", err)
 	}
-	if env.RunAgent == nil {
-		return Errorf("subagents are not available here")
+	done := 0
+	for _, it := range in.Items {
+		switch it.Status {
+		case "done":
+			done++
+		case "pending", "active":
+		default:
+			return Errorf("item %q: status must be pending, active or done", it.Text)
+		}
 	}
-	out, err := env.RunAgent(ctx, in.Name, in.Task)
-	if err != nil {
+	return Result{Content: fmt.Sprintf("Checklist updated: %d of %d done.", done, len(in.Items))}
+}
+
+type MemoryTool struct{}
+
+func (MemoryTool) Name() string   { return "memory" }
+func (MemoryTool) Effect() Effect { return Read }
+func (MemoryTool) Description() string {
+	return "Keep your memory across sessions. remember saves one short line; forget removes every note containing the text. Scope user is about the person and how they work; project is about this repository."
+}
+func (MemoryTool) Schema() json.RawMessage {
+	return Schema(`"action":{"type":"string","enum":["remember","forget"]},"scope":{"type":"string","enum":["user","project"]},"text":{"type":"string"}`, "action", "scope", "text")
+}
+
+func (MemoryTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
+	var in struct {
+		Action string `json:"action"`
+		Scope  string `json:"scope"`
+		Text   string `json:"text"`
+	}
+	if err := decode(input, &in); err != nil {
 		return Errorf("%v", err)
 	}
-	return Result{Content: Clip(out)}
+	if env.Memory == nil {
+		return Errorf("memory is not available here")
+	}
+	switch in.Action {
+	case "remember":
+		n, err := env.Memory.Remember(in.Scope, in.Text)
+		if err != nil {
+			return Errorf("%v", err)
+		}
+		msg := fmt.Sprintf("Saved. %d notes in %s memory.", n, in.Scope)
+		if n >= 80 {
+			msg += " That is a lot: forget stale ones soon."
+		}
+		return Result{Content: msg}
+	case "forget":
+		n, err := env.Memory.Forget(in.Scope, in.Text)
+		if err != nil {
+			return Errorf("%v", err)
+		}
+		if n == 0 {
+			return Result{Content: "No note matched."}
+		}
+		return Result{Content: fmt.Sprintf("Forgot %d note(s).", n)}
+	}
+	return Errorf("action must be remember or forget")
 }

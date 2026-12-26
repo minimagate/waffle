@@ -1,0 +1,171 @@
+package hook
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/michelangelogubinelli/waffle/internal/config"
+)
+
+type Event string
+
+const (
+	SessionStart Event = "session_start"
+	BeforeTool   Event = "before_tool"
+	AfterTool    Event = "after_tool"
+	TurnEnd      Event = "turn_end"
+)
+
+const defaultTimeout = 60 * time.Second
+
+type Payload struct {
+	Event   Event           `json:"event"`
+	Session string          `json:"session"`
+	Cwd     string          `json:"cwd"`
+	Agent   string          `json:"agent,omitempty"`
+	Tool    string          `json:"tool,omitempty"`
+	Args    json.RawMessage `json:"args,omitempty"`
+	Result  string          `json:"result,omitempty"`
+	Failed  bool            `json:"failed,omitempty"`
+	Reply   string          `json:"reply,omitempty"`
+}
+
+type Outcome struct {
+	Context  string
+	Feedback string
+	Errors   []string
+}
+
+type Hooks struct {
+	list []config.Hook
+}
+
+func New(list []config.Hook) (*Hooks, []string) {
+	h := &Hooks{}
+	var warnings []string
+	for _, c := range list {
+		switch Event(c.Event) {
+		case SessionStart, BeforeTool, AfterTool, TurnEnd:
+		default:
+			warnings = append(warnings, fmt.Sprintf("hook %q: event must be session_start, before_tool, after_tool or turn_end", c.Command))
+			continue
+		}
+		if strings.TrimSpace(c.Command) == "" {
+			warnings = append(warnings, fmt.Sprintf("hook on %s: command is empty", c.Event))
+			continue
+		}
+		h.list = append(h.list, c)
+	}
+	return h, warnings
+}
+
+func (h *Hooks) Has(ev Event) bool {
+	if h == nil {
+		return false
+	}
+	for _, c := range h.list {
+		if Event(c.Event) == ev {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Hooks) Run(ctx context.Context, p Payload) Outcome {
+	var out Outcome
+	if h == nil {
+		return out
+	}
+	var ctxs, feedback []string
+	for _, c := range h.list {
+		if Event(c.Event) != p.Event || !matches(c.Tools, p.Tool) {
+			continue
+		}
+		text, code, err := run(ctx, c, p)
+		switch {
+		case err != nil:
+			out.Errors = append(out.Errors, fmt.Sprintf("hook %q: %v", clip(c.Command, 60), err))
+		case code == 0:
+			if text != "" {
+				ctxs = append(ctxs, text)
+			}
+		case code == 2:
+			if text == "" {
+				text = "(the hook gave no reason)"
+			}
+			feedback = append(feedback, text)
+		default:
+			msg := fmt.Sprintf("hook %q exited %d", clip(c.Command, 60), code)
+			if text != "" {
+				msg += ": " + clip(text, 300)
+			}
+			out.Errors = append(out.Errors, msg)
+		}
+	}
+	out.Context = strings.Join(ctxs, "\n\n")
+	out.Feedback = strings.Join(feedback, "\n\n")
+	return out
+}
+
+func matches(patterns []string, name string) bool {
+	if len(patterns) == 0 {
+		return true
+	}
+	for _, p := range patterns {
+		if ok, _ := filepath.Match(p, name); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func run(ctx context.Context, c config.Hook, p Payload) (string, int, error) {
+	timeout := defaultTimeout
+	if c.Timeout > 0 {
+		timeout = time.Duration(c.Timeout) * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	in, _ := json.Marshal(p)
+	cmd := exec.CommandContext(ctx, "sh", "-c", c.Command)
+	cmd.Dir = p.Cwd
+	cmd.Stdin = bytes.NewReader(in)
+	cmd.Env = append(os.Environ(), "WAFFLE_EVENT="+string(p.Event), "WAFFLE_SESSION="+p.Session, "WAFFLE_TOOL="+p.Tool, "WAFFLE_PATH="+argPath(p.Args))
+	var buf bytes.Buffer
+	cmd.Stdout = &buf
+	cmd.Stderr = &buf
+	err := cmd.Run()
+	text := strings.TrimSpace(buf.String())
+	if ctx.Err() == context.DeadlineExceeded {
+		return text, -1, fmt.Errorf("timed out after %s", timeout)
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return text, exit.ExitCode(), nil
+	}
+	return text, 0, err
+}
+
+func argPath(args json.RawMessage) string {
+	var in struct {
+		Path string `json:"path"`
+	}
+	_ = json.Unmarshal(args, &in)
+	return in.Path
+}
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}

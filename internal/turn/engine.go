@@ -2,8 +2,10 @@ package turn
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -14,7 +16,9 @@ import (
 	"github.com/michelangelogubinelli/waffle/internal/client"
 	"github.com/michelangelogubinelli/waffle/internal/config"
 	"github.com/michelangelogubinelli/waffle/internal/guard"
+	"github.com/michelangelogubinelli/waffle/internal/hook"
 	"github.com/michelangelogubinelli/waffle/internal/knowledge"
+	"github.com/michelangelogubinelli/waffle/internal/mcp"
 	"github.com/michelangelogubinelli/waffle/internal/model"
 	"github.com/michelangelogubinelli/waffle/internal/session"
 	"github.com/michelangelogubinelli/waffle/internal/tool"
@@ -31,6 +35,8 @@ type Options struct {
 	Knowledge *knowledge.Knowledge
 	Agents    *agent.Catalog
 	Guard     *guard.Guard
+	Hooks     *hook.Hooks
+	MCP       *mcp.Hub
 	Session   *session.Session
 	Cwd       string
 	Tier      string
@@ -38,13 +44,16 @@ type Options struct {
 }
 
 type Engine struct {
-	opt    Options
-	events chan client.Event
-	prompt string
-	tools  *tool.Set
-	env    *tool.Env
+	opt      Options
+	events   chan client.Event
+	prompt   string
+	env      *tool.Env
+	scratch  string
+	warnings []string
+	external sync.Once
 
 	mu          sync.Mutex
+	tools       *tool.Set
 	model       *model.Model
 	mode        guard.Mode
 	running     bool
@@ -59,6 +68,9 @@ type Engine struct {
 	usage       client.Usage
 	done        chan struct{}
 	wg          sync.WaitGroup
+	bg          context.Context
+	stopAgents  context.CancelFunc
+	agents      sync.WaitGroup
 }
 
 func New(ctx context.Context, opt Options) (*Engine, error) {
@@ -73,17 +85,23 @@ func New(ctx context.Context, opt Options) (*Engine, error) {
 		mode:    guard.Auto,
 		blocked: map[string]guard.Call{},
 	}
+	e.bg, e.stopAgents = context.WithCancel(context.Background())
+	e.scratch = filepath.Join(opt.Session.DataDir(), "scratch")
+	if err := os.MkdirAll(e.scratch, 0o755); err != nil {
+		return nil, err
+	}
 	e.env = e.newEnv(opt.Session)
-	e.tools = tool.NewSet(tool.All()...)
+	e.env.Agent = e.spawn
+	e.tools = tool.NewSet(tool.Builtin()...)
 	var agents []string
 	for _, d := range opt.Agents.List() {
 		agents = append(agents, d.Name+": "+d.Description)
 	}
-	var names []string
-	for _, t := range e.tools.List() {
-		names = append(names, t.Name())
-	}
-	e.prompt = opt.Knowledge.MainPrompt(opt.Cwd, names, agents)
+	start := opt.Hooks.Run(ctx, hook.Payload{Event: hook.SessionStart, Session: opt.Session.ID, Cwd: opt.Cwd})
+	e.warnings = append(e.warnings, start.Errors...)
+	e.prompt = opt.Knowledge.MainPrompt(knowledge.Setting{
+		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Recent: recentSessions(opt.Session, opt.Cwd), Hooks: start.Context,
+	})
 	e.usage.ContextMax = m.Facts.Context
 	e.restoreUsage()
 	return e, nil
@@ -93,11 +111,101 @@ func (e *Engine) newEnv(s *session.Session) *tool.Env {
 	env := tool.NewEnv(e.opt.Cwd, e.opt.Knowledge.Repo.Root, s.DataDir())
 	env.Snapshot = s.SaveSnapshot
 	env.Skills = e.opt.Knowledge
+	env.Memory = e.opt.Knowledge.Memory
+	env.Scratch = e.scratch
 	env.Ask = e.askPage
 	key, _ := config.Key(e.opt.Config.Web.KeyEnv, e.opt.Config.Web.KeyCmd)
 	env.Search = tool.NewSearcher(e.opt.Config.Web.Search, key)
 	env.OnBgDone = e.backgroundDone
 	return env
+}
+
+func recentSessions(cur *session.Session, cwd string) []string {
+	list, err := session.List(config.DataDir(), cwd)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, s := range list {
+		if s.ID == cur.ID || s.Title == "" {
+			continue
+		}
+		out = append(out, s.Time.Local().Format("Mon 2 Jan 15:04")+": "+s.Title)
+		if len(out) == 3 {
+			break
+		}
+	}
+	return out
+}
+
+func (e *Engine) Warnings() []string { return e.warnings }
+
+func (e *Engine) Scratch() string { return e.scratch }
+
+func (e *Engine) Memory() *knowledge.Memory { return e.opt.Knowledge.Memory }
+
+func (e *Engine) Tools() []tool.Tool { return e.toolSet().List() }
+
+func (e *Engine) toolSet() *tool.Set {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.tools
+}
+
+func (e *Engine) Servers() ([]mcp.Status, bool) {
+	if e.opt.MCP == nil {
+		return nil, true
+	}
+	return e.opt.MCP.Status(), e.opt.MCP.Ready()
+}
+
+func (e *Engine) loadExternal(ctx context.Context) {
+	if e.opt.MCP == nil {
+		return
+	}
+	e.external.Do(func() {
+		quick, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		ext, err := e.opt.MCP.Wait(quick)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			e.emit(client.Event{Kind: client.Notice, Text: "waiting for MCP servers"})
+			ext, err = e.opt.MCP.Wait(ctx)
+		}
+		if err != nil {
+			return
+		}
+		for _, st := range e.opt.MCP.Status() {
+			if st.Err != nil {
+				e.emit(client.Event{Kind: client.Notice, Text: fmt.Sprintf("MCP %s: %v", st.Name, st.Err)})
+			}
+		}
+		e.mu.Lock()
+		taken := map[string]bool{}
+		for _, t := range e.tools.List() {
+			taken[t.Name()] = true
+		}
+		all := e.tools.List()
+		for _, t := range ext {
+			if !taken[t.Name()] {
+				all = append(all, t)
+				taken[t.Name()] = true
+			}
+		}
+		e.tools = tool.NewSet(all...)
+		e.mu.Unlock()
+	})
+}
+
+func (e *Engine) Commands() []knowledge.Command { return e.opt.Knowledge.Commands() }
+
+func (e *Engine) Expand(text string) (string, bool) {
+	cmd, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	for _, c := range client.Commands {
+		if c == cmd {
+			return text, false
+		}
+	}
+	return e.opt.Knowledge.Expand(text)
 }
 
 func (e *Engine) Events() <-chan client.Event { return e.events }
@@ -141,7 +249,7 @@ func (e *Engine) Queued() (steering []string, followUps []string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, b := range e.steering {
-		if b.Type == model.Text {
+		if ownText(b) {
 			steering = append(steering, b.Text)
 		}
 	}
@@ -157,11 +265,11 @@ func (e *Engine) restoreUsage() {
 			continue
 		}
 		var md session.MarkerData
-		if err := jsonUnmarshal(en.Data, &md); err != nil || md.Type != "usage" {
+		if err := json.Unmarshal(en.Data, &md); err != nil || md.Type != "usage" {
 			continue
 		}
 		var u client.Usage
-		if jsonUnmarshal([]byte(md.Text), &u) == nil {
+		if json.Unmarshal([]byte(md.Text), &u) == nil {
 			e.usage.In, e.usage.Out, e.usage.Cost = u.In, u.Out, u.Cost
 		}
 	}
@@ -201,13 +309,36 @@ func (e *Engine) FollowUp(in client.Input) {
 	e.followUps = append(e.followUps, in)
 }
 
-func (e *Engine) Cancel() {
+func ownText(b model.Block) bool {
+	return b.Type == model.Text && b.Path == "" && !strings.HasPrefix(b.Text, "<waffle>")
+}
+
+func (e *Engine) Cancel() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.cancel != nil {
 		e.cancel()
 	}
+	var back []string
+	var keep []model.Block
+	skip := false
+	for _, b := range e.steering {
+		switch {
+		case ownText(b):
+			back = append(back, b.Text)
+			skip = true
+		case skip && b.Path != "":
+		default:
+			keep = append(keep, b)
+			skip = false
+		}
+	}
+	e.steering = keep
+	for _, f := range e.followUps {
+		back = append(back, f.Text)
+	}
 	e.followUps = nil
+	return back
 }
 
 func (e *Engine) Wait() {
@@ -229,9 +360,14 @@ func (e *Engine) Wait() {
 }
 
 func (e *Engine) Close() {
+	e.stopAgents()
 	e.Cancel()
+	e.agents.Wait()
 	e.Wait()
 	e.env.StopBackground()
+	if e.opt.MCP != nil {
+		e.opt.MCP.Close()
+	}
 }
 
 func (e *Engine) startLocked(in client.Input) {
@@ -248,7 +384,11 @@ func (e *Engine) startLocked(in client.Input) {
 		e.running = false
 		e.cancel = nil
 		var next *client.Input
-		if len(e.followUps) > 0 && end != client.EndCancelled {
+		switch {
+		case end == client.EndCancelled:
+		case len(e.steering) > 0:
+			next = &client.Input{Kind: client.Message}
+		case len(e.followUps) > 0:
 			n := e.followUps[0]
 			e.followUps = e.followUps[1:]
 			next = &n
@@ -258,7 +398,7 @@ func (e *Engine) startLocked(in client.Input) {
 		close(done)
 		if next != nil {
 			e.mu.Lock()
-			if !e.running {
+			if !e.running && len(next.Blocks)+len(e.steering) > 0 {
 				e.startLocked(*next)
 			}
 			e.mu.Unlock()
@@ -306,6 +446,7 @@ func (e *Engine) guardContext(env *tool.Env, extra []string) guard.Context {
 		Remote:       repo.Remote,
 		Branch:       branch,
 		Session:      e.opt.Session.ID,
+		Scratch:      e.scratch,
 	}
 }
 
@@ -338,12 +479,12 @@ func (e *Engine) saveUsage() {
 	e.mu.Lock()
 	u := e.usage
 	e.mu.Unlock()
-	b, _ := jsonMarshal(u)
+	b, _ := json.Marshal(u)
 	_, _ = e.opt.Session.Append(session.Marker, session.MarkerData{Type: "usage", Text: string(b)})
 }
 
 func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
-	blocks := in.Blocks
+	blocks := append(e.takeSteering(), in.Blocks...)
 	if in.Agent != "" {
 		if _, ok := e.opt.Agents.Get(in.Agent); ok {
 			blocks = append(blocks, model.Block{Type: model.Text, Text: fmt.Sprintf("<waffle>The user addressed @%s: call the agent tool with name %q and the user's task, then relay its answer.</waffle>", in.Agent, in.Agent)})
@@ -354,11 +495,12 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 		return client.EndError, err
 	}
 	e.emit(client.Event{Kind: client.TurnStart, Text: in.Text})
+	e.loadExternal(ctx)
 	r := &runner{
 		e:        e,
 		sess:     e.opt.Session,
 		env:      e.env,
-		tools:    e.tools,
+		tools:    e.toolSet(),
 		system:   e.prompt,
 		getModel: e.Model,
 		main:     true,
@@ -368,12 +510,25 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 	return end, err
 }
 
-func jsonUnmarshal(b []byte, v any) error { return jsonCodec.Unmarshal(b, v) }
-func jsonMarshal(v any) ([]byte, error)   { return jsonCodec.Marshal(v) }
-
 func (e *Engine) backgroundDone(bd tool.BackgroundDone) {
 	text := fmt.Sprintf("<waffle>Background command %s finished with exit %d: %s\nOutput: %s</waffle>", bd.ID, bd.Code, bd.Command, bd.Output)
 	e.emit(client.Event{Kind: client.BackgroundDone, Text: bd.Command, Output: bd.Output, Reason: fmt.Sprintf("exit %d", bd.Code)})
+	e.deliver(text)
+}
+
+func (e *Engine) agentDone(name, answer string, err error) {
+	if e.bg.Err() != nil {
+		return
+	}
+	who := agent.DisplayName(name)
+	text := fmt.Sprintf("<waffle>%s finished:\n\n%s</waffle>", who, answer)
+	if err != nil {
+		text = fmt.Sprintf("<waffle>%s stopped: %v\n\n%s</waffle>", who, err, answer)
+	}
+	e.deliver(text)
+}
+
+func (e *Engine) deliver(text string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.running {
@@ -388,9 +543,19 @@ func (e *Engine) backgroundDone(bd tool.BackgroundDone) {
 
 func (e *Engine) takeSteering() []model.Block {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	s := e.steering
 	e.steering = nil
+	e.mu.Unlock()
+	own := 0
+	for _, b := range s {
+		if ownText(b) {
+			e.emit(client.Event{Kind: client.Steered, Text: b.Text})
+			own++
+		}
+	}
+	if own == 0 && len(s) > 0 {
+		e.emit(client.Event{Kind: client.Steered})
+	}
 	return s
 }
 
@@ -424,14 +589,14 @@ func (e *Engine) Override(always bool) error {
 			return err
 		}
 	}
-	t, ok := e.tools.Get(call.Tool)
+	t, ok := e.toolSet().Get(call.Tool)
 	if !ok {
 		return fmt.Errorf("unknown tool %s", call.Tool)
 	}
 	go func() {
 		ev := &client.Call{ID: call.ID + "-override", Name: call.Tool, Args: call.Args}
 		e.emit(client.Event{Kind: client.ToolStart, Call: ev})
-		res := t.Run(context.Background(), e.env, call.Args)
+		res := t.Run(tool.WithCallID(context.Background(), ev.ID), e.env, call.Args)
 		by := "you"
 		if always {
 			by = "you, always"

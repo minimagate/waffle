@@ -46,6 +46,28 @@ type Web struct {
 	KeyCmd string `toml:"key_cmd"`
 }
 
+type UI struct {
+	Thinking *int `toml:"thinking"`
+}
+
+type MCP struct {
+	Command []string          `toml:"command"`
+	Env     map[string]string `toml:"env"`
+	URL     string            `toml:"url"`
+	Headers map[string]string `toml:"headers"`
+	KeyEnv  string            `toml:"key_env"`
+	KeyCmd  string            `toml:"key_cmd"`
+	Tools   []string          `toml:"tools"`
+	Read    []string          `toml:"read"`
+}
+
+type Hook struct {
+	Event   string   `toml:"event"`
+	Tools   []string `toml:"tools"`
+	Command string   `toml:"command"`
+	Timeout int      `toml:"timeout"`
+}
+
 type Config struct {
 	Skills    string                   `toml:"skills"`
 	Tiers     map[string]string        `toml:"tiers"`
@@ -54,6 +76,9 @@ type Config struct {
 	Guard     Guard                    `toml:"guard"`
 	Compact   Compact                  `toml:"compact"`
 	Web       Web                      `toml:"web"`
+	UI        UI                       `toml:"ui"`
+	MCP       map[string]MCP           `toml:"mcp"`
+	Hooks     []Hook                   `toml:"hooks"`
 
 	Warnings []string `toml:"-"`
 }
@@ -84,7 +109,18 @@ func Default() Config {
 		},
 		Compact: Compact{Model: "butter", Threshold: 400000},
 		Web:     Web{Search: "parallel", KeyEnv: "PARALLEL_API_KEY"},
+		UI:      UI{Thinking: ptr(3)},
+		MCP:     map[string]MCP{},
 	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func (u UI) ThinkingLines() int {
+	if u.Thinking == nil {
+		return 0
+	}
+	return max(0, *u.Thinking)
 }
 
 func Home() string {
@@ -194,6 +230,13 @@ func mergeGlobal(cfg *Config, g Config) {
 	if g.Web.KeyEnv != "" || g.Web.KeyCmd != "" {
 		cfg.Web.KeyEnv, cfg.Web.KeyCmd = g.Web.KeyEnv, g.Web.KeyCmd
 	}
+	if g.UI.Thinking != nil {
+		cfg.UI.Thinking = g.UI.Thinking
+	}
+	for k, v := range g.MCP {
+		cfg.MCP[k] = v
+	}
+	cfg.Hooks = append(cfg.Hooks, g.Hooks...)
 }
 
 func mergeRepo(cfg *Config, r Config, md toml.MetaData) {

@@ -58,6 +58,7 @@ type Context struct {
 	Remote       string
 	Branch       string
 	Session      string
+	Scratch      string
 }
 
 type Decision struct {
@@ -131,7 +132,9 @@ func (g *Guard) Trust() []string {
 
 func (g *Guard) AddTrust(call Call) error {
 	var add []string
-	if call.Effect == tool.Exec {
+	if call.Effect == tool.Exec && call.Tool != "bash" {
+		add = append(add, call.Tool)
+	} else if call.Effect == tool.Exec {
 		for _, p := range Split(call.Command()).Parts {
 			add = append(add, p.Normalized())
 		}
@@ -242,6 +245,9 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if mode == Plan {
 			return Decision{Allow: false, By: "plan", Reason: "plan mode: no edits. Investigate and propose; the user switches to auto (shift+tab) to build."}
 		}
+		if gc.Scratch != "" && inside(resolvePath(gc.Cwd, gc.Scratch), path) {
+			return Decision{Allow: true, By: "scratch"}
+		}
 		if inside(gc.Root, path) && !g.protectedInRepo(gc.Root, path) {
 			return Decision{Allow: true, By: "repo"}
 		}
@@ -250,6 +256,15 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		}
 		return g.judgeCall(ctx, call, gc, "")
 	case tool.Exec:
+		if call.Tool != "bash" {
+			if mode == Plan {
+				return Decision{Allow: false, By: "plan", Reason: "plan mode: tools that may change things are blocked. Investigate and propose; the user switches to auto (shift+tab) to build."}
+			}
+			if g.trusted(call.Tool) || g.matchTool(call.Tool) {
+				return Decision{Allow: true, By: "trust"}
+			}
+			return g.judgeCall(ctx, call, gc, "")
+		}
 		cmd := call.Command()
 		parsed := Split(cmd)
 		if pat := g.denied(cmd, parsed); pat != "" {
@@ -307,6 +322,15 @@ func touchesProtected(cmd string, protected []string) bool {
 		}
 	}
 	return strings.Contains(cmd, ".config/waffle") || strings.Contains(cmd, "share/waffle/trust")
+}
+
+func (g *Guard) matchTool(name string) bool {
+	for _, p := range g.allow {
+		if p == name || (strings.Contains(p, "*") && !strings.Contains(p, " ") && Wildcard(p, name)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *Guard) trusted(s string) bool {

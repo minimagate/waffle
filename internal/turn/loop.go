@@ -12,15 +12,11 @@ import (
 	"github.com/michelangelogubinelli/waffle/internal/client"
 	"github.com/michelangelogubinelli/waffle/internal/config"
 	"github.com/michelangelogubinelli/waffle/internal/guard"
+	"github.com/michelangelogubinelli/waffle/internal/hook"
 	"github.com/michelangelogubinelli/waffle/internal/model"
 	"github.com/michelangelogubinelli/waffle/internal/session"
 	"github.com/michelangelogubinelli/waffle/internal/tool"
 )
-
-var jsonCodec = struct {
-	Marshal   func(any) ([]byte, error)
-	Unmarshal func([]byte, any) error
-}{json.Marshal, json.Unmarshal}
 
 func mustArgs(v any) json.RawMessage {
 	b, _ := json.Marshal(v)
@@ -38,6 +34,7 @@ type runner struct {
 	main     bool
 	agent    string
 	task     string
+	nudges   int
 }
 
 func stripOldReasoning(msgs []model.Message) []model.Message {
@@ -75,6 +72,9 @@ func stripOldReasoning(msgs []model.Message) []model.Message {
 
 func (r *runner) emit(ev client.Event) {
 	ev.Agent = r.agent
+	if !r.main {
+		ev.Child = r.sess.ID
+	}
 	r.e.emit(ev)
 }
 
@@ -120,6 +120,10 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 			if r.main {
 				if steer := r.e.takeSteering(); len(steer) > 0 {
 					_, _ = r.sess.AppendMessage(model.Message{Role: model.User, Blocks: steer})
+					continue
+				}
+				if more := r.turnEnd(ctx, reply.Text); more != "" {
+					_, _ = r.sess.AppendMessage(model.UserText(more))
 					continue
 				}
 			}
@@ -294,11 +298,24 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 		}
 		return outcome{block: result(msg, true), blocked: true}
 	}
-	var res tool.Result
-	if c.Name == "agent" {
-		res = r.runAgent(ctx, c)
-	} else {
-		res = t.Run(ctx, r.env, c.Args)
+	hp := hook.Payload{Session: r.e.opt.Session.ID, Cwd: r.env.Cwd(), Agent: r.agent, Tool: c.Name, Args: c.Args}
+	if r.e.opt.Hooks.Has(hook.BeforeTool) {
+		hp.Event = hook.BeforeTool
+		out := r.e.opt.Hooks.Run(ctx, hp)
+		r.notices(out.Errors)
+		if out.Feedback != "" {
+			r.emit(client.Event{Kind: client.CallBlocked, Call: ev, Reason: out.Feedback, Result: &client.Result{By: "hook"}})
+			return outcome{block: result("Blocked by the user's before_tool hook:\n"+out.Feedback, true)}
+		}
+	}
+	res := t.Run(tool.WithCallID(ctx, c.CallID), r.env, c.Args)
+	if r.e.opt.Hooks.Has(hook.AfterTool) {
+		hp.Event, hp.Result, hp.Failed = hook.AfterTool, truncate(res.Content, 20000), res.IsError
+		out := r.e.opt.Hooks.Run(ctx, hp)
+		r.notices(out.Errors)
+		if out.Feedback != "" {
+			res.Content += "\n\n<waffle>The user's after_tool hook says:\n" + out.Feedback + "</waffle>"
+		}
 	}
 	r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: d.By}})
 	o := outcome{block: result(res.Content, res.IsError), judged: strings.HasPrefix(d.By, "judge")}
@@ -323,33 +340,68 @@ func truncate(s string, n int) string {
 	return s[:n] + "…"
 }
 
-func (r *runner) runAgent(ctx context.Context, c model.Block) tool.Result {
-	var in struct {
-		Name string `json:"name"`
-		Task string `json:"task"`
+const maxNudges = 3
+
+func (r *runner) turnEnd(ctx context.Context, reply string) string {
+	if !r.e.opt.Hooks.Has(hook.TurnEnd) || r.nudges >= maxNudges {
+		return ""
 	}
-	if err := json.Unmarshal(c.Args, &in); err != nil {
+	out := r.e.opt.Hooks.Run(ctx, hook.Payload{Event: hook.TurnEnd, Session: r.e.opt.Session.ID, Cwd: r.env.Cwd(), Reply: truncate(reply, 20000)})
+	r.notices(out.Errors)
+	if out.Feedback == "" || ctx.Err() != nil {
+		return ""
+	}
+	r.nudges++
+	r.emit(client.Event{Kind: client.Notice, Text: "a turn_end hook asked to continue: " + truncate(firstLine(out.Feedback), 120)})
+	return "<waffle>The user's turn_end hook stopped you from finishing:\n" + out.Feedback + "\nAddress it, then finish.</waffle>"
+}
+
+func (r *runner) notices(errs []string) {
+	for _, e := range errs {
+		r.emit(client.Event{Kind: client.Notice, Text: e})
+	}
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return s
+}
+
+func (e *Engine) spawn(ctx context.Context, input json.RawMessage) tool.Result {
+	callID := tool.CallID(ctx)
+	var in struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Task        string `json:"task"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
 		return tool.Errorf("invalid arguments: %v", err)
 	}
-	if !r.main {
-		return tool.Errorf("a subagent cannot start another subagent")
-	}
-	def, ok := r.e.opt.Agents.Get(in.Name)
+	def, ok := e.opt.Agents.Get(in.Name)
 	if !ok {
 		var avail []string
-		for _, d := range r.e.opt.Agents.List() {
+		for _, d := range e.opt.Agents.List() {
 			avail = append(avail, d.Name)
 		}
 		return tool.Errorf("no agent named %q; available: %s", in.Name, strings.Join(avail, ", "))
 	}
-	answer, err := r.e.RunAgent(ctx, def, in.Task, c.CallID)
-	if err != nil {
-		return tool.Errorf("%s: %v", def.Name, err)
+	if e.opt.Headless {
+		answer, err := e.RunAgent(ctx, def, in.Description, in.Task, callID)
+		if err != nil {
+			return tool.Errorf("%s: %v", def.Name, err)
+		}
+		return tool.Result{Content: tool.Clip(answer)}
 	}
-	return tool.Result{Content: answer}
+	e.agents.Add(1)
+	go func() {
+		defer e.agents.Done()
+		answer, err := e.RunAgent(e.bg, def, in.Description, in.Task, callID)
+		e.agentDone(def.Name, answer, err)
+	}()
+	return tool.Result{Content: fmt.Sprintf("Started %s in the background; the user can see it working. Its answer will come to you as a message when it finishes. Go on with anything that does not depend on it, or end your turn with one short line at most.", agent.DisplayName(def.Name))}
 }
 
-func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, task, callID string) (string, error) {
+func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, title, task, callID string) (string, error) {
 	m, err := e.opt.Registry.Resolve(ctx, def.ModelName())
 	if err != nil {
 		return "", err
@@ -361,15 +413,16 @@ func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, task, callI
 	}
 	defer child.Close()
 	_, _ = parent.Append(session.Marker, session.MarkerData{Type: "agent", Text: def.Name, Child: child.ID})
-	e.emit(client.Event{Kind: client.AgentStart, Agent: def.Name, Text: task, Child: child.ID, Call: &client.Call{ID: callID, Name: def.Name}})
-	tools := e.tools.Without("agent")
+	e.emit(client.Event{Kind: client.AgentStart, Agent: def.Name, Title: title, Text: task, Child: child.ID, Call: &client.Call{ID: callID, Name: def.Name}})
+	e.loadExternal(ctx)
+	tools := e.toolSet().Without("agent")
 	if len(def.Tools) > 0 {
 		tools = tools.Only(def.Tools)
 	}
 	if len(def.Disallowed) > 0 {
 		tools = tools.Without(def.Disallowed...)
 	}
-	system := def.Prompt(e.opt.Knowledge)
+	system := def.Prompt(e.opt.Knowledge, e.scratch)
 	if def.Context == "fork" {
 		system = e.prompt
 		for _, msg := range e.opt.Session.Messages() {
@@ -392,6 +445,7 @@ func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, task, callI
 	env := e.newEnv(child)
 	env.SetCwd(e.env.Cwd())
 	env.OnBgDone = nil
+	env.Agent = nil
 	r := &runner{e: e, sess: child, env: env, tools: tools, system: system, getModel: func() *model.Model { return m }, effort: def.Effort, agent: def.Name, task: task}
 	end, err := r.loop(ctx)
 	answer := ""
@@ -400,7 +454,7 @@ func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, task, callI
 			answer = msg.Text()
 		}
 	}
-	e.emit(client.Event{Kind: client.AgentEnd, Agent: def.Name, Text: answer, Child: child.ID, End: end, Err: err, Call: &client.Call{ID: callID, Name: def.Name}})
+	e.emit(client.Event{Kind: client.AgentEnd, Agent: def.Name, Title: title, Text: answer, Child: child.ID, End: end, Err: err, Call: &client.Call{ID: callID, Name: def.Name}})
 	if err != nil {
 		return answer, err
 	}

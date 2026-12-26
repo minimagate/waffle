@@ -2,6 +2,7 @@ package turn
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -89,7 +90,7 @@ func (e *Engine) Compact(ctx context.Context) error {
 			continue
 		}
 		var cd session.CompactionData
-		_ = jsonUnmarshal(en.Data, &cd)
+		_ = json.Unmarshal(en.Data, &cd)
 		prevSummary, prevStart = cd.Summary, i+1
 		for j := 0; j < i; j++ {
 			if path[j].ID == cd.KeptFrom {

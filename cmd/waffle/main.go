@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -14,7 +15,9 @@ import (
 	"github.com/michelangelogubinelli/waffle/internal/client"
 	"github.com/michelangelogubinelli/waffle/internal/config"
 	"github.com/michelangelogubinelli/waffle/internal/guard"
+	"github.com/michelangelogubinelli/waffle/internal/hook"
 	"github.com/michelangelogubinelli/waffle/internal/knowledge"
+	"github.com/michelangelogubinelli/waffle/internal/mcp"
 	"github.com/michelangelogubinelli/waffle/internal/model"
 	"github.com/michelangelogubinelli/waffle/internal/session"
 	"github.com/michelangelogubinelli/waffle/internal/tui"
@@ -59,7 +62,7 @@ func run() int {
 	}
 	ctx := context.Background()
 	reg := model.NewRegistry(cfg)
-	know := knowledge.Load(config.Expand(cfg.Skills), repo)
+	know := knowledge.Load(config.Expand(cfg.Skills), repo, config.DataDir())
 	agents := agent.Load(config.Expand(cfg.Skills), repo.Root, cfg.Tiers)
 
 	var warnings []string
@@ -111,17 +114,27 @@ func run() int {
 	}
 	g := guard.New(cfg.Guard, repo.Name, judge)
 	warnings = append(warnings, g.Warnings...)
+	hooks, hookWarnings := hook.New(cfg.Hooks)
+	warnings = append(warnings, hookWarnings...)
+	var hub *mcp.Hub
+	if !*showPrompt && *check == "" && len(cfg.MCP) > 0 {
+		hub = mcp.Start(cfg.MCP, cwd)
+	}
 
 	eng, err = turn.New(ctx, turn.Options{
-		Config: cfg, Registry: reg, Knowledge: know, Agents: agents, Guard: g,
+		Config: cfg, Registry: reg, Knowledge: know, Agents: agents, Guard: g, Hooks: hooks, MCP: hub,
 		Session: sess, Cwd: cwd, Tier: startTier, Headless: *prompt != "" || *check != "",
 	})
 	if err != nil {
+		if hub != nil {
+			hub.Close()
+		}
 		fmt.Fprintln(os.Stderr, "waffle:", err)
 		return 2
 	}
 	defer eng.Close()
 	warnings = append(warnings, reg.Warn...)
+	warnings = append(warnings, eng.Warnings()...)
 	if *plan {
 		eng.SetMode(guard.Plan)
 	}
@@ -152,7 +165,8 @@ func run() int {
 		for _, w := range warnings {
 			fmt.Fprintln(os.Stderr, "waffle: warning:", w)
 		}
-		in := client.Parse(*prompt, cwd)
+		text, _ := eng.Expand(*prompt)
+		in := client.Parse(text, cwd)
 		if in.Kind != client.Message {
 			fmt.Fprintln(os.Stderr, "waffle: -p takes a message, not a command")
 			return 2
@@ -164,7 +178,7 @@ func run() int {
 		}
 		return code
 	}
-	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir()), Prefill: *prefill})
+	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines()})
 	if next == nil {
 		return code
 	}
@@ -193,7 +207,7 @@ func lastTier(s *session.Session) string {
 			continue
 		}
 		var md session.MarkerData
-		if jsonUnmarshal(e.Data, &md) == nil && md.Type == "model" {
+		if json.Unmarshal(e.Data, &md) == nil && md.Type == "model" {
 			t = md.Text
 		}
 	}

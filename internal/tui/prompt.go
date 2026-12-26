@@ -1,0 +1,197 @@
+package tui
+
+import (
+	"strings"
+	"time"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/michelangelogubinelli/waffle/internal/client"
+	"github.com/michelangelogubinelli/waffle/internal/guard"
+)
+
+func newInput() textarea.Model {
+	ta := textarea.New()
+	ta.Prompt = ""
+	ta.ShowLineNumbers = false
+	ta.SetHeight(1)
+	ta.DynamicHeight = true
+	ta.MaxHeight = 10
+	ta.CharLimit = 0
+	km := textarea.DefaultKeyMap()
+	km.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "ctrl+j"))
+	km.TransposeCharacterBackward = key.NewBinding(key.WithKeys())
+	ta.KeyMap = km
+	ta.SetVirtualCursor(false)
+	ta.Focus()
+	return ta
+}
+
+func (m *model) promptBox() string {
+	if !m.search.on {
+		return m.shaded(strings.Split(m.input.View(), "\n"), m.width)
+	}
+	hit := strings.ReplaceAll(m.history.find(m.search.query, m.search.skip), "\n", " ")
+	line := "search " + m.search.query + "  " + clip(hit, m.width-len([]rune(m.search.query))-16)
+	return m.shaded([]string{m.th.box().Render(line)}, m.width)
+}
+
+func (m *model) promptCursor(above int) *tea.Cursor {
+	if m.picker != nil || m.search.on {
+		return nil
+	}
+	c := m.input.Cursor()
+	if c == nil {
+		return nil
+	}
+	return &tea.Cursor{Position: tea.Position{X: c.X + gutterWidth, Y: c.Y + above}, Shape: -1}
+}
+
+func (m *model) onKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
+	switch k.String() {
+	case "enter":
+		return m.submit(false), true
+	case "alt+enter":
+		return m.submit(true), true
+	case "esc":
+		if m.live.working {
+			m.restore(m.eng.Cancel())
+		}
+		return nil, true
+	case "shift+tab":
+		if m.eng.Mode() == guard.Auto {
+			m.eng.SetMode(guard.Plan)
+		} else {
+			m.eng.SetMode(guard.Auto)
+		}
+		return nil, true
+	case "up":
+		return nil, m.historyMove(-1)
+	case "down":
+		return nil, m.historyMove(1)
+	case "ctrl+r":
+		m.search = search{on: true}
+		return nil, true
+	case "ctrl+o":
+		if m.lastFull != nil {
+			m.print(m.lastFull)
+		}
+		return nil, true
+	case "ctrl+y", "ctrl+t":
+		if err := m.eng.Override(k.String() == "ctrl+t"); err != nil {
+			m.print(m.noteBlock(err.Error()))
+		} else {
+			m.live.blocked = false
+		}
+		return nil, true
+	case "ctrl+c":
+		switch {
+		case m.input.Value() != "":
+			m.input.Reset()
+		case m.live.working:
+			m.restore(m.eng.Cancel())
+		case time.Since(m.quitAt) < 2*time.Second:
+			return tea.Quit, true
+		default:
+			m.quitAt = time.Now()
+		}
+		return nil, true
+	case "ctrl+d":
+		if m.input.Value() == "" {
+			return tea.Quit, true
+		}
+	}
+	return nil, false
+}
+
+func (m *model) historyMove(delta int) bool {
+	if len(m.history.items) == 0 {
+		return false
+	}
+	if delta < 0 && m.input.Line() > 0 {
+		return false
+	}
+	if delta > 0 && m.input.Line() < m.input.LineCount()-1 {
+		return false
+	}
+	if s, ok := m.history.step(delta, m.input.Value()); ok {
+		m.input.SetValue(s)
+		m.input.MoveToEnd()
+	}
+	return true
+}
+
+func (m *model) onSearchKey(k tea.KeyPressMsg) {
+	s := &m.search
+	switch k.String() {
+	case "esc", "ctrl+c":
+		s.on = false
+	case "enter", "tab":
+		if hit := m.history.find(s.query, s.skip); hit != "" {
+			m.input.SetValue(hit)
+			m.input.MoveToEnd()
+		}
+		s.on = false
+	case "ctrl+r":
+		if m.history.find(s.query, s.skip+1) != "" {
+			s.skip++
+		}
+	case "backspace":
+		if r := []rune(s.query); len(r) > 0 {
+			s.query, s.skip = string(r[:len(r)-1]), 0
+		}
+	default:
+		if t := k.Key().Text; t != "" {
+			s.query, s.skip = s.query+t, 0
+		}
+	}
+}
+
+func (m *model) submit(followUp bool) tea.Cmd {
+	raw := strings.TrimSpace(m.input.Value())
+	if raw == "" {
+		return nil
+	}
+	m.input.Reset()
+	m.menu = nil
+	m.history.add(raw)
+	text := m.pastes.expand(raw)
+	if exp, ok := m.eng.Expand(text); ok {
+		text = exp
+	}
+	in := client.Parse(text, m.eng.Session().Meta.Cwd)
+	switch in.Kind {
+	case client.Command:
+		return m.command(in)
+	case client.Bang:
+		return m.bang(in.Text)
+	}
+	m.sent[strings.TrimSpace(text)] = raw
+	if followUp {
+		m.eng.FollowUp(in)
+	} else {
+		m.eng.Submit(in)
+	}
+	return nil
+}
+
+func (m *model) restore(queued []string) {
+	if len(queued) == 0 {
+		return
+	}
+	for i, q := range queued {
+		key := strings.TrimSpace(q)
+		if raw, ok := m.sent[key]; ok {
+			queued[i] = raw
+			delete(m.sent, key)
+		}
+	}
+	m.returned += len(queued)
+	text := strings.Join(queued, "\n\n")
+	if cur := strings.TrimSpace(m.input.Value()); cur != "" {
+		text += "\n\n" + cur
+	}
+	m.input.SetValue(text)
+	m.input.MoveToEnd()
+}
