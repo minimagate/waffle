@@ -86,3 +86,23 @@ func TestLinkedSkillsAreFound(t *testing.T) {
 		t.Fatalf("skills %+v", s)
 	}
 }
+
+func TestHomeAsRepoLoadsGlobalKnowledgeOnce(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".waffle")
+	_ = os.MkdirAll(filepath.Join(root, "commands"), 0o755)
+	_ = os.WriteFile(filepath.Join(root, "commands", "ship.md"), []byte("Ship it."), 0o644)
+	d := filepath.Join(root, "skills", "deliver")
+	_ = os.MkdirAll(d, 0o755)
+	_ = os.WriteFile(filepath.Join(d, "SKILL.md"), []byte("---\nname: deliver\ndescription: Ship work.\n---\nBody."), 0o644)
+	k := Load(root, Repo{Name: filepath.Base(home), Root: home})
+	if len(k.Warnings) != 0 {
+		t.Fatalf("warnings %v", k.Warnings)
+	}
+	if s := k.Skills(); len(s) != 1 || s[0].Scope != "core" {
+		t.Fatalf("skills %+v", s)
+	}
+	if c := k.Commands(); len(c) != 1 {
+		t.Fatalf("commands %+v", c)
+	}
+}

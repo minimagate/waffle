@@ -138,7 +138,7 @@ func (m *model) footer() []string {
 
 func (m *model) statusLine() string {
 	if time.Since(m.quitAt) < 2*time.Second {
-		return bodyIndent + m.th.dim.Render("press ctrl+c again to exit")
+		return m.th.dim.Render("press ctrl+c again to exit")
 	}
 	u := m.eng.Usage()
 	pct := 0
@@ -152,7 +152,7 @@ func (m *model) statusLine() string {
 	if m.eng.Mode() == guard.Plan {
 		items = append([]string{"plan"}, items...)
 	}
-	for len(items) > 1 && lipgloss.Width(strings.Join(items, " · ")) > m.width-4 {
+	for len(items) > 1 && lipgloss.Width(strings.Join(items, " · ")) > m.width-2 {
 		items = items[:len(items)-1]
 	}
 	for i := range items {
@@ -162,5 +162,5 @@ func (m *model) statusLine() string {
 			items[i] = m.th.dim.Render(items[i])
 		}
 	}
-	return bodyIndent + strings.Join(items, m.th.faint.Render(" · "))
+	return strings.Join(items, m.th.faint.Render(" · "))
 }

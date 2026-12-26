@@ -109,7 +109,11 @@ func Load(skillsRoot, repoRoot string, tiers map[string]string) *Catalog {
 		c.defs[d.Name] = d
 	}
 	from := map[string]string{}
-	for _, dir := range []string{filepath.Join(skillsRoot, "agents"), filepath.Join(repoRoot, ".waffle", "agents")} {
+	dirs := []string{filepath.Join(skillsRoot, "agents")}
+	if dir := knowledge.RepoDir(skillsRoot, repoRoot); dir != "" {
+		dirs = append(dirs, filepath.Join(dir, "agents"))
+	}
+	for _, dir := range dirs {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
 		for _, f := range files {
 			d, err := parse(f)

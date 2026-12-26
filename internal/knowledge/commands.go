@@ -15,7 +15,11 @@ type Command struct {
 
 func loadCommands(root, repoRoot string) map[string]Command {
 	out := map[string]Command{}
-	for _, dir := range []string{filepath.Join(root, "commands"), filepath.Join(repoRoot, ".waffle", "commands")} {
+	dirs := []string{filepath.Join(root, "commands")}
+	if dir := RepoDir(root, repoRoot); dir != "" {
+		dirs = append(dirs, filepath.Join(dir, "commands"))
+	}
+	for _, dir := range dirs {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
 		for _, f := range files {
 			b, err := os.ReadFile(f)

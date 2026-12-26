@@ -61,6 +61,16 @@ type Doc struct {
 	Text string
 }
 
+func RepoDir(root, repoRoot string) string {
+	dir := filepath.Join(repoRoot, ".waffle")
+	a, errA := os.Stat(dir)
+	b, errB := os.Stat(root)
+	if errA == nil && errB == nil && os.SameFile(a, b) {
+		return ""
+	}
+	return dir
+}
+
 func (k *Knowledge) RepoInstructions() string {
 	var sb strings.Builder
 	for _, d := range k.RepoDocs {
@@ -200,7 +210,9 @@ func Load(root string, repo Repo) *Knowledge {
 			}
 		}
 	}
-	scan(filepath.Join(repo.Root, ".waffle", "skills"), "repo", true, &found)
+	if dir := RepoDir(root, repo.Root); dir != "" {
+		scan(filepath.Join(dir, "skills"), "repo", true, &found)
+	}
 	for _, s := range found {
 		prev, ok := k.skills[s.Name]
 		if !ok {

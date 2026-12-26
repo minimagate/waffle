@@ -2,6 +2,12 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.2
+
+Started in the home folder, Waffle no longer loads `~/.waffle` twice as both the global and the repo layer, so it stops warning that each agent replaces itself, and commands and skills load once.
+
+The status line under the prompt box starts at the left edge, flush with the box.
+
 ## 0.10.0-beta.1
 
 The first beta of 0.10.0. Waffle itself behaves as in 0.9.4; this release packages it.
