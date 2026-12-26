@@ -483,8 +483,38 @@ func TestSubagentBackgroundDelivers(t *testing.T) {
 	}
 	r.eng.Wait()
 	reqs := r.llm.Requests("main")
-	if len(reqs) != 3 || !strings.Contains(reqs[2].LastUser(), "Advice: ship it.") {
+	if len(reqs) != 3 || !strings.Contains(reqs[2].LastUser(), "Advice: ship it.") || !strings.Contains(reqs[2].LastUser(), "The advisor agent finished.") {
 		t.Fatalf("%d requests; last %q", len(reqs), reqs[len(reqs)-1].LastUser())
+	}
+}
+
+func TestSubagentNameSlipsRecover(t *testing.T) {
+	r := newRig(t, setup{headless: true})
+	r.llm.Script("maple", fake.Text("Advice: ship it."))
+	r.llm.Script("main",
+		fake.Tool("agent", map[string]any{"name": "Second Opinion", "description": "check", "task": "Should we ship?"}),
+		fake.Tool("agent", map[string]any{"name": "Advisor", "description": "check", "task": "Should we ship?"}),
+		fake.Text("Ship it."),
+	)
+	r.turn("ask the advisor")
+	reqs := r.llm.Requests("main")
+	var first string
+	for _, v := range reqs[1].Results() {
+		first = v
+	}
+	if !strings.Contains(first, `no agent named "Second Opinion"`) || !strings.Contains(first, "- advisor: ") {
+		t.Errorf("unknown name result %q", first)
+	}
+	if res := r.lastResult(); !strings.Contains(res.Text, "ship it") {
+		t.Errorf("capitalised name result %q", res.Text)
+	}
+	if !strings.Contains(reqs[0].System(), "The agents, by the name you pass:\n- advisor: ") {
+		t.Error("agent list missing from the prompt")
+	}
+	for _, n := range r.llm.Requests("maple")[0].ToolNames() {
+		if n == "memory" || n == "agent" {
+			t.Errorf("advisor got %s", n)
+		}
 	}
 }
 

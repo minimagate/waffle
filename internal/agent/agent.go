@@ -148,8 +148,24 @@ func Load(skillsRoot, repoRoot string, tiers map[string]string) *Catalog {
 }
 
 func (c *Catalog) Get(name string) (Definition, bool) {
-	d, ok := c.defs[strings.TrimPrefix(name, "@")]
-	return d, ok
+	name = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "@"))
+	if d, ok := c.defs[name]; ok {
+		return d, true
+	}
+	for _, d := range c.List() {
+		if strings.EqualFold(d.Name, name) || strings.EqualFold(DisplayName(d.Name), name) {
+			return d, true
+		}
+	}
+	return Definition{}, false
+}
+
+func (c *Catalog) Names() []string {
+	var out []string
+	for _, d := range c.List() {
+		out = append(out, d.Name)
+	}
+	return out
 }
 
 func (c *Catalog) List() []Definition {
@@ -176,9 +192,9 @@ func (d Definition) ModelName() string {
 	return d.Model
 }
 
-func (d Definition) Prompt(k *knowledge.Knowledge, scratch string) string {
+func (d Definition) Prompt(k *knowledge.Knowledge, cwd, scratch string) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Working directory: %s. Use paths relative to it or absolute paths under it.\n%s\n", k.Repo.Root, knowledge.Today())
+	fmt.Fprintf(&sb, "Working directory: %s, in the repository at %s. Use paths relative to it or absolute paths.\n%s\n", cwd, k.Repo.Root, knowledge.Today())
 	if scratch != "" {
 		fmt.Fprintf(&sb, "Scratchpad: %s, shared with the main agent. Write there freely to try code or keep long output, instead of /tmp or the repository.\n", scratch)
 	}
@@ -192,10 +208,16 @@ func (d Definition) Prompt(k *knowledge.Knowledge, scratch string) string {
 	if r := k.RepoInstructions(); r != "" {
 		sb.WriteString("\n" + strings.TrimRight(r, "\n"))
 	}
-	sb.WriteString(`
-
-You are working for Waffle, the main agent in the user's terminal, which handed you this task. You run in auto mode: there are no permission prompts, and a guard checks every action; if it blocks one, do not work around it, say so in your report.
-
-Nobody reads your messages between tool calls, so work without commentary. Your final message is the only thing Waffle receives: make it complete and self-contained. Lead with the answer, point to code as path:line, quote only the lines that matter, and say what you did not check or could not find. Never invent results. Keep it plain and warm in tone but terse: no greeting, no filler, no recap of the task.`)
+	sb.WriteString("\n\n" + subagentRules)
 	return sb.String()
 }
+
+func ForkPrompt(main string) string {
+	return main + "\n\n<fork>\nYou are now a fork: a copy of Waffle with this conversation so far, sent off with the task in the next message. The rules above about talking to the user while you work, sending agents and saving memory do not apply to you; these do.\n\n" + subagentRules + "\n</fork>"
+}
+
+const subagentRules = `You are working for Waffle, the main agent in the user's terminal, which handed you this task. You run in auto mode: there are no permission prompts, and a guard checks every action; if it blocks one, do not work around it, say so in your report.
+
+You cannot ask anything or start agents of your own. If the task is unclear, take its most useful reading and say what you assumed. Skills may be written for another harness: map their tool names to yours (Read is read, Bash is bash, and so on), and skip any step that needs a tool you do not have.
+
+Nobody reads your messages between tool calls, so work without commentary. Your final message is the only thing Waffle receives: make it complete and self-contained. Lead with the answer, point to code as path:line, quote only the lines that matter, and say what you did not check or could not find. Never invent results. Keep it plain and warm in tone but terse: no greeting, no filler, no recap of the task.`

@@ -63,3 +63,26 @@ func TestReadBounds(t *testing.T) {
 		t.Fatalf("big file: %s", res.Content)
 	}
 }
+
+func TestBashSyntaxErrorsReadLikeTheCommand(t *testing.T) {
+	dir := t.TempDir()
+	env := NewEnv(dir, "", t.TempDir())
+	res := BashTool{}.Run(context.Background(), env, []byte(`{"command":"for a in x #5; do echo $a; done"}`))
+	if !res.IsError || strings.Contains(res.Content, "waffle") || !strings.Contains(res.Content, "line 1") {
+		t.Fatalf("result %+v", res)
+	}
+	res = BashTool{}.Run(context.Background(), env, []byte(`{"command":"mkdir -p a && cd a && exit 3"}`))
+	if !strings.Contains(res.Content, "[exit 3]") || !strings.HasSuffix(env.Cwd(), "/a") {
+		t.Fatalf("result %+v, cwd %s", res, env.Cwd())
+	}
+}
+
+func TestAgentSchemaListsTheNames(t *testing.T) {
+	s := string(AgentTool{Names: []string{"advisor", "scout"}}.Schema())
+	if !strings.Contains(s, `"enum":["advisor","scout"]`) {
+		t.Fatalf("schema %s", s)
+	}
+	if strings.Contains(string(AgentTool{}.Schema()), "enum") {
+		t.Fatal("enum without names")
+	}
+}

@@ -50,7 +50,7 @@ func (BashTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	}
 	pwdFile.Close()
 	defer os.Remove(pwdFile.Name())
-	script := in.Command + "\n__waffle_status=$?\npwd -P > " + shellQuote(pwdFile.Name()) + " 2>/dev/null\nexit $__waffle_status"
+	script := "trap 'pwd -P > " + strings.ReplaceAll(shellQuote(pwdFile.Name()), "'", `'\''`) + " 2>/dev/null' EXIT; " + in.Command
 	cmd := exec.Command("bash", "-c", script)
 	cmd.Dir = env.Cwd()
 	cmd.Env = append(os.Environ(), "WAFFLE=1", "GIT_PAGER=cat", "PAGER=cat", "TERM=dumb", "NO_COLOR=1")

@@ -288,10 +288,10 @@ func (s *Set) Schemas() []model.ToolSchema {
 	return out
 }
 
-func Builtin() []Tool {
+func Builtin(agents ...string) []Tool {
 	return []Tool{
 		ReadTool{}, GlobTool{}, GrepTool{}, WriteTool{}, EditTool{}, BashTool{},
-		SkillListTool{}, SkillLoadTool{}, WebSearchTool{}, WebFetchTool{}, TodoTool{}, MemoryTool{}, AgentTool{},
+		SkillListTool{}, SkillLoadTool{}, WebSearchTool{}, WebFetchTool{}, TodoTool{}, MemoryTool{}, AgentTool{Names: agents},
 	}
 }
 

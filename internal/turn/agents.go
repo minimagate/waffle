@@ -20,10 +20,9 @@ func (e *Engine) agentDone(name, answer string, err error) {
 	if e.bg.Err() != nil {
 		return
 	}
-	who := agent.DisplayName(name)
-	text := fmt.Sprintf("<waffle>%s finished:\n\n%s</waffle>", who, answer)
+	text := fmt.Sprintf("<waffle>The %s agent finished. Its answer, for you to check and relay:\n\n%s</waffle>", name, answer)
 	if err != nil {
-		text = fmt.Sprintf("<waffle>%s stopped: %v\n\n%s</waffle>", who, err, answer)
+		text = fmt.Sprintf("<waffle>The %s agent stopped: %v\n\n%s</waffle>", name, err, answer)
 	}
 	e.deliver(text)
 }
@@ -44,9 +43,9 @@ func (e *Engine) spawn(ctx context.Context, input json.RawMessage) tool.Result {
 	if !ok {
 		var avail []string
 		for _, d := range e.opt.Agents.List() {
-			avail = append(avail, d.Name)
+			avail = append(avail, "- "+d.Name+": "+d.Description)
 		}
-		return tool.Errorf("no agent named %q; available: %s", in.Name, strings.Join(avail, ", "))
+		return tool.Errorf("no agent named %q. These are the only agents; pass one of their names exactly, or do the work yourself:\n%s", in.Name, strings.Join(avail, "\n"))
 	}
 	if e.opt.Headless {
 		answer, err := e.RunAgent(ctx, def, in.Description, in.Task, callID)
@@ -61,7 +60,7 @@ func (e *Engine) spawn(ctx context.Context, input json.RawMessage) tool.Result {
 		answer, err := e.RunAgent(e.bg, def, in.Description, in.Task, callID)
 		e.agentDone(def.Name, answer, err)
 	}()
-	return tool.Result{Content: fmt.Sprintf("Started %s in the background; the user can see it working. Its answer will come to you as a message when it finishes. Go on with anything that does not depend on it, or end your turn with one short line at most.", agent.DisplayName(def.Name))}
+	return tool.Result{Content: fmt.Sprintf("Started the %s agent in the background; the user can see it working. Its answer will come to you as a message when it finishes. Go on with anything that does not depend on it, or end your turn with one short line at most.", def.Name)}
 }
 
 func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, title, task, callID string) (string, error) {
@@ -78,16 +77,16 @@ func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, title, task
 	_, _ = parent.Append(session.Marker, session.MarkerData{Type: "agent", Text: def.Name, Child: child.ID})
 	e.emit(client.Event{Kind: client.AgentStart, Agent: def.Name, Title: title, Text: task, Child: child.ID, Call: &client.Call{ID: callID, Name: def.Name}})
 	e.loadExternal(ctx)
-	tools := e.toolSet().Without("agent")
+	tools := e.toolSet().Without("agent", "memory")
 	if len(def.Tools) > 0 {
 		tools = tools.Only(def.Tools)
 	}
 	if len(def.Disallowed) > 0 {
 		tools = tools.Without(def.Disallowed...)
 	}
-	system := def.Prompt(e.opt.Knowledge, e.scratch)
+	system := def.Prompt(e.opt.Knowledge, e.env.Cwd(), e.scratch)
 	if def.Context == "fork" {
-		system = e.prompt
+		system = agent.ForkPrompt(e.prompt)
 		for _, msg := range e.opt.Session.Messages() {
 			if msg.Role == model.Assistant && slices.ContainsFunc(msg.Blocks, func(b model.Block) bool { return b.CallID == callID }) {
 				var keep []model.Block

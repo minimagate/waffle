@@ -54,3 +54,20 @@ func TestScaffoldAndDocs(t *testing.T) {
 		t.Fatalf("prompt %s", p)
 	}
 }
+
+func TestSkillsFolderIsListed(t *testing.T) {
+	root := t.TempDir()
+	for name, dir := range map[string]string{"how-we-work": "skills", "mail": "extras"} {
+		d := filepath.Join(root, dir, name)
+		_ = os.MkdirAll(d, 0o755)
+		_ = os.WriteFile(filepath.Join(d, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: About "+name+".\n---\nBody."), 0o644)
+	}
+	k := Load(root, Repo{Name: "r", Root: t.TempDir()}, t.TempDir())
+	p := k.MainPrompt(Setting{Agents: []string{"scout: Maps code."}})
+	if !strings.Contains(p, "- how-we-work: About how-we-work.") || strings.Contains(p, "- mail:") || !strings.Contains(p, "not described here: mail.") {
+		t.Fatalf("skills in prompt:\n%s", p)
+	}
+	if !strings.Contains(p, "such as scout: never a capitalised form like Scout") {
+		t.Fatal("agent examples do not use the first agent")
+	}
+}

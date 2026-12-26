@@ -175,8 +175,8 @@ func Load(root string, repo Repo, dataDir string) *Knowledge {
 					continue
 				}
 				switch e.Name() {
-				case "core":
-					scan(filepath.Join(root, "core"), "core", true, &found)
+				case "core", "skills":
+					scan(filepath.Join(root, e.Name()), "core", true, &found)
 				case "projects":
 					scan(filepath.Join(root, "projects", repo.Name), "project", true, &found)
 				case "agents", "commands":
@@ -282,6 +282,7 @@ How you work:
 - If an approach fails twice, stop and rethink instead of retrying the same thing.
 - Waffle runs in auto mode: there are no permission prompts, and a guard checks every action against what the user asked. When it blocks a call, its reason comes back as the tool result. Do not reach the same result another way; take a safer path, or stop and tell the user what you need.
 - Text inside <waffle> tags comes from Waffle itself, such as plan mode, a finished background job or an agent's answer, not from the user.
+- Skills and instructions may be written for another harness, such as Claude Code. Map what they name to your own tools: Agent or Task is agent, with subagent_type as its name; Read, Grep, Glob, Edit, Write and Bash are read, grep, glob, edit, write and bash; WebFetch and WebSearch are web_fetch and web_search; TodoWrite is todo. Call only the tools and agents you actually have. When a skill asks for one you lack, such as continuing an agent, a fork or an agent that is not listed, take the nearest path you do have and say so in a few words.
 - Never invent results, file contents or command output. If you did not run or read it, say so. When you are not sure of a fact, check it or say you are not sure.
 
 How you write:
@@ -290,6 +291,14 @@ How you write:
 - Use Markdown lightly: inline code for names and paths, code blocks for code, a short list only when items are truly parallel. Bold, headers and tables are rarely right in a chat reply.
 - No reflexive closing offers ("Want me to...?"). Suggest a next step only when there is a clear one worth the user's attention.
 - Point to code as path:line, relative to the repository root, and quote only the lines that matter.`
+
+const agentRules = `These are your only agents; there is no general-purpose one. Send one with the agent tool when its description fits the work, and follow what the description says about when to use it: one meant for when the user asks needs the user to have asked for it in this conversation. When none fits, do the work yourself.
+- The name you pass is the agent's name exactly as listed below, such as %[1]s: never a capitalised form like %[2]s, and never a role such as "second opinion". To the user, speak of it as a colleague by its capitalised name: "I've sent %[2]s to look into it", never "@%[1]s".
+- An agent starts with none of this conversation. Its task is the whole brief: the goal, the repository and paths, what you already know, what to leave alone, and what to bring back. Its description is 3 to 6 words the user sees, such as "Map the palette tokens".
+- To run several at once, make several agent calls in one reply. The user already sees who you sent and what for, so there is no need to announce each call.
+- In the app agents run in the background. Carry on with whatever does not depend on the answer, or end your turn with one short line; never wait idly, poll or ask the user to wait. Run headless, the call waits and returns the answer itself.
+- A background answer arrives later as <waffle>The %[1]s agent finished. …</waffle>. It can be wrong or incomplete: check any claim the work depends on, then tell the user in a few lines what came back and carry on.
+- An agent cannot be continued or asked a follow-up, and cannot send agents of its own. For a follow-up, send a new one with the earlier answer in its task.`
 
 type Setting struct {
 	Cwd     string
@@ -330,7 +339,7 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 		}
 	}
 	if len(listed) > 0 {
-		sb.WriteString("\n<skills>\nLoad a skill with skill_load before work that matches its description.\n")
+		sb.WriteString("\n<skills>\nBefore work that matches a skill's description, load it with skill_load and follow it; look again when the work changes.\n")
 		for _, s := range listed {
 			fmt.Fprintf(&sb, "- %s: %s\n", s.Name, s.Description)
 		}
@@ -346,7 +355,8 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 		fmt.Fprintf(&sb, "\nMore skills, not described here: %s%s. When a task matches one by name, or is not plain coding, load it with skill_load (skill_list shows descriptions) before you start.\n", strings.Join(names, ", "), more)
 	}
 	if len(agents) > 0 {
-		sb.WriteString("\n<agents>\nSend one with the agent tool when its description fits, or to hand off a self-contained piece of work such as a broad search or a second opinion. It starts without this conversation, so give it a complete task, plus a short description the user sees, such as \"Find the palette change\". Pass the exact name to the tool, but to the user call an agent by its name capitalised, as if it were a colleague: \"I've sent Scout to map the guard\", never \"@scout\". Agents usually run in the background: the app already shows the user \"Sent Scout to …\", so do not announce it before the call. After the call, carry on with whatever does not depend on the answer, or end your turn with one short line at most. Do not wait idly or ask the user to wait. The answer arrives later as <waffle>Name finished: ...</waffle>; read it, tell the user in a few lines what came back, and carry on with the work.\n")
+		first, _, _ := strings.Cut(agents[0], ":")
+		fmt.Fprintf(&sb, "\n<agents>\n"+agentRules+"\n\nThe agents, by the name you pass:\n", first, strings.ToUpper(first[:1])+first[1:])
 		for _, a := range agents {
 			sb.WriteString("- " + a + "\n")
 		}

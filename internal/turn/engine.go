@@ -89,7 +89,7 @@ func New(ctx context.Context, opt Options) (*Engine, error) {
 	}
 	e.env = e.newEnv(opt.Session)
 	e.env.Agent = e.spawn
-	e.tools = tool.NewSet(tool.Builtin()...)
+	e.tools = tool.NewSet(tool.Builtin(opt.Agents.Names()...)...)
 	var agents []string
 	for _, d := range opt.Agents.List() {
 		agents = append(agents, d.Name+": "+d.Description)
@@ -297,8 +297,8 @@ func (e *Engine) startLocked(in client.Input) {
 func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 	blocks := append(e.takeSteering(), in.Blocks...)
 	if in.Agent != "" {
-		if _, ok := e.opt.Agents.Get(in.Agent); ok {
-			blocks = append(blocks, model.Block{Type: model.Text, Text: fmt.Sprintf("<waffle>The user addressed @%s: call the agent tool with name %q and the user's task, then relay its answer.</waffle>", in.Agent, in.Agent)})
+		if def, ok := e.opt.Agents.Get(in.Agent); ok {
+			blocks = append(blocks, model.Block{Type: model.Text, Text: fmt.Sprintf("<waffle>The user addressed @%s: call the agent tool with name %q and the user's task as a complete brief, then relay its answer.</waffle>", in.Agent, def.Name)})
 		}
 	}
 	msg := model.Message{Role: model.User, Blocks: blocks}
