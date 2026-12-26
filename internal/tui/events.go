@@ -142,6 +142,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 	case client.BackgroundDone:
 		m.print(m.noteBlock("background finished (" + ev.Reason + "): " + ev.Text))
 	case client.TurnEnd:
+		m.saying.turnDone(time.Since(l.at))
 		m.recap = recapState{idle: time.Now()}
 		m.files.paths = nil
 		m.flushText()

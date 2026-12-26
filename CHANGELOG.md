@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 0.10.0-beta.9
+
+A quiet line above the prompt greets you for the moment: the time of day, the weekday, the season, holidays through the year, solstices, equinoxes, full moons, meteor showers, the clocks changing, and how your session is going. It fades in, in dim italics, and changes as the day moves on.
+
 ## 0.10.0-beta.8
 
 Two pockets of the header waffle each hold one gold pixel, so it looks a little handmade.

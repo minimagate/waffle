@@ -56,6 +56,7 @@ type model struct {
 	files   fileIndex
 	menu    *menu
 	picker  *picker
+	saying  saying
 }
 
 func Run(eng *turn.Engine, opt Options) (int, []string) {
@@ -79,6 +80,7 @@ func newModel(eng *turn.Engine, opt Options) *model {
 		height:  24,
 		focused: true,
 		input:   newInput(),
+		saying:  newSaying(opt.DataDir),
 		history: loadHistory(opt.DataDir),
 		files:   fileIndex{root: eng.Repo().Root, cwd: opt.Cwd},
 		live:    liveTurn{tools: map[string]*liveTool{}, agents: map[string]*liveAgent{}},
@@ -125,7 +127,7 @@ func (m *model) Init() tea.Cmd {
 
 func (m *model) tick() tea.Cmd {
 	every := time.Second
-	if m.busy() || m.shimmering() {
+	if m.busy() || m.shimmering() || m.saying.fading() {
 		every = workFrame
 	}
 	return tea.Tick(every, func(t time.Time) tea.Msg { return tickMsg(t) })
@@ -159,6 +161,7 @@ func (m *model) start() {
 		return
 	}
 	m.started = true
+	m.saying.next(0)
 	if len(m.opt.Warnings) == 0 && !m.opt.Resumed {
 		m.intro, m.introAt = true, time.Now()
 		return
@@ -204,6 +207,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case printedMsg:
 		m.out.printed()
 	case tickMsg:
+		if !m.busy() {
+			m.saying.drift()
+		}
 		cmds = append(cmds, m.tick(), m.maybeRecap())
 	case recapMsg:
 		m.onRecap(msg)
