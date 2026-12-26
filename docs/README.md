@@ -20,9 +20,9 @@ Each package imports only the ones below it.
 
 ```
 cmd/waffle                 wires everything, parses flags, runs a client
-tui                        the interactive client
+tui  greetings             the interactive client and its opening lines
 turn                       the engine: turns, the agent loop, subagents, compaction
-agent  knowledge  memory   who runs and what it knows
+agent  knowledge  memory   who runs and what it knows (agent uses knowledge)
 guard  hook  mcp           what may run, and tools from outside
 session  tool  client      the log, the built-in tools, the client contract
 model                      talking to model providers
@@ -36,7 +36,7 @@ config  prompt             settings and every prompt text
 1. The client parses the line into an `Input` (`client.Parse`) and calls `Engine.Submit`.
 2. The engine appends the user message to the session and starts a `runner` loop.
 3. The runner sends the system prompt, the session's messages and the tool schemas to the model, and streams text and reasoning out as events.
-4. If the reply has tool calls, each one passes the guard, then the `before_tool` hook, runs, then the `after_tool` hook. Reads run in parallel.
+4. If the reply has tool calls, each one passes the guard, then the `before_tool` hook, runs, then the `after_tool` hook. Read and agent calls run in parallel.
 5. The results go back into the session and the loop repeats. When a reply has no calls, the `turn_end` hook may ask for more; otherwise the turn ends with a `TurnEnd` event.
 6. When the session ends, a detached `waffle -reflect` updates memory.
 

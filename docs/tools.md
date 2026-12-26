@@ -13,7 +13,7 @@ A `Tool` has a name, a description, a JSON schema, an **effect** and `Run(ctx, e
 | `exec` | Can do anything | bash, memory, most MCP tools |
 | `agent` | Starts or manages a subagent; runs in parallel | agent, jobs |
 
-A `Result` is the text for the model, an error flag, a diff for the screen and, for images, an image block. Long output is clipped to 30,000 characters, keeping the head and the tail.
+A `Result` is the text for the model, an error flag, a diff for the screen and, for images, an image block. Long output is clipped to 30,000 bytes, keeping the head and the tail.
 
 ## The environment
 

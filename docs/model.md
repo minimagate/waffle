@@ -10,7 +10,7 @@ A name is either a **tier** or a **slug**. Tiers are short names in `[tiers]`: `
 
 ## Facts
 
-Facts are what Waffle knows about a model: its context window, reasoning efforts, image input, prices, time-of-day price multipliers, which API it speaks and where it puts reasoning. They come from the provider's `GET /models`, cached for a day in `~/.cache/waffle/models-<provider>.json`, with a stale copy used when the network fails. `[models.<id>]` in config overrides effort, context, vision and prices. A model that is not served over Chat Completions is refused; an unknown context window counts as 128k.
+Facts are what Waffle knows about a model: its context window, reasoning efforts, image input, prices, time-of-day price multipliers, which API it speaks and where it puts reasoning. They come from the provider's `GET /models`, cached for a day in `~/.cache/waffle/models-<provider>.json`, with a stale copy used when the fetch fails. `[models.<id>]` in config overrides effort, context, vision and prices. A model that is not served over Chat Completions is refused; an unknown context window counts as 128k.
 
 `Facts.Cost` prices a usage: the provider's own reported cost when it sends one, otherwise tokens times prices times the multiplier for the current UTC time.
 
@@ -18,7 +18,7 @@ Facts are what Waffle knows about a model: its context window, reasoning efforts
 
 `Model.Stream` posts to `/chat/completions` with `stream: true` and turns each SSE chunk into a `Delta`: text, reasoning, a piece of a tool call, usage or the finish reason.
 
-- Network errors, 429 and 5xx are retried up to four times, waiting longer each time. Cancellation is not retried.
+- Network errors, 429 and 5xx are retried up to three times (four attempts total), waiting longer each time. Cancellation and timeouts are not retried.
 - If no data arrives for two minutes, the stream ends with "stopped sending data".
 - If the stream ends without a finish reason, it ends with "stopped before it finished".
 

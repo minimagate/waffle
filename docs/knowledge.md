@@ -36,7 +36,7 @@ When two skills share a name, project beats repo, repo beats core, and core beat
 
 ## Agents
 
-`agent.Load` reads `<root>/agents/*.md` and `<repo>/.waffle/agents/*.md`. Frontmatter: `name`, `description` (required), `model` (a tier or slug; `opus`, `sonnet` and `haiku` map to maple, caramel and butter), `effort`, `tools`, `disallowedTools`, `skills` and `context` (`fresh` or `fork`). Claude Code tool names map to Waffle's. A repo agent replaces a global one with the same name. `advisor` is built in, and no file may define `waffle`.
+`agent.Load` reads `<root>/agents/*.md` and `<repo>/.waffle/agents/*.md`. Frontmatter: `name`, `description` (required), `model` (a tier, slug, or `inherit`; `opus`, `sonnet` and `haiku` map to maple, caramel and butter), `effort`, `tools`, `disallowedTools`, `skills` and `context` (`fresh` or `fork`). Claude Code tool names (including `Task` and `TodoWrite`) map to Waffle's. A repo agent replaces a global one with the same name. `advisor` is built in, and no file may define `waffle`.
 
 A fresh agent's prompt is its body, plus the skills it names, the environment, repository instructions and `prompt.Subagent`. A fork gets the main prompt with `prompt.Fork` appended.
 
@@ -46,5 +46,5 @@ A fresh agent's prompt is its body, plus the skills it names, the environment, r
 
 - `waffle.go`: the main agent's character and the sections for agents, the scratchpad and memory.
 - `agents.go`: subagents, forks and the advisor.
-- `tasks.go`: the helper calls: recap, reflection, compaction and answering from a web page.
+- `tasks.go`: the helper calls: session title, recap, reflection, compaction and answering from a web page.
 - `setup.go`: the `/waffle` brief.

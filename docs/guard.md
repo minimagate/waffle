@@ -12,13 +12,13 @@
 1. Blocked inside Waffle's own config folder or trust list: the agent never edits its own permissions.
 2. Blocked in plan mode.
 3. Judged when the path has non-ASCII characters, which a file system can fold onto another name.
-4. Allowed in the session's scratchpad.
+4. Allowed in the session's scratchpad, except `.git` and `.waffle` inside it.
 5. Allowed inside the git repository, unless the repository holds the home folder, and never in `.git` or `.waffle`. Symlinks are resolved to their target first.
 6. Allowed when trusted; otherwise judged.
 
 **Exec**:
-- An MCP tool is allowed when trusted or listed in `guard.allow`; otherwise judged.
-- A shell command is blocked when it is longer than 6000 characters, matches a `guard.deny` pattern, or mentions Waffle's config or trust files. Otherwise it is allowed when trusted, and judged in every other case. There is no list of safe commands to slip past.
+- Non-bash exec tools (MCP tools and `memory`) are judged in plan mode; in auto mode they are allowed when trusted or listed in `guard.allow`, otherwise judged.
+- A shell command is blocked when it is longer than 6000 characters, matches a `guard.deny` pattern, or mentions Waffle's config or trust files. Otherwise in auto mode it is allowed when trusted, and judged in every other case (and always judged in plan mode). There is no list of safe commands to slip past.
 
 Code can only block. Every allow beyond the plain rules comes from the user (trust, `guard.allow`) or from the judge.
 

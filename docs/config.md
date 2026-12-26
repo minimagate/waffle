@@ -29,4 +29,4 @@
 
 ## Constants
 
-`config.DefaultTier` (caramel) runs the main agent and agents with no model. `config.HelperTier` (butter) answers the small side calls: recaps, web page questions and memory reflection.
+`config.DefaultTier` (caramel) runs the main agent and agents with no model. `config.HelperTier` (butter) answers the small side calls: session titles, recaps, compaction by default, web page questions and memory reflection.

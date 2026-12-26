@@ -12,7 +12,7 @@ A session is `sessions/<id>.jsonl`, one JSON entry per line, only ever appended.
 | `snapshot` | A file's content before the agent changed it |
 | `compaction` | A summary that replaces everything before `keptFrom` |
 | `prune` | Old tool outputs before an entry are cleared |
-| `marker` | A fact about the session, by type: `start` (the meta), `model`, `mode`, `usage`, `agent`, `rewind`, `branch`, `fork` |
+| `marker` | A fact about the session, by type: `start` (the meta), `title`, `model`, `mode`, `usage`, `agent`, `rewind`, `branch`, `fork` |
 
 `LastMarker(kind, fallback)` reads the latest marker of a type. That is how `-c` restores the tier and plan mode, and how usage survives a restart.
 
@@ -22,7 +22,7 @@ Parents make the log a tree, and the **leaf** is the last entry appended. The co
 
 - `/tree` (`Branch`) continues from before an earlier message. The old branch stays in the file.
 - `/rewind` (`Rewind`) restores every file changed since the last user message from its snapshot, deletes files the agent created, and branches before that message.
-- `/fork` (`Fork`) copies the path up to a message into a new session.
+- `/fork` (`Fork`) copies the path up to before a message (messages, compactions and prunes) into a new session.
 
 `UserTree` lists the user's messages across all branches for the picker.
 

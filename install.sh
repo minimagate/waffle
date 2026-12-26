@@ -15,7 +15,7 @@ case $(uname -m) in
   *) echo "waffle: no build for $(uname -m)" >&2; exit 1 ;;
 esac
 
-tag=${WAFFLE_VERSION:-$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=1" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)}
+tag=${WAFFLE_VERSION:-$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)}
 if [ -z "$tag" ]; then
   echo "waffle: could not find a release" >&2
   exit 1

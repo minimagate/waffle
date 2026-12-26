@@ -15,7 +15,7 @@
 | `tools.go` | The tool set, MCP tools joining, `!` commands |
 | `agents.go` | Subagents |
 | `compact.go` | Pruning and summarizing when the context fills up |
-| `helper.go` | Calls to the helper tier: recaps and web page answers |
+| `helper.go` | Calls to the helper tier: session titles, recaps and web page answers |
 | `commands.go`, `history.go` | `/waffle` and user commands; rewind, branch and fork |
 | `usage.go` | Tokens and cost |
 
@@ -36,7 +36,7 @@
 4. No tool calls: take any steering and go on, or ask the `turn_end` hooks (three nudges at most), or end.
 5. Tool calls: run them, append the results with any steering, and go on.
 
-Consecutive read and agent calls run in parallel; the rest run in order. Each call goes through `guard.Quick` (reads and agents), else `guard.Check`. A blocked call returns its reason to the model and is kept, so the user can allow it once (ctrl+y) or always (ctrl+t); `Override` then runs it and delivers the result. Three blocks in a row, or twenty in a session, stop the turn and hand over to the user. After three tool steps with no text, a note asks the model to tell the user where it is.
+Consecutive read and agent calls run in parallel; the rest run in order. Each call goes through `guard.Quick` (reads except `web_fetch`, and agents), else `guard.Check`. A blocked call returns its reason to the model and is kept, so the user can allow it once (ctrl+y) or always (ctrl+t); `Override` then runs it and delivers the result. Three blocks in a row, or twenty in a session, stop the turn and hand over to the user. After three tool steps with no text, a note asks the model to tell the user where it is.
 
 ## Subagents
 
@@ -55,11 +55,11 @@ Child sessions stay open until the engine closes.
 
 The budget is `compact.threshold`, at most 80% of the model's window. When a request passes it:
 
-1. **Prune** first: clear old, long tool outputs (over 1500 characters) before the recent part, if that brings the context under 60% of the budget. The session keeps the originals.
-2. Otherwise **summarize**: the compaction model rewrites everything before the most recent quarter of the budget. The app appends what must stay exact: the user's messages word for word, the files changed and the open checklist.
+1. **Prune** first: clear old, long tool outputs (over 1500 bytes, skipping `agent` results) and images before the recent part, if that brings the context under 60% of the budget. The session keeps the originals.
+2. Otherwise **summarize**: the compaction model rewrites everything before the most recent quarter of the budget, and memory reflection runs for the main session. The app appends what must stay exact: the user's messages word for word, the files changed and the open checklist.
 
 `/compact` summarizes on demand.
 
 ## Usage
 
-Every model call, the judge's included, adds tokens and cost to the engine's usage. The context size is the main agent's last request. It is saved as a `usage` marker at the end of each turn.
+Every model call, the judge's included, adds tokens and cost to the engine's usage. The context size is the main agent's last request plus reply (`in + out`). It is saved as a `usage` marker at the end of each turn.

@@ -40,7 +40,9 @@ gh repo clone minimagate/homebrew-waffle "$tap" -- --quiet
 mkdir -p "$tap/Formula"
 scripts/formula > "$tap/Formula/waffle.rb"
 git -C "$tap" add Formula/waffle.rb
-git -C "$tap" -c user.name="$(git config user.name)" -c user.email="$(git config user.email)" commit --quiet -m "waffle $version"
-git -C "$tap" push --quiet origin HEAD
+if ! git -C "$tap" diff --cached --quiet; then
+  git -C "$tap" -c user.name="$(git config user.name)" -c user.email="$(git config user.email)" commit --quiet -m "waffle $version"
+  git -C "$tap" push --quiet origin HEAD
+fi
 
 echo "published waffle $version"
