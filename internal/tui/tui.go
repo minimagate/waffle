@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/textarea"
@@ -94,7 +95,14 @@ func (m *model) setTheme(dark bool) {
 	m.input.Focus()
 }
 
-func (m *model) tierName() string { return m.eng.Model().Label() }
+func (m *model) tierName() string { return tierLabel(m.eng.Model()) }
+
+func tierLabel(md *wm.Model) string {
+	if md.Tier == "" {
+		return md.ID
+	}
+	return strings.ToUpper(md.Tier[:1]) + md.Tier[1:]
+}
 
 func (m *model) print(b block) {
 	if m.intro {

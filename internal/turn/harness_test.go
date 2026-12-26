@@ -65,7 +65,7 @@ func newRig(t *testing.T, s setup) *rig {
 	cfg.Skills = filepath.Join(base, "skills")
 	cfg.Providers = map[string]config.Provider{"fake": {BaseURL: llm.URL(), KeyEnv: "WAFFLE_FAKE_KEY"}}
 	cfg.Tiers = map[string]string{"butter": "fake/butter", "caramel": "fake/main", "maple": "fake/maple"}
-	cfg.Guard.Judge, cfg.Guard.Fallback = "fake/judge", ""
+	cfg.Guard.Judge, cfg.Guard.Fallback = "", "fake/judge"
 	cfg.Compact.Model = "fake/compact"
 	if s.config != nil {
 		s.config(&cfg)

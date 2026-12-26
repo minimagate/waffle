@@ -164,7 +164,11 @@ func (m *model) submit(followUp bool) tea.Cmd {
 	m.input.Reset()
 	m.menu = nil
 	text := m.pastes.expand(raw)
-	m.history.add(text)
+	if len(text) <= historyEntry {
+		m.history.add(text)
+	} else {
+		m.history.add(raw)
+	}
 	exp, custom := m.eng.Expand(text)
 	if custom {
 		text = exp

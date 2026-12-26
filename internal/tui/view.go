@@ -145,10 +145,6 @@ func (m *model) statusLine() string {
 		return bodyIndent + "press ctrl+c again to exit"
 	}
 	u := m.eng.Usage()
-	mode := "auto"
-	if m.eng.Mode() == guard.Plan {
-		mode = m.th.warn.Render("plan")
-	}
 	pct := 0
 	if u.ContextMax > 0 {
 		pct = u.Context * 100 / u.ContextMax
@@ -156,13 +152,19 @@ func (m *model) statusLine() string {
 			pct = max(1, pct)
 		}
 	}
-	items := []string{mode, m.tierName(), fmt.Sprintf("%d%% context", pct), money(u.Cost)}
-	sep := m.th.faint.Render(" · ")
+	items := []string{m.tierName(), fmt.Sprintf("%d%% context", pct), money(u.Cost)}
+	if m.eng.Mode() == guard.Plan {
+		items = append([]string{"plan"}, items...)
+	}
 	for len(items) > 1 && lipgloss.Width(strings.Join(items, " · ")) > m.width-4 {
 		items = items[:len(items)-1]
 	}
-	for i := 1; i < len(items); i++ {
-		items[i] = m.th.dim.Render(items[i])
+	for i := range items {
+		if items[i] == "plan" && i == 0 {
+			items[i] = m.th.warn.Render(items[i])
+		} else {
+			items[i] = m.th.dim.Render(items[i])
+		}
 	}
-	return bodyIndent + strings.Join(items, sep)
+	return bodyIndent + strings.Join(items, m.th.faint.Render(" · "))
 }

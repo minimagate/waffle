@@ -97,6 +97,7 @@ func Default() Config {
 			"maple":   "go/kimi-k3.2-flash",
 		},
 		Providers: map[string]Provider{
+			"openrouter": {BaseURL: "https://openrouter.ai/api/v1", KeyEnv: "OPENROUTER_API_KEY"},
 			"go": {
 				BaseURL: "https://opencode.ai/inference/go/openai/v1",
 				KeyEnv:  "OPENCODE_API_KEY",
@@ -105,7 +106,7 @@ func Default() Config {
 		},
 		Models: map[string]ModelOverride{},
 		Guard: Guard{
-			Judge:    "go/glm-5.3-flash",
+			Judge:    "openrouter/typesafe/jev-1.14",
 			Fallback: "caramel",
 			Allow:    []string{"go test*", "go build*"},
 			Deny:     []string{"rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"},

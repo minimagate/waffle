@@ -330,7 +330,7 @@ func (m *model) blockedBlock(call *client.Call, reason string, hook bool) block 
 
 func (m *model) fileBlock(path, content string) block {
 	return func(w int) string {
-		return continued(m.th.dim.Render(path) + "\n" + paint(m.th.faint, wrapPlain(content, w-gutterWidth-1)))
+		return continued(m.th.dim.Render(sanitize(path, true)) + "\n" + paint(m.th.faint, wrapPlain(sanitize(content, true), w-gutterWidth-1)))
 	}
 }
 

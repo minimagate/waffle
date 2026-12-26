@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -151,5 +153,43 @@ func errText(err error) string {
 	if err == nil {
 		return "error"
 	}
-	return err.Error()
+	return sanitize(err.Error(), true)
+}
+
+func sanitizeAll(xs []string) []string {
+	out := make([]string, len(xs))
+	for i, x := range xs {
+		out[i] = sanitize(x, true)
+	}
+	return out
+}
+
+func cleanJSON(raw json.RawMessage) json.RawMessage {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return raw
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(cleanValue(v)) != nil {
+		return raw
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n")
+}
+
+func cleanValue(v any) any {
+	switch x := v.(type) {
+	case string:
+		return sanitize(x, true)
+	case []any:
+		for i := range x {
+			x[i] = cleanValue(x[i])
+		}
+	case map[string]any:
+		for k, e := range x {
+			x[k] = cleanValue(e)
+		}
+	}
+	return v
 }

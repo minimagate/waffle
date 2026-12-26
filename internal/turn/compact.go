@@ -198,7 +198,9 @@ func (e *Engine) summarize(ctx context.Context, emit func(client.Event), sess *s
 	after := sess.View()
 	chars := len(summary)
 	for _, en := range after.Path[after.Start:] {
-		chars += len(en.Data)
+		if en.Kind == session.Message {
+			chars += len(en.Data)
+		}
 	}
 	return s.tokens(chars), nil
 }

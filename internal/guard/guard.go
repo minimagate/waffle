@@ -52,6 +52,17 @@ func (c Call) Path() string {
 	return in.URL
 }
 
+func (c Call) URL() string {
+	var in struct {
+		URL string `json:"url"`
+	}
+	_ = json.Unmarshal(c.Args, &in)
+	if u, err := url.Parse(in.URL); err != nil || u.Host == "" {
+		return ""
+	}
+	return in.URL
+}
+
 type Context struct {
 	UserMessages []string
 	Actions      []string
@@ -157,7 +168,7 @@ func trustKey(call Call, cwd string) []string {
 		}
 		return keys
 	case call.Tool == "web_fetch":
-		if u, err := url.Parse(call.Path()); err == nil && u.Host != "" {
+		if u, err := url.Parse(call.URL()); err == nil && u.Host != "" {
 			return []string{"web_fetch:" + strings.ToLower(u.Host)}
 		}
 		return nil
@@ -290,7 +301,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 	}
 	switch call.Effect {
 	case tool.Read:
-		if userGave(call.Path(), gc.UserMessages) {
+		if userGave(call.URL(), gc.UserMessages) {
 			return Decision{Allow: true, By: "read"}
 		}
 		if g.trusted(trustKey(call, gc.Cwd)...) {
@@ -341,9 +352,11 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if !parsed.Dynamic && len(parsed.Parts) > 0 {
 			all := true
 			by := "readonly"
+			moved := false
 			for _, p := range parsed.Parts {
+				moved = moved || len(p.Words) > 0 && (p.Words[0] == "cd" || p.Words[0] == "pushd")
 				switch {
-				case IsReadOnly(p):
+				case IsReadOnly(p) && !(moved && p.Words[0] == "git"):
 				case !WritesFiles(p) && g.matchAny(g.allow, p):
 					if by == "readonly" {
 						by = "allow"

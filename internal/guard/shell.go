@@ -2,7 +2,9 @@ package guard
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 )
 
 type Part struct {
@@ -86,7 +88,7 @@ func Split(cmd string) Parsed {
 			for j < len(r) && r[j] != '"' {
 				if r[j] == '\\' {
 					j++
-				} else if r[j] == '`' || (r[j] == '$' && j+1 < len(r) && (r[j+1] == '(' || r[j+1] == '{')) {
+				} else if r[j] == '`' || (r[j] == '$' && j+1 < len(r) && expands(r[j+1])) {
 					p.Dynamic = true
 				}
 				j++
@@ -98,7 +100,7 @@ func Split(cmd string) Parsed {
 		case c == '`':
 			p.Dynamic = true
 			cur.WriteRune(c)
-		case c == '$' && i+1 < len(r) && (r[i+1] == '(' || r[i+1] == '{' || r[i+1] == '\''):
+		case c == '$' && i+1 < len(r) && (expands(r[i+1]) || r[i+1] == '\''):
 			p.Dynamic = true
 			cur.WriteRune(c)
 			word.WriteRune(c)
@@ -172,6 +174,9 @@ func Split(cmd string) Parsed {
 			flushWord()
 			cur.WriteRune(c)
 		default:
+			if !inWord && (c == '*' || c == '?' || c == '[' && i+1 < len(r) && r[i+1] != ' ') || c == '{' && braceExpands(r[i+1:]) {
+				p.Dynamic = true
+			}
 			cur.WriteRune(c)
 			word.WriteRune(c)
 			inWord = true
@@ -179,6 +184,22 @@ func Split(cmd string) Parsed {
 	}
 	flushPart()
 	return p
+}
+
+func expands(c rune) bool {
+	return c == '(' || c == '{' || c == '[' || c == '_' || unicode.IsLetter(c) || unicode.IsDigit(c) || strings.ContainsRune("@*#?!$-", c)
+}
+
+func braceExpands(rest []rune) bool {
+	for i, c := range rest {
+		switch {
+		case c == '}' || c == ' ' || c == '\t' || c == '\n':
+			return false
+		case c == ',' || c == '.' && i+1 < len(rest) && rest[i+1] == '.':
+			return true
+		}
+	}
+	return false
 }
 
 func isDigits(s string) bool {
@@ -224,7 +245,7 @@ var readOnly = map[string]bool{
 	"which": true, "type": true, "stat": true, "du": true, "df": true,
 	"grep": true, "egrep": true, "fgrep": true, "date": true, "uname": true, "whoami": true,
 	"basename": true, "dirname": true, "realpath": true, "readlink": true, "diff": true, "cmp": true,
-	"cut": true, "tr": true, "nl": true, "less": true, "true": true, "false": true,
+	"cut": true, "tr": true, "nl": true, "true": true, "false": true,
 	"jq": true, "printf": true, "test": true, "[": true, "hostname": true, "sw_vers": true, "id": true,
 	"md5": true, "shasum": true, "sha256sum": true, "md5sum": true, "column": true, "comm": true, "cd": true,
 	"sleep": true, "seq": true, "expr": true, "uptime": true, "ps": true, "lsof": false,
@@ -236,9 +257,9 @@ var readOnlySub = map[string]map[string]bool{
 		"cat-file": true, "merge-base": true, "rev-list": true, "whatchanged": true, "worktree": false},
 	"go":    {"version": true, "env": true, "list": true, "doc": true, "vet": true},
 	"cargo": {"metadata": true},
-	"npm":   {"ls": true, "list": true, "view": true, "outdated": true},
+	"npm":   {"ls": true, "list": true},
 	"gh":    {"status": true},
-	"brew":  {"list": true, "info": true, "search": true},
+	"brew":  {"list": true},
 }
 
 func IsReadOnly(p Part) bool {
@@ -268,14 +289,23 @@ func IsReadOnly(p Part) bool {
 	case "git":
 		return gitReadOnly(args)
 	case "go":
-		if anyArg(args, "-toolexec*", "-exec*", "-vettool*", "-overlay*", "-w", "-u") {
+		if anyArg(singleDash(args), "-toolexec*", "-exec*", "-vettool*", "-overlay*", "-w", "-u", "-modfile*", "-pgo*") {
+			return false
+		}
+		if firstNonFlag(args) == "list" && slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "@") }) {
+			return false
+		}
+	case "less":
+		return !anyArg(singleDash(args), "-o*", "-O*", "-log-file*", "-LOG-FILE*", "-k*", "-lesskey*") && !shortFlag(args, 'o') && !shortFlag(args, 'O') && !shortFlag(args, 'k')
+	case "npm", "brew", "cargo", "gh":
+		if slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-") }) {
 			return false
 		}
 	}
 	if subs, ok := readOnlySub[name]; ok {
 		return subs[firstNonFlag(args)]
 	}
-	if len(args) == 1 && !strings.ContainsRune(name, '/') && (args[0] == "--version" || args[0] == "-v" || args[0] == "-V" || args[0] == "--help" || args[0] == "version") {
+	if len(args) == 1 && !strings.ContainsRune(name, '/') && (args[0] == "--version" || args[0] == "-v" || args[0] == "-V" || args[0] == "--help") {
 		return true
 	}
 	return false
@@ -353,9 +383,20 @@ var gitConfigRead = map[string]bool{"--get": true, "--get-all": true, "--get-reg
 	"--global": true, "--local": true, "--system": true, "--show-origin": true, "--show-scope": true, "--name-only": true, "-z": true, "--null": true,
 	"--includes": true, "--no-includes": true, "--bool": true, "--int": true, "--path": true}
 
+func singleDash(args []string) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = a
+		if strings.HasPrefix(a, "--") && len(a) > 2 {
+			out[i] = a[1:]
+		}
+	}
+	return out
+}
+
 func gitReadOnly(args []string) bool {
 	for i, a := range args {
-		if a == "-c" || strings.HasPrefix(a, "--config-env") || strings.HasPrefix(a, "--exec-path") {
+		if a == "-c" || a == "-C" || strings.HasPrefix(a, "--config-env") || strings.HasPrefix(a, "--exec-path") || strings.HasPrefix(a, "--git-dir") || strings.HasPrefix(a, "--work-tree") || strings.HasPrefix(a, "--namespace") {
 			return false
 		}
 		if !strings.HasPrefix(a, "-") && (i == 0 || (args[i-1] != "-C" && args[i-1] != "--git-dir" && args[i-1] != "--work-tree")) {

@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-const historyLimit = 1000
+const (
+	historyLimit = 1000
+	historyEntry = 16 << 10
+)
 
 type history struct {
 	path  string
@@ -20,12 +23,15 @@ type history struct {
 func loadHistory(dir string) history {
 	h := history{path: filepath.Join(dir, "history.jsonl")}
 	if f, err := os.Open(h.path); err == nil {
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 0, 1<<16), 1<<22)
-		for sc.Scan() {
+		r := bufio.NewReader(f)
+		for {
+			line, err := r.ReadBytes('\n')
 			var s string
-			if json.Unmarshal(sc.Bytes(), &s) == nil && s != "" {
+			if len(line) <= 4*historyEntry && json.Unmarshal(line, &s) == nil && s != "" {
 				h.items = append(h.items, s)
+			}
+			if err != nil {
+				break
 			}
 		}
 		f.Close()

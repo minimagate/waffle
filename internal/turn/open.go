@@ -31,7 +31,7 @@ func Open(ctx context.Context, s Setup) (*Engine, error) {
 	agents := agent.Load(config.Expand(cfg.Skills), s.Repo.Root, cfg.Tiers)
 	var eng *Engine
 	judge := &guard.Judge{
-		Primary: cfg.Guard.Judge, Fallback: cfg.Guard.Fallback, Resolve: reg.Resolve,
+		Model: cfg.Guard.Judge, Fallback: cfg.Guard.Fallback, Decider: reg.Decider, Resolve: reg.Resolve,
 		Environment: cfg.Guard.Environment, Block: cfg.Guard.Block, AllowRules: cfg.Guard.AllowRules,
 		OnUsage: func(u guard.Usage) {
 			if eng != nil {

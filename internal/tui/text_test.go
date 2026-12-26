@@ -1,7 +1,10 @@
 package tui
 
 import (
+	"encoding/json"
 	"image/color"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -96,5 +99,24 @@ func TestCleanKeepsDiffColumns(t *testing.T) {
 	rows := parseDiff(ev.Result.Diff)
 	if len(rows) != 2 || rows[0].num != "3" || rows[1].num != "4" || rows[1].text != "    return 1" {
 		t.Errorf("rows %+v", rows)
+	}
+}
+
+func TestCleanStripsEscapesFromArgs(t *testing.T) {
+	ev := clean(client.Event{Kind: client.ToolStart, Call: &client.Call{Name: "todo", Args: json.RawMessage(`{"items":[{"text":"Fix \u001b]52;c;cGF3bmVk\u0007 <a> & b"}]}`)}})
+	if got := string(ev.Call.Args); got != `{"items":[{"text":"Fix  <a> & b"}]}` {
+		t.Errorf("args %s", got)
+	}
+}
+
+func TestHistorySkipsHugeLines(t *testing.T) {
+	dir := t.TempDir()
+	huge, _ := json.Marshal(strings.Repeat("x", 5<<20))
+	body := "\"before\"\n" + string(huge) + "\n\"after\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "history.jsonl"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if h := loadHistory(dir); len(h.items) != 2 || h.items[1] != "after" {
+		t.Errorf("items %d", len(h.items))
 	}
 }

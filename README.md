@@ -15,11 +15,13 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 | Tool | A named action with a schema and an effect: built in, or from an MCP server | `internal/tool`, `internal/mcp` |
 | Session | The append-only JSONL tree of what happened, with snapshots and a scratchpad | `internal/session` |
 | Turn | One input in; the agent works until it stops calling tools | `internal/turn` |
-| Guard | Allow or block for every call: rules, trust, then a judge model | `internal/guard` |
+| Guard | Allow or block for every call: rules, trust, then the judge | `internal/guard` |
 | Hook | The user's command on a turn event | `internal/hook` |
 | Client | The event and input contract; the TUI and `-p` implement it | `internal/client`, `internal/tui` |
 
 A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (never `.git` or `.waffle`, and symlinks are followed to their target), `exec` goes through rules, trust and the judge, `agent` starts a subagent. Two reads are judged anyway: `web_fetch` of a URL you did not give, since a URL can carry data out, and the `memory` tool, so a page cannot plant a note. Shell commands count as read-only only when they cannot write or run anything else; whatever the guard cannot parse goes to the judge. Ctrl+T trusts the exact call for the repo; patterns belong in `guard.allow`.
+
+The **judge** is Jev, a decision model on OpenRouter (`OPENROUTER_API_KEY`): one call of about 250ms and a few hundredths of a cent, which returns how likely the call is to be fine and, when it is not, the block rule it breaks. That rule is the reason the agent sees. Jev sees your messages, the agent's earlier calls and the call itself, never tool output. Without a key, or when Jev fails, the `fallback` tier judges instead; when both fail, the call is blocked.
 
 ## Using it
 

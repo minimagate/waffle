@@ -57,6 +57,11 @@ func clean(ev client.Event) client.Event {
 	ev.Text = sanitize(ev.Text, !delta)
 	ev.Reason = sanitize(ev.Reason, true)
 	ev.Title = sanitize(ev.Title, true)
+	if ev.Call != nil {
+		c := *ev.Call
+		c.Args = cleanJSON(c.Args)
+		ev.Call = &c
+	}
 	if ev.Result != nil {
 		r := *ev.Result
 		r.Content, r.Diff = sanitize(r.Content, true), sanitizeDiff(r.Diff)

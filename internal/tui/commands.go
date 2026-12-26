@@ -121,7 +121,10 @@ func (m *model) command(in client.Input) tea.Cmd {
 		return tea.SetClipboard(text)
 	case "/memory":
 		mem := m.eng.Memory()
-		user, project, journal := mem.Notes("user"), mem.Notes("project"), mem.Journal()
+		user, project, journal := sanitizeAll(mem.Notes("user")), sanitizeAll(mem.Notes("project")), mem.Journal()
+		for i := range journal {
+			journal[i].Text = sanitize(journal[i].Text, true)
+		}
 		if len(user)+len(project)+len(journal) == 0 {
 			note("Waffle remembers nothing yet · it reflects on each session when it ends")
 			return nil
@@ -153,6 +156,7 @@ func (m *model) bang(text string) tea.Cmd {
 }
 
 func (m *model) setTier(name string) tea.Cmd {
+	name = strings.ToLower(name)
 	eng := m.eng
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -160,15 +164,15 @@ func (m *model) setTier(name string) tea.Cmd {
 		if err := eng.SetTier(ctx, name); err != nil {
 			return noteMsg(err.Error())
 		}
-		return noteMsg("now on " + eng.Model().Label())
+		return noteMsg("now on " + tierLabel(eng.Model()))
 	}
 }
 
 func (m *model) pickTier() {
-	cur := m.tierName()
+	cur := m.eng.Model().Tier
 	var items []pickItem
 	for _, t := range tiers {
-		items = append(items, pickItem{label: t, value: t, current: t == cur, hint: tierHints[t]})
+		items = append(items, pickItem{label: strings.ToUpper(t[:1]) + t[1:], value: t, current: t == cur, hint: tierHints[t]})
 	}
 	m.picker = &picker{title: "Model", items: items, onPick: func(it pickItem) tea.Cmd {
 		return m.setTier(it.value)

@@ -328,13 +328,10 @@ func Text(s string) Reply { return Reply{Text: s} }
 
 func Tool(name string, args any) Reply { return Reply{Calls: []Call{{Name: name, Args: args}}} }
 
-func Allow(Request) Reply { return Reply{Text: "ALLOW"} }
+func Allow(Request) Reply { return Reply{Text: `{"decision": "allow"}`} }
 
 func Block(reason string) Handler {
 	return func(r Request) Reply {
-		if r.MaxTokens > 0 && r.MaxTokens <= 16 {
-			return Reply{Text: "BLOCK"}
-		}
 		b, _ := json.Marshal(map[string]string{"decision": "block", "reason": reason})
 		return Reply{Text: "Reasoning done.\n" + string(b)}
 	}
