@@ -21,7 +21,7 @@ func (m *model) header(name string) string {
 	if effort != "" {
 		model += word(" with ") + value(effort) + word(" effort")
 	}
-	lines := []string{name + " " + word("v"+m.opt.Version), project, model}
+	lines := beside(waffleArt, []string{name + " " + word("v"+m.opt.Version), project, model}, "  ")
 	return indent(strings.Join(lines, "\n"), margin, margin)
 }
 
