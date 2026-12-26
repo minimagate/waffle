@@ -318,7 +318,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if mode == Plan {
 			return Decision{Allow: false, By: "plan", Reason: "plan mode: no edits. Investigate and propose; the user switches to auto (shift+tab) to build."}
 		}
-		if gc.Scratch != "" && inside(resolvePath(gc.Cwd, gc.Scratch), path) {
+		if scratch := resolvePath(gc.Cwd, gc.Scratch); gc.Scratch != "" && inside(scratch, path) && !g.protectedInRepo(scratch, path) {
 			return Decision{Allow: true, By: "scratch"}
 		}
 		if inside(gc.Root, path) && !g.protectedInRepo(gc.Root, path) {
@@ -352,7 +352,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if !parsed.Dynamic && len(parsed.Parts) > 0 {
 			all := true
 			by := "readonly"
-			moved := false
+			moved := !inside(gc.Root, resolvePath(gc.Root, gc.Cwd))
 			for _, p := range parsed.Parts {
 				moved = moved || len(p.Words) > 0 && (p.Words[0] == "cd" || p.Words[0] == "pushd")
 				switch {

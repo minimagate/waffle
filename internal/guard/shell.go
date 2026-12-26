@@ -12,6 +12,7 @@ type Part struct {
 	Words     []string
 	Env       []string
 	Redirects []string
+	Glob      bool
 }
 
 type Parsed struct {
@@ -28,6 +29,7 @@ const (
 func Split(cmd string) Parsed {
 	var p Parsed
 	var cur strings.Builder
+	var risky, glob bool
 	var word strings.Builder
 	var words, redirects []string
 	inWord := false
@@ -37,6 +39,10 @@ func Split(cmd string) Parsed {
 			return
 		}
 		w := word.String()
+		if risky && pending == toWords {
+			glob = true
+		}
+		risky = false
 		switch pending {
 		case toOutput:
 			redirects = append(redirects, w)
@@ -52,8 +58,9 @@ func Split(cmd string) Parsed {
 		t := strings.TrimSpace(cur.String())
 		if t != "" {
 			env, rest := splitEnv(words)
-			p.Parts = append(p.Parts, Part{Text: t, Words: rest, Env: env, Redirects: redirects})
+			p.Parts = append(p.Parts, Part{Text: t, Words: rest, Env: env, Redirects: redirects, Glob: glob})
 		}
+		glob = false
 		cur.Reset()
 		words, redirects = nil, nil
 		pending = toWords
@@ -174,7 +181,10 @@ func Split(cmd string) Parsed {
 			flushWord()
 			cur.WriteRune(c)
 		default:
-			if !inWord && (c == '*' || c == '?' || c == '[' && i+1 < len(r) && r[i+1] != ' ') || c == '{' && braceExpands(r[i+1:]) {
+			if (c == '*' || c == '?' || c == '[' && i+1 < len(r) && r[i+1] != ' ') && strings.Trim(word.String(), "-") == "" {
+				risky = true
+			}
+			if c == '{' && braceExpands(r[i+1:]) {
 				p.Dynamic = true
 			}
 			cur.WriteRune(c)
@@ -270,6 +280,9 @@ func IsReadOnly(p Part) bool {
 	args := p.Words[1:]
 	if readOnly[name] {
 		return true
+	}
+	if p.Glob {
+		return false
 	}
 	switch name {
 	case "find":

@@ -21,6 +21,7 @@ type theme struct {
 	addBg  color.Color
 	delBg  color.Color
 	accent color.Color
+	glyph  lipgloss.Style
 	boxBg  color.Color
 }
 
@@ -40,6 +41,7 @@ func newTheme(dark bool) theme {
 	t.addBg = ld(lipgloss.Color("#dcf5e0"), lipgloss.Color("#10301a"))
 	t.delBg = ld(lipgloss.Color("#fbe1e3"), lipgloss.Color("#3d1015"))
 	t.accent = ld(lipgloss.Color("#5A64C8"), lipgloss.Color("#B1B9F9"))
+	t.glyph = lipgloss.NewStyle().Foreground(ld(lipgloss.Color("#B5651A"), lipgloss.Color("#EBA640")))
 	t.boxBg = ld(lipgloss.Color("#f0f0f0"), lipgloss.Color("#2b2b2b"))
 	return t
 }

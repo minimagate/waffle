@@ -1,3 +1,5 @@
+<img src="assets/waffle.svg" width="72" alt="">
+
 # Waffle
 
 A lean coding agent for the terminal, in Go with Charm. Auto mode only: no permission prompts, a guard judges every call.

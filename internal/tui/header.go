@@ -21,9 +21,11 @@ func (m *model) header(name string) string {
 	if effort != "" {
 		model += word(" with ") + value(effort) + word(" effort")
 	}
-	lines := []string{name + " " + word("v"+m.opt.Version), project, model}
+	lines := []string{m.th.glyph.Render(waffleGlyph) + " " + name + " " + word("v"+m.opt.Version), "  " + project, "  " + model}
 	return indent(strings.Join(lines, "\n"), margin, margin)
 }
+
+const waffleGlyph = "▦"
 
 const introShimmer = 4400 * time.Millisecond
 
