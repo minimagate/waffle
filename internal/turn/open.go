@@ -22,6 +22,7 @@ type Setup struct {
 	Tier     string
 	Headless bool
 	MCP      bool
+	Reflect  func(session string)
 }
 
 func Open(ctx context.Context, s Setup) (*Engine, error) {
@@ -47,7 +48,7 @@ func Open(ctx context.Context, s Setup) (*Engine, error) {
 	}
 	eng, err := newEngine(ctx, deps{
 		Config: cfg, Registry: reg, Knowledge: know, Memory: memory.New(config.DataDir(), s.Repo.Name), Agents: agents, Guard: g, Hooks: hooks, MCP: hub,
-		Session: s.Session, Cwd: s.Cwd, Tier: s.Tier, Headless: s.Headless,
+		Session: s.Session, Cwd: s.Cwd, Tier: s.Tier, Headless: s.Headless, Reflect: s.Reflect,
 	})
 	if err != nil {
 		if hub != nil {

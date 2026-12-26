@@ -128,6 +128,22 @@ func (s *Session) Path() string { return filepath.Join(s.Dir, s.ID+".jsonl") }
 func (s *Session) Folder() string { return filepath.Join(s.Dir, s.ID) }
 
 func Open(dataDir, id string) (*Session, error) {
+	s, err := Load(dataDir, id)
+	if err != nil {
+		return nil, err
+	}
+	s.file, err = os.OpenFile(s.Path(), os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := endLine(s.Path(), s.file); err != nil {
+		s.file.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func Load(dataDir, id string) (*Session, error) {
 	dir := root(dataDir)
 	if id == "" || id == "last" {
 		latest, err := Latest(dataDir, "")
@@ -166,14 +182,6 @@ func Open(dataDir, id string) (*Session, error) {
 		_ = json.Unmarshal(s.entries[0].Data, &md)
 		_ = json.Unmarshal([]byte(md.Text), &s.Meta)
 	}
-	s.file, err = os.OpenFile(s.Path(), os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return nil, err
-	}
-	if err := endLine(s.Path(), s.file); err != nil {
-		s.file.Close()
-		return nil, err
-	}
 	return s, nil
 }
 
@@ -200,6 +208,7 @@ func endLine(path string, f *os.File) error {
 type Info struct {
 	ID    string
 	Cwd   string
+	Repo  string
 	Title string
 	Time  time.Time
 }
@@ -247,7 +256,7 @@ func List(dataDir, cwd string) ([]Info, error) {
 				var meta Meta
 				_ = json.Unmarshal(en.Data, &md)
 				_ = json.Unmarshal([]byte(md.Text), &meta)
-				info.Cwd = meta.Cwd
+				info.Cwd, info.Repo = meta.Cwd, meta.Repo
 				if meta.Parent != "" {
 					info.Cwd = ""
 				}

@@ -40,7 +40,16 @@ Consecutive read and agent calls run in parallel; the rest run in order. Each ca
 
 ## Subagents
 
-The `agent` tool calls `spawn`. The subagent gets a child session, the tools of its definition minus `agent` and `memory`, and a prompt: its own body with the environment and repo instructions (`fresh`), or the main prompt and the conversation so far (`fork`). It shares the parent's scratchpad, and its edits are snapshotted in the parent session. In the TUI it runs in the background and its answer arrives as a note; headless, the call waits for the answer.
+The `agent` tool calls `spawn`. The subagent gets a child session, the tools of its definition minus `agent`, `memory` and `recall`, and a prompt: its own body with the environment and repo instructions (`fresh`), or the main prompt and the conversation so far (`fork`). It shares the parent's scratchpad, and its edits are snapshotted in the parent session. In the TUI it runs in the background and its answer arrives as a note; headless, the call waits for the answer.
+
+Every agent is a job with an id (`scout-1`), and `jobs` manages it:
+
+- `send` to a running agent puts the message in its inbox, which the loop reads like the main agent's steering: after a step's tool results, or before it would end. The check before ending and the end itself happen under one lock, so a message is never lost between them.
+- `send` to a finished agent appends the message to its child session and runs it again, in the background or, headless, waiting for the answer. Runs of one agent never overlap.
+- `stop` cancels it. An agent stopped this way does not report back; one the user stops with `/stop` leaves a note for the main agent.
+- A subagent's own background commands are its jobs too: their end reaches its inbox, and they stop when it ends.
+
+Child sessions stay open until the engine closes.
 
 ## Compaction
 

@@ -153,7 +153,7 @@ func plural(n int, word string) string {
 var toolTitles = map[string]string{
 	"read": "Read", "glob": "Find", "grep": "Search", "write": "Write", "edit": "Edit", "bash": "Run",
 	"skill_list": "Skills", "skill_load": "Skill", "web_search": "Web search", "web_fetch": "Fetch", "agent": "Agent",
-	"todo": "Todo", "memory": "Memory",
+	"todo": "Todo", "memory": "Memory", "recall": "Recall", "jobs": "Jobs",
 }
 
 func (m *model) callText(call *client.Call) string {
@@ -244,9 +244,9 @@ func (m *model) toolBlock(call *client.Call, res *client.Result) block {
 func (m *model) memoryBlock(call *client.Call, res *client.Result) block {
 	var in struct{ Action, Text string }
 	_ = json.Unmarshal(call.Args, &in)
-	word := "Remembered"
-	if in.Action == "forget" {
-		word = "Forgot"
+	word := map[string]string{"forget": "Forgot", "update": "Updated"}[in.Action]
+	if word == "" {
+		word = "Remembered"
 	}
 	return func(w int) string {
 		line := margin + m.th.ok.Render(markItem) + " " + m.th.bold.Render(word) + m.th.faint.Render(" · ") + m.th.dim.Render(clip(oneLine(in.Text), w-len(word)-8))

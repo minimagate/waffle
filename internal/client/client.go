@@ -103,6 +103,8 @@ var Commands = []Builtin{
 	{"/waffle", "set this repo up: .waffle/ and a WAFFLE.md written from the code"},
 	{"/copy", "copy the last reply to the clipboard"},
 	{"/memory", "what Waffle remembers about you and this repo"},
+	{"/jobs", "agents and background commands, running and done"},
+	{"/stop", "stop a job by id, or every running one"},
 	{"/tools", "every tool, with MCP servers and their state"},
 	{"/trust", "show this repo's trust list"},
 	{"/help", "keys and commands"},
@@ -224,6 +226,16 @@ func Summary(name string, args json.RawMessage) string {
 		s = "@" + get("name") + " " + get("description")
 	case "memory":
 		s = get("action") + " " + get("text")
+	case "recall":
+		s = get("query")
+		if id := get("session"); id != "" {
+			s = "session " + id
+		}
+	case "jobs":
+		s = strings.TrimSpace(get("action") + " " + get("id"))
+		if msg := get("message"); msg != "" {
+			s += " · " + msg
+		}
 	case "todo":
 		var in struct {
 			Items []struct{ Status string } `json:"items"`

@@ -483,7 +483,7 @@ func TestSubagentBackgroundDelivers(t *testing.T) {
 	}
 	r.eng.Wait()
 	reqs := r.llm.Requests("main")
-	if len(reqs) != 3 || !strings.Contains(reqs[2].LastUser(), "Advice: ship it.") || !strings.Contains(reqs[2].LastUser(), "The advisor agent finished.") {
+	if len(reqs) != 3 || !strings.Contains(reqs[2].LastUser(), "Advice: ship it.") || !strings.Contains(reqs[2].LastUser(), "The advisor agent (advisor-1) finished.") {
 		t.Fatalf("%d requests; last %q", len(reqs), reqs[len(reqs)-1].LastUser())
 	}
 }
@@ -512,7 +512,7 @@ func TestSubagentNameSlipsRecover(t *testing.T) {
 		t.Error("agent list missing from the prompt")
 	}
 	for _, n := range r.llm.Requests("maple")[0].ToolNames() {
-		if n == "memory" || n == "agent" {
+		if n == "memory" || n == "agent" || n == "recall" {
 			t.Errorf("advisor got %s", n)
 		}
 	}

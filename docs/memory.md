@@ -20,7 +20,7 @@ A file lock (`.lock`) keeps concurrent Waffles from losing each other's writes, 
 
 ## Reflection
 
-The agent does not spend turns keeping memory. When a session in which the user said something ends, `cmd/waffle` starts a detached `waffle -reflect <id>`:
+The agent does not spend turns keeping memory. When a session in which the user said something ends, or its context is summarized, `cmd/waffle` starts a detached `waffle -reflect <id>`:
 
 1. It also picks up to five earlier sessions in the same folder that ended at least an hour ago without being reflected.
 2. For each, the helper tier reads the conversation (what the user and agent said and the calls made, never tool output or `!` command output) with the current notes numbered.
@@ -29,4 +29,11 @@ The agent does not spend turns keeping memory. When a session in which the user 
 
 ## The memory tool
 
-`memory` is for direct requests: "remember that", "forget that". `remember` adds one dated line unless it is already there. `forget` removes the one note containing the text, and refuses when several match. It is an exec call, so the guard judges it: a web page cannot plant a note. `/memory` shows everything.
+`memory` is for direct requests: "remember that", "forget that", "that note is wrong". `remember` adds one dated line unless it is already there. `forget` removes the one note containing the text, and `update` rewrites it with the new wording; both refuse when several match. It is an exec call, so the guard judges it: a web page cannot plant a note. `/memory` shows everything.
+
+## Recall
+
+The prompt holds the notes and the last three journal entries; `recall` reaches the rest. With a query it searches every note, the whole journal and the user's and Waffle's words in the last 200 sessions of this repository, newest first: a text matches when it has at least two thirds of the query's words, and each session shows at most three snippets, eight sessions at most. With a session id from the results it returns that conversation, clipped to 40,000 characters. It reads sessions without opening them for writing, so another running Waffle is never disturbed, and only sessions of this repository are found. It is a read, so the judge does not see it; subagents do not get it.
+
+Reflection runs at the end of a session and also each time the main session's context is summarized, so a session left open for days still updates memory. A later reflection of the same session replaces its journal entry.
+

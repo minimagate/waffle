@@ -183,6 +183,9 @@ func (e *Engine) summarize(ctx context.Context, emit func(client.Event), sess *s
 		return 0, err
 	}
 	emit(client.Event{Kind: client.Notice, Text: fmt.Sprintf("compacted %d messages into a summary", len(older))})
+	if sess == e.opt.Session && e.opt.Reflect != nil {
+		e.opt.Reflect(sess.ID)
+	}
 	after := sess.View()
 	chars := len(summary)
 	for _, en := range after.Path[after.Start:] {

@@ -36,6 +36,14 @@ type runner struct {
 	silent   int
 	used     int
 	denied   int
+	steer    func(final bool) []model.Block
+}
+
+func (r *runner) steering(final bool) []model.Block {
+	if r.steer == nil {
+		return nil
+	}
+	return r.steer(final)
 }
 
 func stripOldReasoning(msgs []model.Message) []model.Message {
@@ -114,11 +122,11 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 			if reply.Finish == "length" {
 				r.emit(client.Event{Kind: client.Notice, Text: "the reply hit the model's output limit"})
 			}
+			if steer := r.steering(true); len(steer) > 0 {
+				_, _ = r.sess.AppendMessage(model.Message{Role: model.User, Blocks: steer})
+				continue
+			}
 			if r.main {
-				if steer := r.e.takeSteering(); len(steer) > 0 {
-					_, _ = r.sess.AppendMessage(model.Message{Role: model.User, Blocks: steer})
-					continue
-				}
 				if more := r.turnEnd(ctx, reply.Text); more != "" {
 					_, _ = r.sess.AppendMessage(model.UserText(more))
 					continue
@@ -127,9 +135,8 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 			return client.EndDone, nil
 		}
 		results, stop := r.runCalls(ctx, reply.Calls)
-		msg := model.Message{Role: model.User, Blocks: results}
+		msg := model.Message{Role: model.User, Blocks: append(results, r.steering(false)...)}
 		if r.main {
-			msg.Blocks = append(msg.Blocks, r.e.takeSteering()...)
 			if strings.TrimSpace(reply.Text) == "" {
 				r.silent++
 			} else {

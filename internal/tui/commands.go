@@ -132,6 +132,31 @@ func (m *model) command(in client.Input) tea.Cmd {
 			project: m.eng.Repo().Name, user: user, notes: project,
 			journal: journal[max(0, len(journal)-3):], sessions: len(journal), dir: shortHome(mem.Dir()),
 		}))
+	case "/jobs":
+		jobs := m.eng.Jobs()
+		if len(jobs) == 0 {
+			note("no jobs in this session · agents and background commands show here")
+			return nil
+		}
+		var lines []string
+		for _, j := range jobs {
+			lines = append(lines, sanitize(j.Line(), true))
+		}
+		m.print(m.fileBlock("jobs", strings.Join(lines, "\n")))
+	case "/stop":
+		stopped, err := m.eng.StopJob(strings.TrimSpace(in.Arg))
+		switch {
+		case err != nil:
+			note(err.Error())
+		case len(stopped) == 0:
+			note("nothing is running")
+		default:
+			var ids []string
+			for _, j := range stopped {
+				ids = append(ids, j.ID)
+			}
+			note("stopped " + strings.Join(ids, ", "))
+		}
 	case "/tools":
 		m.print(m.fileBlock("tools", m.toolsText()))
 	case "/trust":

@@ -116,15 +116,11 @@ func shellEnv() []string {
 }
 
 func runBackground(env *Env, command string) Result {
-	env.mu.Lock()
-	env.bgCount++
-	id := fmt.Sprintf("bg%d", env.bgCount)
-	env.mu.Unlock()
 	dir := filepath.Join(env.SessionDir, "background")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Errorf("%v", err)
 	}
-	logPath := filepath.Join(dir, fmt.Sprintf("%d-%s.log", time.Now().Unix(), id))
+	logPath := filepath.Join(dir, fmt.Sprintf("%d.log", time.Now().UnixNano()))
 	f, err := os.Create(logPath)
 	if err != nil {
 		return Errorf("%v", err)
@@ -141,14 +137,17 @@ func runBackground(env *Env, command string) Result {
 		cancel()
 		return Errorf("%v", err)
 	}
-	env.mu.Lock()
-	env.bgCancels = append(env.bgCancels, cancel)
-	env.mu.Unlock()
+	id := env.Jobs.Add("bg", Job{Kind: JobCommand, Label: command, Owner: env.Owner, Detail: "log " + logPath}, cancel, nil)
 	finished := make(chan struct{})
 	go func() {
 		select {
 		case <-ctx.Done():
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+			select {
+			case <-finished:
+			case <-time.After(2 * time.Second):
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
 		case <-finished:
 		}
 	}()
@@ -162,9 +161,18 @@ func runBackground(env *Env, command string) Result {
 		}
 		stopped := ctx.Err() != nil
 		cancel()
+		state := Done
+		if code != 0 {
+			state = Failed
+		}
+		end := fmt.Sprintf("exit %d", code)
+		if stopped {
+			end = "killed"
+		}
+		env.Jobs.Set(id, state, end+" · log "+logPath)
 		if env.OnBgDone != nil && !stopped {
 			env.OnBgDone(BackgroundDone{ID: id, Command: command, Output: logPath, Code: code})
 		}
 	}()
-	return Result{Content: fmt.Sprintf("Started %s in the background (pid %d). Output: %s. You will be told when it finishes.", id, cmd.Process.Pid, logPath)}
+	return Result{Content: fmt.Sprintf("Started %s in the background (pid %d). Output: %s. You will be told when it finishes; stop it with jobs.", id, cmd.Process.Pid, logPath)}
 }

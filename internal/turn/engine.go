@@ -39,6 +39,7 @@ type deps struct {
 	Cwd       string
 	Tier      string
 	Headless  bool
+	Reflect   func(session string)
 }
 
 type Engine struct {
@@ -69,6 +70,8 @@ type Engine struct {
 	bg          context.Context
 	stopAgents  context.CancelFunc
 	agents      sync.WaitGroup
+	jobs        *tool.Jobs
+	children    []*session.Session
 }
 
 func newEngine(ctx context.Context, opt deps) (*Engine, error) {
@@ -84,6 +87,7 @@ func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 		blocked: map[string]guard.Call{},
 	}
 	e.bg, e.stopAgents = context.WithCancel(context.Background())
+	e.jobs = tool.NewJobs()
 	e.scratch = filepath.Join(opt.Session.Folder(), "scratch")
 	if err := os.MkdirAll(e.scratch, 0o755); err != nil {
 		return nil, err
@@ -115,6 +119,7 @@ func (e *Engine) newEnv(s *session.Session) *tool.Env {
 	key, _ := config.Key(e.opt.Config.Web.KeyEnv, e.opt.Config.Web.KeyCmd)
 	env.Search = tool.NewSearcher(e.opt.Config.Web.Search, key)
 	env.OnBgDone = e.backgroundDone
+	env.Jobs = e.jobs
 	return env
 }
 
@@ -257,7 +262,12 @@ func (e *Engine) Close() {
 		e.Cancel()
 		e.agents.Wait()
 		e.Wait()
-		e.env.StopBackground()
+		e.jobs.StopAll()
+		e.mu.Lock()
+		for _, c := range e.children {
+			_ = c.Close()
+		}
+		e.mu.Unlock()
 		if e.opt.MCP != nil {
 			e.opt.MCP.Close()
 		}
@@ -317,14 +327,31 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 		getModel: e.Model,
 		main:     true,
 		used:     e.Usage().Context,
+		steer:    func(bool) []model.Block { return e.takeSteering() },
 	}
 	end, err := r.loop(ctx)
 	e.saveUsage()
 	return end, err
 }
 
+func backgroundNote(bd tool.BackgroundDone) string {
+	return fmt.Sprintf("<waffle>Background command %s finished with exit %d: %s\nOutput: %s</waffle>", bd.ID, bd.Code, bd.Command, bd.Output)
+}
+
+func (e *Engine) note(text string) {
+	blocks := []model.Block{{Type: model.Text, Text: text}}
+	e.mu.Lock()
+	if e.running {
+		e.steering = append(e.steering, blocks...)
+		e.mu.Unlock()
+		return
+	}
+	e.mu.Unlock()
+	_, _ = e.opt.Session.AppendMessage(model.Message{Role: model.User, Blocks: blocks})
+}
+
 func (e *Engine) backgroundDone(bd tool.BackgroundDone) {
-	text := fmt.Sprintf("<waffle>Background command %s finished with exit %d: %s\nOutput: %s</waffle>", bd.ID, bd.Code, bd.Command, bd.Output)
+	text := backgroundNote(bd)
 	e.emit(client.Event{Kind: client.BackgroundDone, Text: bd.Command, Reason: fmt.Sprintf("exit %d", bd.Code)})
 	e.deliver(text)
 }

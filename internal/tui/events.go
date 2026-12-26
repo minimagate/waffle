@@ -174,7 +174,7 @@ func (m *model) onAgentEvent(ev client.Event) {
 	l := &m.live
 	switch ev.Kind {
 	case client.AgentStart:
-		a := &liveAgent{name: ev.Agent, title: agentTitle(ev), start: time.Now(), hue: l.freeHue()}
+		a := &liveAgent{name: ev.Agent, title: agentTitle(ev), start: time.Now(), hue: l.freeHue(len(m.th.hues))}
 		l.agents[ev.Child] = a
 		l.agentOrder = append(l.agentOrder, ev.Child)
 		m.print(m.sentBlock(a))
@@ -288,14 +288,16 @@ func (m *model) printParagraphs() {
 	m.live.stream.WriteString(rest)
 }
 
-func (l *liveTurn) freeHue() int {
-	used := map[int]bool{}
+func (l *liveTurn) freeHue(n int) int {
+	used := make([]int, n)
 	for _, a := range l.agents {
-		used[a.hue] = true
+		used[a.hue%n]++
 	}
 	h := 0
-	for used[h] {
-		h++
+	for i := range used {
+		if used[i] < used[h] {
+			h = i
+		}
 	}
 	return h
 }

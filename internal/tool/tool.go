@@ -56,12 +56,12 @@ type Env struct {
 	Agent      func(ctx context.Context, input json.RawMessage) Result
 	Ask        Asker
 	Search     Searcher
-	bgCount    int
-	bgCancels  []context.CancelFunc
+	Jobs       *Jobs
+	Owner      string
 }
 
 func NewEnv(cwd, root, sessionDir string) *Env {
-	return &Env{cwd: cwd, Root: root, SessionDir: sessionDir, reads: map[string]time.Time{}}
+	return &Env{cwd: cwd, Root: root, SessionDir: sessionDir, reads: map[string]time.Time{}, Jobs: NewJobs()}
 }
 
 func (e *Env) Cwd() string {
@@ -121,15 +121,6 @@ func (e *Env) CheckFresh(path string) error {
 		return fmt.Errorf("%s changed on disk since it was read: read it again", path)
 	}
 	return nil
-}
-
-func (e *Env) StopBackground() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for _, c := range e.bgCancels {
-		c()
-	}
-	e.bgCancels = nil
 }
 
 const outputLimit = 30000
@@ -272,7 +263,7 @@ func (s *Set) Schemas() []model.ToolSchema {
 func Builtin(agents ...string) []Tool {
 	return []Tool{
 		ReadTool{}, GlobTool{}, GrepTool{}, WriteTool{}, EditTool{}, BashTool{},
-		SkillListTool{}, SkillLoadTool{}, WebSearchTool{}, WebFetchTool{}, TodoTool{}, MemoryTool{}, AgentTool{Names: agents},
+		SkillListTool{}, SkillLoadTool{}, WebSearchTool{}, WebFetchTool{}, TodoTool{}, MemoryTool{}, RecallTool{}, AgentTool{Names: agents}, JobsTool{},
 	}
 }
 

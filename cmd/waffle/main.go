@@ -102,6 +102,7 @@ func run() int {
 	eng, err := turn.Open(ctx, turn.Setup{
 		Config: cfg, Repo: repo, Cwd: cwd, Session: sess, Tier: startTier,
 		Headless: *prompt != "" || *check != "", MCP: !*showPrompt && *check == "",
+		Reflect: func(id string) { _ = memory.Spawn(id) },
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
