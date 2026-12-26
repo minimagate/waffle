@@ -215,9 +215,20 @@ func inside(root, path string) bool {
 func realPath(p string) string {
 	p = filepath.Clean(p)
 	var rest []string
-	for {
+	for hops := 0; ; {
 		if r, err := filepath.EvalSymlinks(p); err == nil {
 			return filepath.Join(append([]string{r}, rest...)...)
+		}
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(p)
+			if hops++; err != nil || hops > 40 {
+				return "/dev/null/unresolved"
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(p), target)
+			}
+			p = filepath.Clean(target)
+			continue
 		}
 		parent := filepath.Dir(p)
 		if parent == p {

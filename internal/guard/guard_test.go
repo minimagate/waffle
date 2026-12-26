@@ -123,6 +123,9 @@ func TestNoJudgeBypass(t *testing.T) {
 	_ = os.WriteFile(outside, []byte("x"), 0o644)
 	_ = os.Symlink(outside, filepath.Join(repo, "notes.md"))
 	_ = os.Symlink(dir, filepath.Join(repo, "up"))
+	_ = os.Symlink("../.zshenv", filepath.Join(repo, "dangling.md"))
+	_ = os.Symlink("../nowhere/deeper", filepath.Join(repo, "gone"))
+	_ = os.Symlink("loop", filepath.Join(repo, "loop"))
 	g := New(config.Default().Guard, "repo", nil)
 	gc := Context{Cwd: repo, Root: repo, Git: true, UserMessages: []string{"look at https://go.dev/doc and fix it"}}
 	ctx := context.Background()
@@ -178,7 +181,7 @@ func TestNoJudgeBypass(t *testing.T) {
 			t.Errorf("web_fetch %v allowed by %s without the judge", args, d.By)
 		}
 	}
-	for _, p := range []string{"notes.md", ".GIT/config", ".Git/hooks/pre-commit", "sub/.git/config", "up/victim", "up/new/dir/f"} {
+	for _, p := range []string{"notes.md", ".GIT/config", ".Git/hooks/pre-commit", "sub/.git/config", "up/victim", "up/new/dir/f", "dangling.md", "gone/f.txt", "loop"} {
 		if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": p}), gc); d.Allow {
 			t.Errorf("write %s allowed by %s", p, d.By)
 		}
