@@ -42,18 +42,9 @@ func (m *model) onRecap(msg recapMsg) {
 }
 
 func (m *model) recapBlock(text string) block {
-	const label = "recap:"
-	full := label + " " + strings.Join(strings.Fields(text), " ") + " (set ui.recap = 0 to turn recaps off)"
+	full := "recap: " + strings.Join(strings.Fields(text), " ") + " (ui.recap = 0 turns these off)"
 	return func(w int) string {
-		lines := wrapPlain(full, w-gutterWidth-1)
-		body := m.th.dim.Italic(true)
-		for i, l := range lines {
-			if i == 0 {
-				lines[i] = m.th.bold.Render(label) + body.Render(strings.TrimPrefix(l, label))
-				continue
-			}
-			lines[i] = body.Render(l)
-		}
-		return entry(m.th.dim.Render(markRecap), strings.Join(lines, "\n"))
+		body := paint(m.th.faint.Italic(true), wrapPlain(full, w-gutterWidth-1))
+		return entry(m.th.faint.Render(markRecap), body)
 	}
 }
