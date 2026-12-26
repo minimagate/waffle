@@ -108,7 +108,6 @@ func Default() Config {
 		Guard: Guard{
 			Judge:    "openrouter/typesafe/jev-1.14",
 			Fallback: "caramel",
-			Allow:    []string{"go test*", "go build*"},
 			Deny:     []string{"rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"},
 		},
 		Compact: Compact{Model: "butter", Threshold: 400000},

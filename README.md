@@ -21,7 +21,7 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 | Hook | The user's command on a turn event | `internal/hook` |
 | Client | The event and input contract; the TUI and `-p` implement it | `internal/client`, `internal/tui` |
 
-A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (never `.git` or `.waffle`, and symlinks are followed to their target), `exec` goes through rules, trust and the judge, `agent` starts a subagent. Two reads are judged anyway: `web_fetch` of a URL you did not give, since a URL can carry data out, and the `memory` tool, so a page cannot plant a note. Shell commands count as read-only only when they cannot write or run anything else; whatever the guard cannot parse goes to the judge. Ctrl+T trusts the exact call for the repo; patterns belong in `guard.allow`.
+A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (never `.git` or `.waffle`, and symlinks are followed to their target), `exec` goes through rules, trust and the judge, `agent` starts a subagent. Two reads are judged anyway: `web_fetch` of a URL you did not give, since a URL can carry data out, and the `memory` tool, so a page cannot plant a note. Every shell command goes to the judge: there is no hand-written list of safe commands to slip past. Only deny rules, Waffle's own files and the length limit are checked in code first, and they can only block. Ctrl+T trusts the exact call for the repo. In plan mode the judge allows only what reads and changes nothing.
 
 The **judge** is Jev, a decision model on OpenRouter (`OPENROUTER_API_KEY`): one call of about 250ms and a few hundredths of a cent, which returns how likely the call is to be fine and, when it is not, the block rule it breaks. That rule is the reason the agent sees. Jev sees your messages, the agent's earlier calls and the call itself, never tool output. Without a key, or when Jev fails, the `fallback` tier judges instead; when both fail, the call is blocked.
 
@@ -48,7 +48,7 @@ thinking = 3            # first lines of reasoning printed when it ends; 0 hides
 recap = 5               # minutes idle before Waffle recaps where you are; 0 turns it off
 
 [guard]
-allow = ["go test*", "github_*"]   # commands, or external tool names
+allow = ["github_*"]    # external tools that skip the judge; commands always go to it
 
 [mcp.github]            # a local server over stdio
 command = ["github-mcp-server", "stdio"]

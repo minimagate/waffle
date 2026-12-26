@@ -122,8 +122,8 @@ func TestBashRunsAndKeepsCwd(t *testing.T) {
 	if res := r.lastResult(); !strings.Contains(res.Text, "made.txt") || !strings.Contains(res.Text, "x.txt") {
 		t.Errorf("ls ran in %q", res.Text)
 	}
-	if n := len(r.llm.Requests("judge")); n != 1 {
-		t.Errorf("judge asked %d times, want 1 (ls is read-only)", n)
+	if n := len(r.llm.Requests("judge")); n != 2 {
+		t.Errorf("judge asked %d times, want 2 (every command is judged)", n)
 	}
 }
 

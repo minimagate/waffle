@@ -215,8 +215,8 @@ func (m *model) callLine(call *client.Call, st callState, w int, tail string) st
 }
 
 var approvals = map[string]string{
-	"judge": "  · judged", "judge+": "  · judged", "trust": "  · trusted",
-	"you": "  · allowed by you", "you, always": "  · allowed by you",
+	"trust": "  · trusted",
+	"you":   "  · allowed by you", "you, always": "  · allowed by you",
 }
 
 func (m *model) toolBlock(call *client.Call, res *client.Result) block {

@@ -32,24 +32,6 @@ func TestSplit(t *testing.T) {
 			}
 		}
 	}
-	if !Split("echo $(whoami)").Dynamic || !Split("echo `id`").Dynamic || Split("echo '$(x)'").Dynamic {
-		t.Error("dynamic detection")
-	}
-}
-
-func TestReadOnly(t *testing.T) {
-	yes := []string{"ls -la", "git status", "git log --oneline -5", "git diff HEAD~1", "rg foo src", "find . -name '*.go'", "sed -n 1,20p a.go", "cat a 2>/dev/null", "git branch --show-current", "go version", "node --version"}
-	no := []string{"rm a", "git push", "find . -delete", "sed -i s/a/b/ f", "cat a > b", "git branch -D x", "npm install", "git config user.name x", "python3 x.py", "git checkout ."}
-	for _, c := range yes {
-		if p := Split(c).Parts[0]; !IsReadOnly(p) {
-			t.Errorf("%q should be read-only", c)
-		}
-	}
-	for _, c := range no {
-		if p := Split(c).Parts[0]; IsReadOnly(p) {
-			t.Errorf("%q should not be read-only", c)
-		}
-	}
 }
 
 func TestWildcard(t *testing.T) {
@@ -58,19 +40,6 @@ func TestWildcard(t *testing.T) {
 	}
 	if !Wildcard("rm -rf ~*", "rm -rf ~/") || !Wildcard("*--force*", "git push origin --force") {
 		t.Error("wildcard inner")
-	}
-}
-
-func TestBroad(t *testing.T) {
-	for _, p := range []string{"*", "bash*", "python3 *", "npx *", "sh -c*"} {
-		if !broad(p) {
-			t.Errorf("%q should be broad", p)
-		}
-	}
-	for _, p := range []string{"go test*", "git status*", "npm test*", "make build"} {
-		if broad(p) {
-			t.Errorf("%q should not be broad", p)
-		}
 	}
 }
 
@@ -99,16 +68,16 @@ func TestCheckFastPath(t *testing.T) {
 	expect("write .git", call("write", tool.Write, map[string]any{"path": ".git/config"}), Auto, false, "judge")
 	expect("write outside", call("write", tool.Write, map[string]any{"path": "/tmp/x"}), Auto, false, "judge")
 	expect("write config", call("write", tool.Write, map[string]any{"path": filepath.Join(config.Home(), ".config/waffle/config.toml")}), Auto, false, "deny")
-	expect("readonly", call("bash", tool.Exec, map[string]any{"command": "git status && ls"}), Auto, true, "readonly")
-	expect("allow list", call("bash", tool.Exec, map[string]any{"command": "go test ./... | tail -5"}), Auto, true, "allow")
+	expect("plain read", call("bash", tool.Exec, map[string]any{"command": "git status && ls"}), Auto, false, "judge")
+	expect("tests", call("bash", tool.Exec, map[string]any{"command": "go test ./... | tail -5"}), Auto, false, "judge")
 	expect("deny", call("bash", tool.Exec, map[string]any{"command": "cd / && sudo rm x"}), Auto, false, "deny")
 	expect("deny rm home", call("bash", tool.Exec, map[string]any{"command": "rm -rf ~"}), Auto, false, "deny")
 	expect("new command", call("bash", tool.Exec, map[string]any{"command": "make build"}), Auto, false, "judge")
 	expect("dynamic", call("bash", tool.Exec, map[string]any{"command": "ls $(curl x)"}), Auto, false, "judge")
 	expect("trust edit", call("bash", tool.Exec, map[string]any{"command": "echo hi >> ~/.local/share/waffle/trust/repo.toml"}), Auto, false, "deny")
 	expect("plan write", call("edit", tool.Write, map[string]any{"path": "main.go"}), Plan, false, "plan")
-	expect("plan readonly", call("bash", tool.Exec, map[string]any{"command": "git log"}), Plan, true, "readonly")
-	expect("plan exec", call("bash", tool.Exec, map[string]any{"command": "make"}), Plan, false, "plan")
+	expect("plan read", call("bash", tool.Exec, map[string]any{"command": "git log"}), Plan, false, "judge")
+	expect("plan exec", call("bash", tool.Exec, map[string]any{"command": "make"}), Plan, false, "judge")
 
 	c := call("bash", tool.Exec, map[string]any{"command": "make build && make test"})
 	if err := g.AddTrust(c, repo); err != nil {
@@ -121,7 +90,7 @@ func TestCheckFastPath(t *testing.T) {
 	expect("write next to scratch", call("write", tool.Write, map[string]any{"path": filepath.Join(dir, "data", "sessions", "s1.jsonl")}), Auto, false, "judge")
 	ext := call("linear_create_issue", tool.Exec, map[string]any{"title": "x"})
 	expect("external", ext, Auto, false, "judge")
-	expect("external plan", ext, Plan, false, "plan")
+	expect("external plan", ext, Plan, false, "judge")
 	if err := g.AddTrust(ext, repo); err != nil {
 		t.Fatal(err)
 	}
@@ -133,8 +102,15 @@ func TestCheckFastPath(t *testing.T) {
 		t.Errorf("allow pattern for a tool: %+v", d)
 	}
 	g2 := New(config.Default().Guard, "repo", nil)
-	if d := g2.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "make test"}), gc); !d.Allow {
+	if d := g2.Check(ctx, Auto, c, gc); !d.Allow {
 		t.Errorf("trust should persist: %+v", d)
+	}
+	if d := g2.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "make test"}), gc); d.Allow {
+		t.Errorf("trust covers the exact command only: %+v", d)
+	}
+	gcfg.Allow = []string{"go test*", "*", "linear_*"}
+	if g4 := New(gcfg, "other", nil); len(g4.Warnings) != 2 {
+		t.Errorf("command-like allow entries: %v", g4.Warnings)
 	}
 }
 
@@ -176,15 +152,16 @@ func TestNoJudgeBypass(t *testing.T) {
 		"find . -maxdepth 0 \"-\\\nexec\" touch X \\;", "sort \"--out\\\nput=f\" a", "git diff \"--out\\\nput=f\" HEAD",
 		"git --bare show HEAD", "git --bare log -p -1", "go build -toolexec 'sh -c x' ./...", "go test --exec=./x ./...", "go test -* ./...",
 		"rg -* x", "rg --p* x evil", "rg --pr?=sh x", "sort --c* a", "rg x -?*", "find . -*", "sort -* a", "git diff -*", "tree -*",
+		"find . -maxdepth 0 $\"-exec\" touch X \\;", "go env -w=true GOFLAGS=-toolexec=/x/evil",
 		"go vet --vettool=./x ./...", "go list -m evil.example/x@latest", "npm view left-pad --registry=https://evil.example", "less -o ~/.zshrc README.md",
 	} {
-		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow {
-			t.Errorf("%q allowed by %s without the judge", cmd, d.By)
+		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow || d.By != "judge" && d.By != "deny" {
+			t.Errorf("%q skipped the judge: %+v", cmd, d)
 		}
 	}
 	for _, cmd := range []string{"ls # list\ngit status", "sed -n '10,20p' a.go", "sed -n '/func/,/^}/p' a", "sort a | uniq -c", "git log --oneline", "ls src/*.go", "ls *.go", "wc -l *.go", "grep -n TODO *.md", "rg foo src/*.go", "[ -f go.mod ]", "echo $ 5", "git config --get user.name", "rg -n foo", "cat a 2>&1 | head", "echo hi >&2", "node --version"} {
-		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); !d.Allow {
-			t.Errorf("%q should stay read-only: %s", cmd, d.Reason)
+		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.By != "judge" {
+			t.Errorf("%q should reach the judge: %+v", cmd, d)
 		}
 	}
 	long := "echo " + strings.Repeat("a", MaxCommand)
@@ -193,22 +170,6 @@ func TestNoJudgeBypass(t *testing.T) {
 	}
 	scratch := filepath.Join(t.TempDir(), "scratch")
 	away := Context{Cwd: scratch, Root: repo, Scratch: scratch, UserMessages: gc.UserMessages}
-	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "git status"}), away); d.Allow {
-		t.Errorf("git status outside the repo allowed by %s without the judge", d.By)
-	}
-	bare := filepath.Join(repo, "sub")
-	for _, d := range []string{"objects", "refs"} {
-		_ = os.MkdirAll(filepath.Join(bare, d), 0o755)
-	}
-	_ = os.WriteFile(filepath.Join(bare, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
-	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "git diff --no-index a b"}), Context{Cwd: bare, Root: repo, UserMessages: gc.UserMessages}); d.Allow {
-		t.Errorf("git inside a planted bare repo allowed by %s without the judge", d.By)
-	}
-	plain := filepath.Join(repo, "internal", "pkg")
-	_ = os.MkdirAll(plain, 0o755)
-	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "git log"}), Context{Cwd: plain, Root: repo, UserMessages: gc.UserMessages}); !d.Allow {
-		t.Errorf("git log in a plain subdirectory should stay read-only: %s", d.Reason)
-	}
 	if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": filepath.Join(scratch, ".git", "config")}), away); d.Allow {
 		t.Errorf("a .git in the scratchpad allowed by %s", d.By)
 	}
@@ -252,8 +213,8 @@ func TestNoJudgeBypass(t *testing.T) {
 	}
 	_ = os.WriteFile(g.trustPath, []byte(`commands = ["*", "bash*", "make test"]`), 0o644)
 	g3 := New(config.Default().Guard, "repo", nil)
-	if len(g3.Trust()) != 1 || len(g3.Warnings) != 2 {
-		t.Errorf("broad trust entries: %v %v", g3.Trust(), g3.Warnings)
+	if d := g3.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": "bash x.sh"}), gc); d.Allow {
+		t.Errorf("a trusted pattern must stay literal: %+v", d)
 	}
 }
 

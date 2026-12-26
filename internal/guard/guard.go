@@ -98,32 +98,11 @@ type trustFile struct {
 	Commands []string `toml:"commands"`
 }
 
-var interpreters = []string{"bash", "sh", "zsh", "fish", "python", "python3", "node", "ruby", "perl", "php", "deno", "bun", "eval", "exec", "env", "xargs", "sudo", "npx", "bunx", "uvx", "pipx", "docker", "kubectl", "ssh", "curl", "wget", "osascript", "open"}
-
-func broad(pattern string) bool {
-	p := strings.TrimSpace(pattern)
-	head, _, hasStar := strings.Cut(p, "*")
-	head = strings.TrimSpace(head)
-	if !hasStar {
-		return false
-	}
-	if head == "" {
-		return true
-	}
-	first := strings.Fields(head)[0]
-	for _, i := range interpreters {
-		if first == i || strings.HasPrefix(first, i) && len(strings.Fields(head)) == 1 {
-			return true
-		}
-	}
-	return false
-}
-
 func New(cfg config.Guard, repo string, judge *Judge) *Guard {
 	g := &Guard{cfg: cfg, judge: judge}
 	for _, a := range cfg.Allow {
-		if broad(a) {
-			g.Warnings = append(g.Warnings, fmt.Sprintf("guard: allow rule %q dropped: it would let the agent run arbitrary code without the judge", a))
+		if strings.ContainsAny(a, " \t") || a == "*" || a == "bash" {
+			g.Warnings = append(g.Warnings, fmt.Sprintf("guard: allow entry %q ignored: allow names external tools; every command goes to the judge", a))
 			continue
 		}
 		g.allow = append(g.allow, a)
@@ -148,25 +127,13 @@ func (g *Guard) loadTrust() []string {
 	if _, err := toml.DecodeFile(g.trustPath, &tf); err != nil {
 		return nil
 	}
-	var out []string
-	for _, t := range tf.Commands {
-		if broad(t) {
-			g.Warnings = append(g.Warnings, fmt.Sprintf("guard: trusted command %q ignored: it would let the agent run arbitrary code without the judge", t))
-			continue
-		}
-		out = append(out, t)
-	}
-	return out
+	return tf.Commands
 }
 
 func trustKey(call Call, cwd string) []string {
 	switch {
 	case call.Tool == "bash":
-		var keys []string
-		for _, p := range Split(call.Command()).Parts {
-			keys = append(keys, p.Text)
-		}
-		return keys
+		return []string{strings.TrimSpace(call.Command())}
 	case call.Tool == "web_fetch":
 		if u, err := url.Parse(call.URL()); err == nil && u.Host != "" {
 			return []string{"web_fetch:" + strings.ToLower(u.Host)}
@@ -208,18 +175,6 @@ func (g *Guard) AddTrust(call Call, cwd string) error {
 	}
 	g.trust = merged
 	return nil
-}
-
-func (g *Guard) matchAny(patterns []string, p Part) bool {
-	if len(p.Env) > 0 {
-		return false
-	}
-	for _, pat := range patterns {
-		if Wildcard(pat, p.Normalized()) || Wildcard(pat, p.Text) {
-			return true
-		}
-	}
-	return false
 }
 
 func (g *Guard) denied(cmd string, parsed Parsed) string {
@@ -331,7 +286,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 	case tool.Exec:
 		if call.Tool != "bash" {
 			if mode == Plan {
-				return Decision{Allow: false, By: "plan", Reason: "plan mode: tools that may change things are blocked. Investigate and propose; the user switches to auto (shift+tab) to build."}
+				return g.judgeCall(ctx, call, gc, planNote)
 			}
 			if g.trusted(call.Tool) || g.matchTool(call.Tool) {
 				return Decision{Allow: true, By: "trust"}
@@ -349,33 +304,11 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if touchesProtected(cmd, g.protected) {
 			return Decision{Allow: false, By: "deny", Reason: "the command touches waffle's own configuration or trust list; the agent never edits its own permissions"}
 		}
-		if !parsed.Dynamic && len(parsed.Parts) > 0 {
-			all := true
-			by := "readonly"
-			moved := foreignGit(gc.Root, resolvePath(gc.Root, gc.Cwd))
-			for _, p := range parsed.Parts {
-				moved = moved || len(p.Words) > 0 && (p.Words[0] == "cd" || p.Words[0] == "pushd")
-				switch {
-				case IsReadOnly(p) && !(moved && p.Words[0] == "git"):
-				case !WritesFiles(p) && AllowSafe(p) && g.matchAny(g.allow, p):
-					if by == "readonly" {
-						by = "allow"
-					}
-				case mode == Auto && (g.trusted(p.Text) || len(p.Env) == 0 && !WritesFiles(p) && g.trusted(p.Normalized())):
-					by = "trust"
-				default:
-					all = false
-				}
-				if !all {
-					break
-				}
-			}
-			if all {
-				return Decision{Allow: true, By: by}
-			}
+		if mode == Auto && g.trusted(trustKey(call, gc.Cwd)...) {
+			return Decision{Allow: true, By: "trust"}
 		}
 		if mode == Plan {
-			return Decision{Allow: false, By: "plan", Reason: "plan mode: only read-only and allow-listed commands run. Investigate and propose; the user switches to auto (shift+tab) to build."}
+			return g.judgeCall(ctx, call, gc, planNote)
 		}
 		return g.judgeCall(ctx, call, gc, "")
 	}
@@ -396,26 +329,7 @@ func (g *Guard) protectedInRepo(root, path string) bool {
 	return false
 }
 
-func foreignGit(root, cwd string) bool {
-	if !inside(root, cwd) {
-		return true
-	}
-	root, cwd = realPath(root), realPath(cwd)
-	for dir := cwd; dir != root && inside(root, dir); dir = filepath.Dir(dir) {
-		if exists(filepath.Join(dir, "HEAD")) && exists(filepath.Join(dir, "objects")) && exists(filepath.Join(dir, "refs")) {
-			return true
-		}
-		if dir == filepath.Dir(dir) {
-			break
-		}
-	}
-	return false
-}
-
-func exists(p string) bool {
-	_, err := os.Lstat(p)
-	return err == nil
-}
+const planNote = "plan mode is on: the user wants investigation only, so allow this only if it reads and changes nothing, on disk or anywhere else"
 
 func userGave(raw string, messages []string) bool {
 	if raw == "" {
