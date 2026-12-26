@@ -22,14 +22,15 @@ import (
 )
 
 const (
-	MaxConsecutiveDenials = 3
-	MaxTotalDenials       = 20
+	maxConsecutiveDenials = 3
+	maxTotalDenials       = 20
 )
 
-type Options struct {
+type deps struct {
 	Config    config.Config
 	Registry  *model.Registry
 	Knowledge *knowledge.Knowledge
+	Memory    *memory.Memory
 	Agents    *agent.Catalog
 	Guard     *guard.Guard
 	Hooks     *hook.Hooks
@@ -41,7 +42,7 @@ type Options struct {
 }
 
 type Engine struct {
-	opt      Options
+	opt      deps
 	events   chan client.Event
 	prompt   string
 	env      *tool.Env
@@ -70,7 +71,7 @@ type Engine struct {
 	agents      sync.WaitGroup
 }
 
-func New(ctx context.Context, opt Options) (*Engine, error) {
+func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 	m, err := opt.Registry.Resolve(ctx, opt.Tier)
 	if err != nil {
 		return nil, err
@@ -83,7 +84,7 @@ func New(ctx context.Context, opt Options) (*Engine, error) {
 		blocked: map[string]guard.Call{},
 	}
 	e.bg, e.stopAgents = context.WithCancel(context.Background())
-	e.scratch = filepath.Join(opt.Session.DataDir(), "scratch")
+	e.scratch = filepath.Join(opt.Session.Folder(), "scratch")
 	if err := os.MkdirAll(e.scratch, 0o755); err != nil {
 		return nil, err
 	}
@@ -97,7 +98,7 @@ func New(ctx context.Context, opt Options) (*Engine, error) {
 	start := opt.Hooks.Run(ctx, hook.Payload{Event: hook.SessionStart, Session: opt.Session.ID, Cwd: opt.Cwd})
 	e.warnings = append(e.warnings, start.Errors...)
 	e.prompt = opt.Knowledge.MainPrompt(knowledge.Setting{
-		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Hooks: start.Context,
+		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Memory: opt.Memory.Prompt(), Hooks: start.Context,
 	})
 	e.usage.ContextMax = e.threshold(m)
 	e.restoreUsage()
@@ -105,10 +106,10 @@ func New(ctx context.Context, opt Options) (*Engine, error) {
 }
 
 func (e *Engine) newEnv(s *session.Session) *tool.Env {
-	env := tool.NewEnv(e.opt.Cwd, e.opt.Knowledge.Repo.Root, s.DataDir())
+	env := tool.NewEnv(e.opt.Cwd, e.opt.Knowledge.Repo.Root, s.Folder())
 	env.Snapshot = s.SaveSnapshot
 	env.Skills = e.opt.Knowledge
-	env.Memory = e.opt.Knowledge.Memory
+	env.Memory = e.opt.Memory
 	env.Scratch = e.scratch
 	env.Ask = e.askPage
 	key, _ := config.Key(e.opt.Config.Web.KeyEnv, e.opt.Config.Web.KeyCmd)
@@ -121,7 +122,7 @@ func (e *Engine) Warnings() []string { return e.warnings }
 
 func (e *Engine) Scratch() string { return e.scratch }
 
-func (e *Engine) Memory() *memory.Memory { return e.opt.Knowledge.Memory }
+func (e *Engine) Memory() *memory.Memory { return e.opt.Memory }
 
 func (e *Engine) Events() <-chan client.Event { return e.events }
 
@@ -147,7 +148,7 @@ func (e *Engine) SetMode(m guard.Mode) {
 	e.mu.Lock()
 	e.mode = m
 	e.mu.Unlock()
-	_, _ = e.opt.Session.Append(session.Marker, session.MarkerData{Type: "mode", Text: string(m)})
+	_, _ = e.opt.Session.Append(session.Marker, session.MarkerData{Type: session.MarkMode, Text: string(m)})
 }
 
 func (e *Engine) Running() bool {
@@ -179,7 +180,7 @@ func (e *Engine) SetTier(ctx context.Context, tier string) error {
 	e.model = m
 	e.usage.ContextMax = e.threshold(m)
 	e.mu.Unlock()
-	_, err = e.opt.Session.Append(session.Marker, session.MarkerData{Type: "model", Text: tier})
+	_, err = e.opt.Session.Append(session.Marker, session.MarkerData{Type: session.MarkModel, Text: tier})
 	return err
 }
 
@@ -324,7 +325,7 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 
 func (e *Engine) backgroundDone(bd tool.BackgroundDone) {
 	text := fmt.Sprintf("<waffle>Background command %s finished with exit %d: %s\nOutput: %s</waffle>", bd.ID, bd.Code, bd.Command, bd.Output)
-	e.emit(client.Event{Kind: client.BackgroundDone, Text: bd.Command, Output: bd.Output, Reason: fmt.Sprintf("exit %d", bd.Code)})
+	e.emit(client.Event{Kind: client.BackgroundDone, Text: bd.Command, Reason: fmt.Sprintf("exit %d", bd.Code)})
 	e.deliver(text)
 }
 

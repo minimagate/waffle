@@ -13,7 +13,7 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 | Model | A tier (butter, caramel, maple) pointing at an OpenAI-compatible endpoint | `internal/model` |
 | Agent | Instructions, a tier and a tool list; the main agent and every subagent | `internal/agent` |
 | Knowledge | What Waffle knows: instructions, skills, commands | `internal/knowledge` |
-| Prompt | The main prompt and the prompts for agents, recaps, memory, compaction and pages, in one place; the judge's prompt stays with the guard | `internal/prompt` |
+| Prompt | The main prompt and the prompts for agents, recaps, memory, compaction, pages and repo setup, in one place; the judge's prompt stays with the guard | `internal/prompt` |
 | Memory | Notes, the journal and the reflection that keeps them current | `internal/memory` |
 | Tool | A named action with a schema and an effect: built in, or from an MCP server | `internal/tool`, `internal/mcp` |
 | Session | The append-only JSONL tree of what happened, with snapshots and a scratchpad | `internal/session` |
@@ -21,6 +21,8 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 | Guard | Allow or block for every call: rules, trust, then the judge | `internal/guard` |
 | Hook | The user's command on a turn event | `internal/hook` |
 | Client | The event and input contract; the TUI and `-p` implement it | `internal/client`, `internal/tui` |
+
+[docs/](docs/README.md) explains how each part works.
 
 A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (only inside a git repository that is not your home folder, never in `.git` or `.waffle`, and symlinks are followed to their target; anywhere else the judge decides), `exec` goes through rules, trust and the judge, `agent` starts a subagent. Two reads are judged anyway: `web_fetch` of a URL you did not give, since a URL can carry data out, and the `memory` tool, so a page cannot plant a note. Every shell command goes to the judge: there is no hand-written list of safe commands to slip past. Only deny rules, Waffle's own files and the length limit are checked in code first, and they can only block. Ctrl+T trusts the exact call for the repo. In plan mode the judge allows only what reads and changes nothing.
 
@@ -45,7 +47,7 @@ skills = "~/.waffle"
 caramel = "go/deepseek-v4.1-flash"
 
 [ui]
-thinking = 3            # first lines of reasoning printed when it ends; 0 hides it
+thinking = 2            # first lines of reasoning printed when it ends; 0 hides it
 recap = 5               # minutes idle before Waffle recaps where you are; 0 turns it off
 
 [guard]
@@ -73,7 +75,7 @@ command = "gofmt -l \"$WAFFLE_PATH\""
 - **Hooks:** a shell command with the event as JSON on stdin and `WAFFLE_EVENT`, `WAFFLE_TOOL`, `WAFFLE_PATH`, `WAFFLE_SESSION` set. Exit 0 is silent, except that `session_start` output joins the prompt. Exit 2 speaks to the agent: `before_tool` blocks the call with the output as the reason, `after_tool` appends it to the result, `turn_end` makes the agent continue (three times at most). Other exits show as a note. Hooks are global only.
 - **Commands:** `<skills>/commands/<name>.md` or `<repo>/.waffle/commands/<name>.md` become `/name`; `$ARGUMENTS` takes the rest of the line, or it is appended.
 - **Agents:** `<skills>/agents/<name>.md` or `<repo>/.waffle/agents/<name>.md`, frontmatter `name`, `description`, `model`, `effort`, `tools`, `skills`, `context: fresh|fork`. The agent tool only accepts the listed names, forgiving case. No agent gets the `memory` tool, and none can start another.
-- **Skills:** `SKILL.md` folders under the skills root, `~/.waffle` by default, laid out like a repo's `.waffle/`: `skills/`, `agents/`, `commands/`. Those in `core/` and `skills/` are listed in the prompt with their descriptions; the rest are named and loaded on demand. Skills written for Claude Code work as they are: the prompt maps its tool names to Waffle's.
+- **Skills:** `SKILL.md` folders under the skills root, `~/.waffle` by default: `WAFFLE.md` there is the global instructions, `core/` skills are listed in the prompt with their descriptions, `projects/<repo>/` skills are listed only in that repo, and any other folder holds skills that are named and loaded on demand. A repo's `.waffle/skills/` are listed too and win over global ones. Skills written for Claude Code work as they are: the prompt maps its tool names to Waffle's.
 
 ## Memory, compaction and scratchpad
 

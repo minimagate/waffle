@@ -55,11 +55,11 @@ func TestForkKeepsCompactedView(t *testing.T) {
 	s, _ := Create(dir, Meta{Cwd: dir})
 	for i := 0; i < 5; i++ {
 		_, _ = s.AppendMessage(model.UserText("old"))
-		_, _ = s.Append(Marker, MarkerData{Type: "usage"})
+		_, _ = s.Append(Marker, MarkerData{Type: MarkUsage})
 		_, _ = s.AppendMessage(model.Message{Role: model.Assistant, Blocks: []model.Block{{Type: model.Text, Text: "old reply"}}})
 	}
 	kept, _ := s.AppendMessage(model.Message{Role: model.Assistant, Blocks: []model.Block{{Type: model.ToolCall, CallID: "k1", Name: "read", Args: []byte(`{}`)}}})
-	_, _ = s.Append(Marker, MarkerData{Type: "usage"})
+	_, _ = s.Append(Marker, MarkerData{Type: MarkUsage})
 	_, _ = s.AppendMessage(model.Message{Role: model.User, Blocks: []model.Block{{Type: model.ToolResult, CallID: "k1", Text: "kept result"}}})
 	_, _ = s.Append(Compaction, CompactionData{Summary: "sum", KeptFrom: kept.ID})
 	_, _ = s.AppendMessage(model.UserText("latest"))

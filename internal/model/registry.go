@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,21 +34,12 @@ func (r *Registry) Tiers() []string {
 	}
 	var extra []string
 	for t := range r.cfg.Tiers {
-		if !contains(TierOrder, t) {
+		if !slices.Contains(TierOrder, t) {
 			extra = append(extra, t)
 		}
 	}
 	sort.Strings(extra)
 	return append(out, extra...)
-}
-
-func contains(xs []string, x string) bool {
-	for _, v := range xs {
-		if v == x {
-			return true
-		}
-	}
-	return false
 }
 
 func (r *Registry) key(provider string) (string, error) {
@@ -79,7 +71,7 @@ func (r *Registry) providerFacts(ctx context.Context, provider string) map[strin
 	if err != nil {
 		return nil
 	}
-	f, err = LoadFacts(ctx, provider, r.cfg.Providers[provider].BaseURL, key, config.CacheDir())
+	f, err = loadFacts(ctx, provider, r.cfg.Providers[provider].BaseURL, key, config.CacheDir())
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err != nil {

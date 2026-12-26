@@ -27,7 +27,6 @@ type Result struct {
 	Content string
 	IsError bool
 	Diff    string
-	Path    string
 	Image   *model.Block
 }
 
@@ -43,51 +42,26 @@ type Tool interface {
 	Run(ctx context.Context, env *Env, input json.RawMessage) Result
 }
 
-type SkillInfo struct {
-	Name        string
-	Description string
-	Dir         string
-}
-
-type Skills interface {
-	All() []SkillInfo
-	Load(name string) (body string, dir string, err error)
-}
-
-type Memory interface {
-	Remember(scope, note string) (int, error)
-	Forget(scope, text string) (int, error)
-}
-
-type Asker func(ctx context.Context, question, page string) (string, error)
-
-type BackgroundDone struct {
-	ID      string
-	Command string
-	Output  string
-	Code    int
-}
-
 type Env struct {
-	mu        sync.Mutex
-	cwd       string
-	Root      string
-	DataDir   string
-	reads     map[string]time.Time
-	Snapshot  func(path string) error
-	OnBgDone  func(BackgroundDone)
-	Skills    Skills
-	Memory    Memory
-	Scratch   string
-	Agent     func(ctx context.Context, input json.RawMessage) Result
-	Ask       Asker
-	Search    Searcher
-	bgCount   int
-	bgCancels []context.CancelFunc
+	mu         sync.Mutex
+	cwd        string
+	Root       string
+	SessionDir string
+	reads      map[string]time.Time
+	Snapshot   func(path string) error
+	OnBgDone   func(BackgroundDone)
+	Skills     Skills
+	Memory     Memory
+	Scratch    string
+	Agent      func(ctx context.Context, input json.RawMessage) Result
+	Ask        Asker
+	Search     Searcher
+	bgCount    int
+	bgCancels  []context.CancelFunc
 }
 
-func NewEnv(cwd, root, dataDir string) *Env {
-	return &Env{cwd: cwd, Root: root, DataDir: dataDir, reads: map[string]time.Time{}}
+func NewEnv(cwd, root, sessionDir string) *Env {
+	return &Env{cwd: cwd, Root: root, SessionDir: sessionDir, reads: map[string]time.Time{}}
 }
 
 func (e *Env) Cwd() string {
@@ -158,14 +132,14 @@ func (e *Env) StopBackground() {
 	e.bgCancels = nil
 }
 
-const OutputLimit = 30000
+const outputLimit = 30000
 
 func Clip(s string) string {
-	if len(s) <= OutputLimit {
+	if len(s) <= outputLimit {
 		return s
 	}
-	head := s[:runeStart(s, OutputLimit*2/3)]
-	tail := s[runeStart(s, len(s)-OutputLimit/3):]
+	head := s[:runeStart(s, outputLimit*2/3)]
+	tail := s[runeStart(s, len(s)-outputLimit/3):]
 	cut := len(s) - len(head) - len(tail)
 	return fmt.Sprintf("%s\n\n[… %d characters cut …]\n\n%s", head, cut, tail)
 }
@@ -189,13 +163,13 @@ func (c *capped) Write(p []byte) (int, error) {
 	defer c.mu.Unlock()
 	n := len(p)
 	c.total += n
-	if room := OutputLimit - len(c.head); room > 0 {
+	if room := outputLimit - len(c.head); room > 0 {
 		k := min(room, len(p))
 		c.head = append(c.head, p[:k]...)
 		p = p[k:]
 	}
 	c.tail = append(c.tail, p...)
-	if extra := len(c.tail) - OutputLimit; extra > 0 {
+	if extra := len(c.tail) - outputLimit; extra > 0 {
 		c.tail = append(c.tail[:0], c.tail[extra:]...)
 	}
 	return n, nil
@@ -215,7 +189,7 @@ func (c *capped) String() string {
 	return string(c.head) + string(c.tail)
 }
 
-func Schema(props string, required ...string) json.RawMessage {
+func schema(props string, required ...string) json.RawMessage {
 	req, _ := json.Marshal(required)
 	if required == nil {
 		req = []byte("[]")
@@ -231,6 +205,13 @@ func decode(input json.RawMessage, v any) error {
 		return fmt.Errorf("invalid arguments: %v", err)
 	}
 	return nil
+}
+
+func Source(t Tool) string {
+	if s, ok := t.(interface{ Source() string }); ok {
+		return s.Source()
+	}
+	return ""
 }
 
 type Set struct {

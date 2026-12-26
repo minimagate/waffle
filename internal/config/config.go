@@ -86,7 +86,10 @@ type Config struct {
 	Warnings []string `toml:"-"`
 }
 
-const DefaultTier = "caramel"
+const (
+	DefaultTier = "caramel"
+	HelperTier  = "butter"
+)
 
 func Default() Config {
 	return Config{
@@ -107,12 +110,12 @@ func Default() Config {
 		Models: map[string]ModelOverride{},
 		Guard: Guard{
 			Judge:    "openrouter/typesafe/jev-1.14",
-			Fallback: "caramel",
+			Fallback: DefaultTier,
 			Deny:     []string{"rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"},
 		},
-		Compact: Compact{Model: "butter", Threshold: 400000},
+		Compact: Compact{Model: HelperTier, Threshold: 400000},
 		Web:     Web{Search: "parallel", KeyEnv: "PARALLEL_API_KEY"},
-		UI:      UI{Thinking: ptr(3), Recap: ptr(5)},
+		UI:      UI{Thinking: ptr(2), Recap: ptr(5)},
 		MCP:     map[string]MCP{},
 	}
 }

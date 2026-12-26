@@ -122,7 +122,7 @@ func TestReflectDropsTheNoteItSaw(t *testing.T) {
 	}
 	var got []string
 	for _, n := range m.Notes("project") {
-		got = append(got, stripDate(n))
+		got = append(got, Undated(n))
 	}
 	if strings.Join(got, ",") != "bravo,delta" {
 		t.Errorf("notes %v", got)

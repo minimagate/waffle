@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 )
 
@@ -77,6 +78,10 @@ func (m Message) Calls() []Block {
 	return out
 }
 
+var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+
+func ImageType(path string) string { return imageTypes[strings.ToLower(filepath.Ext(path))] }
+
 func UserText(s string) Message {
 	return Message{Role: User, Blocks: []Block{{Type: Text, Text: s}}}
 }
@@ -101,7 +106,6 @@ type Usage struct {
 	In        int     `json:"in"`
 	Out       int     `json:"out"`
 	CacheRead int     `json:"cache_read"`
-	Reasoning int     `json:"reasoning"`
 	Cost      float64 `json:"cost"`
 	HasCost   bool    `json:"has_cost"`
 }

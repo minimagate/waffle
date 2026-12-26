@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"github.com/charmbracelet/x/ansi"
 	"regexp"
 	"strings"
 	"time"
@@ -9,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/michelangelogubinelli/waffle/internal/client"
 	"github.com/michelangelogubinelli/waffle/internal/guard"
 )

@@ -128,23 +128,16 @@ type Provider struct {
 	funcs  map[string]Handler
 	reqs   []Request
 	models []string
-	ctx    int
 }
 
 func New(t testing.TB, models ...string) *Provider {
-	p := &Provider{t: t, queues: map[string][]Reply{}, funcs: map[string]Handler{}, models: models, ctx: 200000}
+	p := &Provider{t: t, queues: map[string][]Reply{}, funcs: map[string]Handler{}, models: models}
 	p.srv = httptest.NewServer(http.HandlerFunc(p.serve))
 	t.Cleanup(p.srv.Close)
 	return p
 }
 
 func (p *Provider) URL() string { return p.srv.URL + "/v1" }
-
-func (p *Provider) SetContext(n int) {
-	p.mu.Lock()
-	p.ctx = n
-	p.mu.Unlock()
-}
 
 func (p *Provider) Script(model string, replies ...Reply) {
 	p.mu.Lock()
@@ -188,16 +181,13 @@ func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Provider) listModels(w http.ResponseWriter) {
-	p.mu.Lock()
-	ctxLen := p.ctx
-	p.mu.Unlock()
 	var data []map[string]any
 	for _, m := range p.models {
 		data = append(data, map[string]any{
 			"id":           m,
 			"name":         m,
 			"capabilities": map[string]any{"tools": map[string]any{"supported": true}},
-			"limit":        map[string]any{"context": ctxLen, "output": 32000},
+			"limit":        map[string]any{"context": 200000, "output": 32000},
 			"cost":         map[string]any{"text": map[string]any{"input": map[string]any{"price": 1.0}, "output": map[string]any{"price": 2.0}}},
 		})
 	}

@@ -50,10 +50,23 @@ type PruneData struct {
 	Before string `json:"before"`
 }
 
+type MarkerType string
+
+const (
+	MarkStart  MarkerType = "start"
+	MarkRewind MarkerType = "rewind"
+	MarkBranch MarkerType = "branch"
+	MarkFork   MarkerType = "fork"
+	MarkAgent  MarkerType = "agent"
+	MarkMode   MarkerType = "mode"
+	MarkModel  MarkerType = "model"
+	MarkUsage  MarkerType = "usage"
+)
+
 type MarkerData struct {
-	Type  string `json:"type"`
-	Text  string `json:"text,omitempty"`
-	Child string `json:"child,omitempty"`
+	Type  MarkerType `json:"type"`
+	Text  string     `json:"text,omitempty"`
+	Child string     `json:"child,omitempty"`
 }
 
 type Meta struct {
@@ -77,16 +90,16 @@ type Session struct {
 	next    int
 }
 
-func Root(dataDir string) string { return filepath.Join(dataDir, "sessions") }
+func root(dataDir string) string { return filepath.Join(dataDir, "sessions") }
 
-func NewID() string {
+func newID() string {
 	b := make([]byte, 3)
 	_, _ = rand.Read(b)
 	return time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b)
 }
 
 func Create(dataDir string, meta Meta) (*Session, error) {
-	s := &Session{ID: NewID(), Dir: Root(dataDir), Meta: meta, index: map[string]int{}}
+	s := &Session{ID: newID(), Dir: root(dataDir), Meta: meta, index: map[string]int{}}
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -96,7 +109,7 @@ func Create(dataDir string, meta Meta) (*Session, error) {
 	}
 	s.file = f
 	m, _ := json.Marshal(meta)
-	if _, err := s.appendRaw("", Marker, mustJSON(MarkerData{Type: "start", Text: string(m)})); err != nil {
+	if _, err := s.appendRaw("", Marker, mustJSON(MarkerData{Type: MarkStart, Text: string(m)})); err != nil {
 		return nil, err
 	}
 	return s, nil
@@ -112,10 +125,10 @@ func mustJSON(v any) json.RawMessage {
 
 func (s *Session) Path() string { return filepath.Join(s.Dir, s.ID+".jsonl") }
 
-func (s *Session) DataDir() string { return filepath.Join(s.Dir, s.ID) }
+func (s *Session) Folder() string { return filepath.Join(s.Dir, s.ID) }
 
 func Open(dataDir, id string) (*Session, error) {
-	dir := Root(dataDir)
+	dir := root(dataDir)
 	if id == "" || id == "last" {
 		latest, err := Latest(dataDir, "")
 		if err != nil {
@@ -203,7 +216,7 @@ func Latest(dataDir, cwd string) (string, error) {
 }
 
 func List(dataDir, cwd string) ([]Info, error) {
-	dir := Root(dataDir)
+	dir := root(dataDir)
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -362,7 +375,7 @@ func DecodeMessage(e Entry) (model.Message, bool) {
 	return m, true
 }
 
-const SummaryPrefix = "Summary of the earlier part of this session:\n\n"
+const summaryPrefix = "Summary of the earlier part of this session:\n\n"
 
 type View struct {
 	Path    []Entry
@@ -371,7 +384,7 @@ type View struct {
 	Summary string
 }
 
-func ViewOf(path []Entry) View {
+func viewOf(path []Entry) View {
 	v := View{Path: path}
 	index := map[string]int{}
 	for i, e := range path {
@@ -398,7 +411,7 @@ func ViewOf(path []Entry) View {
 func (v View) Messages() []model.Message {
 	var out []model.Message
 	if v.Summary != "" {
-		out = append(out, model.UserText(SummaryPrefix+v.Summary))
+		out = append(out, model.UserText(summaryPrefix+v.Summary))
 	}
 	for i, e := range v.Path[v.Start:] {
 		if m, ok := DecodeMessage(e); ok {
@@ -411,13 +424,13 @@ func (v View) Messages() []model.Message {
 	return normalize(out)
 }
 
-const PruneMin = 1500
+const pruneMin = 1500
 
 func Pruned(m model.Message) model.Message {
 	blocks := make([]model.Block, len(m.Blocks))
 	for i, b := range m.Blocks {
 		switch {
-		case b.Type == model.ToolResult && b.Name != "agent" && len(b.Text) > PruneMin:
+		case b.Type == model.ToolResult && b.Name != "agent" && len(b.Text) > pruneMin:
 			head := b.Text[:boundary(b.Text, 300)]
 			b.Text = fmt.Sprintf("[Output cleared to save context. It began: %s … Run the call again if you need it.]", strings.TrimSpace(head))
 		case b.Type == model.Image:
@@ -429,7 +442,7 @@ func Pruned(m model.Message) model.Message {
 	return m
 }
 
-func (s *Session) View() View { return ViewOf(s.PathEntries()) }
+func (s *Session) View() View { return viewOf(s.PathEntries()) }
 
 func (s *Session) Messages() []model.Message { return s.View().Messages() }
 
@@ -493,7 +506,7 @@ func (s *Session) SaveSnapshot(path string) error {
 	}
 	sd := SnapshotData{Path: path, Existed: existed}
 	if existed {
-		dir := filepath.Join(s.DataDir(), "snapshots")
+		dir := filepath.Join(s.Folder(), "snapshots")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
@@ -538,7 +551,7 @@ func (s *Session) Rewind() (Rewound, error) {
 		}
 		seen[sd.Path] = true
 		if sd.Existed {
-			b, err := os.ReadFile(filepath.Join(s.DataDir(), "snapshots", sd.File))
+			b, err := os.ReadFile(filepath.Join(s.Folder(), "snapshots", sd.File))
 			if err != nil {
 				return res, err
 			}
@@ -550,12 +563,12 @@ func (s *Session) Rewind() (Rewound, error) {
 		}
 		res.Restored = append(res.Restored, sd.Path)
 	}
-	_, err := s.AppendUnder(path[last].ParentID, Marker, MarkerData{Type: "rewind", Text: firstLine(res.Text, 60)})
+	_, err := s.AppendUnder(path[last].ParentID, Marker, MarkerData{Type: MarkRewind, Text: firstLine(res.Text, 60)})
 	return res, err
 }
 
 func (s *Session) Branch(to string) error {
-	_, err := s.AppendUnder(to, Marker, MarkerData{Type: "branch"})
+	_, err := s.AppendUnder(to, Marker, MarkerData{Type: MarkBranch})
 	return err
 }
 
@@ -594,8 +607,19 @@ func (s *Session) Fork(dataDir, upTo string) (*Session, error) {
 		}
 		ids[e.ID] = ne.ID
 	}
-	_, err = child.Append(Marker, MarkerData{Type: "fork", Text: s.ID})
+	_, err = child.Append(Marker, MarkerData{Type: MarkFork, Text: s.ID})
 	return child, err
+}
+
+func (s *Session) LastMarker(kind MarkerType, fallback string) string {
+	text := fallback
+	for _, e := range s.All() {
+		var md MarkerData
+		if e.Kind == Marker && json.Unmarshal(e.Data, &md) == nil && md.Type == kind {
+			text = md.Text
+		}
+	}
+	return text
 }
 
 func (s *Session) Close() error {

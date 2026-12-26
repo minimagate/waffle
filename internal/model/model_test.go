@@ -86,7 +86,7 @@ func TestStreamEndings(t *testing.T) {
 	if _, err := sse(t, `{"choices":[{"delta":{"content":"Hel"}}]}`, `{"error":"upstream overloaded"}`).Complete(ctx, Request{}); err == nil || !strings.Contains(err.Error(), "overloaded") {
 		t.Errorf("string error: %v", err)
 	}
-	if _, err := sse(t, `{"choices":[{"delta":{"content":"Hel"}}]}`).Complete(ctx, Request{}); !errors.Is(err, ErrCut) {
+	if _, err := sse(t, `{"choices":[{"delta":{"content":"Hel"}}]}`).Complete(ctx, Request{}); !errors.Is(err, errCut) {
 		t.Errorf("cut stream: %v", err)
 	}
 	if r, err := sse(t, `{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`).Complete(ctx, Request{}); err != nil || r.Text != "ok" {

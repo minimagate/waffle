@@ -91,7 +91,7 @@ func TestBranchAndCompaction(t *testing.T) {
 	if len(msgs) != 1 || msgs[0].Role != model.User {
 		t.Fatalf("after compaction: %+v", msgs)
 	}
-	if want := SummaryPrefix + "did one"; msgs[0].Blocks[0].Text != want {
+	if want := summaryPrefix + "did one"; msgs[0].Blocks[0].Text != want {
 		t.Fatalf("summary block %q", msgs[0].Blocks[0].Text)
 	}
 	if msgs[0].Text() == "" || len(msgs[0].Blocks) != 2 {
@@ -135,7 +135,7 @@ func TestFork(t *testing.T) {
 }
 
 func TestPrunedKeepsShortAndAgentResults(t *testing.T) {
-	long := strings.Repeat("x", PruneMin+1)
+	long := strings.Repeat("x", pruneMin+1)
 	m := Pruned(model.Message{Role: model.User, Blocks: []model.Block{
 		{Type: model.ToolResult, Name: "read", Text: long},
 		{Type: model.ToolResult, Name: "agent", Text: long},

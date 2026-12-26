@@ -137,7 +137,7 @@ func (m *model) footer() []string {
 
 func (m *model) statusLine() string {
 	if time.Since(m.quitAt) < 2*time.Second {
-		return bodyIndent + "press ctrl+c again to exit"
+		return bodyIndent + m.th.dim.Render("press ctrl+c again to exit")
 	}
 	u := m.eng.Usage()
 	pct := 0

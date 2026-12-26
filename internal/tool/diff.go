@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func Diff(a, b string) string {
+func diff(a, b string) string {
 	x := splitLines(a)
 	y := splitLines(b)
 	pre := 0

@@ -15,10 +15,6 @@ import (
 	"unicode/utf8"
 )
 
-var Version = "0.7.0"
-
-func UserAgent() string { return "waffle/" + Version }
-
 type Model struct {
 	Tier     string
 	Slug     string
@@ -107,7 +103,7 @@ func (m *Model) wireMessages(req Request) []wireMsg {
 				case Text:
 					text.WriteString(b.Text)
 				case Reasoning:
-					if b.Provider == m.Provider+"/"+m.ID {
+					if b.Provider == m.ProviderTag() {
 						if m.Facts.ReasoningField == "reasoning" {
 							w.Reasoning += b.Text
 						} else {
@@ -165,17 +161,17 @@ func (m *Model) body(req Request) ([]byte, error) {
 	return json.Marshal(body)
 }
 
-type StatusError struct {
+type statusError struct {
 	Code int
 	Body string
 }
 
-func (e *StatusError) Error() string {
+func (e *statusError) Error() string {
 	return fmt.Sprintf("%d: %s", e.Code, e.Body)
 }
 
 func retryable(err error) bool {
-	var se *StatusError
+	var se *statusError
 	if errors.As(err, &se) {
 		return se.Code == 429 || se.Code >= 500
 	}
@@ -218,7 +214,7 @@ func (m *Model) open(ctx context.Context, req Request) (*http.Response, error) {
 		if resp.StatusCode != 200 {
 			b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 			resp.Body.Close()
-			last = &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(b))}
+			last = &statusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(b))}
 			if !retryable(last) {
 				return nil, last
 			}
@@ -252,9 +248,6 @@ type chunk struct {
 		PromptTokensDetails struct {
 			CachedTokens int `json:"cached_tokens"`
 		} `json:"prompt_tokens_details"`
-		CompletionTokensDetails struct {
-			ReasoningTokens int `json:"reasoning_tokens"`
-		} `json:"completion_tokens_details"`
 		Opencode *struct {
 			ListCost *float64 `json:"list_cost"`
 		} `json:"opencode"`
@@ -279,15 +272,15 @@ func providerError(raw json.RawMessage) string {
 	return string(raw)
 }
 
-const StallTimeout = 2 * time.Minute
+const stallTimeout = 2 * time.Minute
 
-var ErrStalled = errors.New("the model stopped sending data for 2 minutes")
+var errStalled = errors.New("the model stopped sending data for 2 minutes")
 
-var ErrCut = errors.New("the model's reply stopped before it finished")
+var errCut = errors.New("the model's reply stopped before it finished")
 
 var httpClient = &http.Client{Transport: func() http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.ResponseHeaderTimeout = StallTimeout
+	t.ResponseHeaderTimeout = stallTimeout
 	return t
 }()}
 
@@ -309,7 +302,7 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 			}
 		}
 		var stalled atomic.Bool
-		idle := time.AfterFunc(StallTimeout, func() {
+		idle := time.AfterFunc(stallTimeout, func() {
 			stalled.Store(true)
 			resp.Body.Close()
 		})
@@ -318,7 +311,7 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 		sc := bufio.NewScanner(resp.Body)
 		sc.Buffer(make([]byte, 0, 1<<16), 1<<24)
 		for sc.Scan() {
-			idle.Reset(StallTimeout)
+			idle.Reset(stallTimeout)
 			line := sc.Text()
 			if !strings.HasPrefix(line, "data:") {
 				continue
@@ -364,7 +357,6 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 					In:        c.Usage.PromptTokens,
 					Out:       c.Usage.CompletionTokens,
 					CacheRead: c.Usage.PromptTokensDetails.CachedTokens,
-					Reasoning: c.Usage.CompletionTokensDetails.ReasoningTokens,
 				}
 				if c.Usage.Opencode != nil && c.Usage.Opencode.ListCost != nil {
 					u.Cost, u.HasCost = *c.Usage.Opencode.ListCost, true
@@ -377,11 +369,11 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 		switch err := sc.Err(); {
 		case ctx.Err() != nil:
 		case stalled.Load():
-			send(Delta{Err: ErrStalled})
+			send(Delta{Err: errStalled})
 		case err != nil:
 			send(Delta{Err: err})
 		case !finished:
-			send(Delta{Err: ErrCut})
+			send(Delta{Err: errCut})
 		}
 	}()
 	return out, nil

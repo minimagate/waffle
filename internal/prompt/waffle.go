@@ -24,9 +24,9 @@ How you write:
 - After work, say what changed and how you checked it, and anything you did not check.
 - Use Markdown lightly: inline code for names and paths, code blocks for code, short lists only for parallel items.
 - Point to code as path:line from the repository root, and quote only the lines that matter.
-- ` + Plain
+- ` + plain
 
-const Plain = "Write plain, natural sentences, with no emoji, no em dashes, no filler and no closing offers."
+const plain = "Write plain, natural sentences, with no emoji, no em dashes, no filler and no closing offers."
 
 const Agents = `These are your only agents. Send one with the agent tool when its description fits the work; one meant for when the user asks needs the user to have asked. When none fits, do the work yourself.
 - Pass the name exactly as listed, such as %[1]s. To the user, call it %[2]s.

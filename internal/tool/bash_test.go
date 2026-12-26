@@ -38,7 +38,7 @@ func TestBashExitCodeAndCwd(t *testing.T) {
 func TestBashOutputStaysBounded(t *testing.T) {
 	env := NewEnv(t.TempDir(), "", t.TempDir())
 	res := BashTool{}.Run(context.Background(), env, []byte(`{"command":"echo first; head -c 50000000 /dev/zero | tr '\\0' 'é'; echo; echo last"}`))
-	if len(res.Content) > 3*OutputLimit || !strings.HasPrefix(res.Content, "first") || !strings.HasSuffix(res.Content, "last") || !strings.Contains(res.Content, "cut") {
+	if len(res.Content) > 3*outputLimit || !strings.HasPrefix(res.Content, "first") || !strings.HasSuffix(res.Content, "last") || !strings.Contains(res.Content, "cut") {
 		t.Fatalf("got %d bytes, starts %q ends %q", len(res.Content), res.Content[:20], res.Content[len(res.Content)-20:])
 	}
 	if !utf8.ValidString(res.Content) {

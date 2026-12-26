@@ -13,10 +13,12 @@ import (
 const workFrame = 80 * time.Millisecond
 
 var verbs = []string{
-	"Whisking", "Sifting", "Folding", "Preheating", "Greasing the iron", "Pouring",
-	"Pressing", "Sizzling", "Crisping", "Browning", "Toasting", "Flipping",
-	"Buttering", "Drizzling", "Glazing", "Caramelizing", "Dusting", "Steaming",
-	"Ladling", "Proofing", "Cracking eggs", "Plating",
+	"Sifting the flour", "Cracking the eggs", "Melting the butter", "Whisking the batter",
+	"Folding in the egg whites", "Resting the batter", "Heating the iron", "Greasing the iron",
+	"Pouring the batter", "Closing the lid", "Waiting for the steam", "Crisping the edges",
+	"Browning the squares", "Lifting the lid", "Buttering the pockets", "Warming the maple",
+	"Drizzling the syrup", "Caramelizing the sugar", "Whipping the cream", "Adding berries",
+	"Dusting with sugar", "Stacking the waffles",
 }
 
 func pickVerb(last string) string {
@@ -34,8 +36,6 @@ func (m *model) phase() string {
 	switch {
 	case m.live.compacting:
 		return "Compacting"
-	case m.live.reason.Len() > 0 && m.live.stream.Len() == 0 && m.opt.Thinking > 0:
-		return "Thinking"
 	case m.live.todo != "":
 		return clip(m.live.todo, max(12, m.width-40))
 	}

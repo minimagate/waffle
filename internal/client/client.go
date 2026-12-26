@@ -24,12 +24,10 @@ const (
 	Steered        Kind = "steered"
 	AgentStart     Kind = "agent.start"
 	AgentEnd       Kind = "agent.end"
-	UsageUpdate    Kind = "usage"
 	BackgroundDone Kind = "background.done"
 	TurnEnd        Kind = "turn.end"
 	Notice         Kind = "notice"
 	Compacting     Kind = "compacting"
-	Judging        Kind = "judging"
 )
 
 type Call struct {
@@ -50,7 +48,6 @@ type Usage struct {
 	Cost       float64
 	Context    int
 	ContextMax int
-	LastIn     int
 }
 
 type Event struct {
@@ -60,12 +57,10 @@ type Event struct {
 	Text   string
 	Call   *Call
 	Result *Result
-	Usage  *Usage
 	Reason string
 	End    string
 	Err    error
 	Child  string
-	Output string
 }
 
 const (
@@ -92,7 +87,36 @@ type Input struct {
 	Agent   string
 }
 
-var Commands = []string{"/model", "/compact", "/tree", "/fork", "/rewind", "/resume", "/new", "/waffle", "/copy", "/memory", "/tools", "/trust", "/help", "/exit"}
+type Builtin struct {
+	Name string
+	Help string
+}
+
+var Commands = []Builtin{
+	{"/model", "switch between butter, caramel and maple"},
+	{"/compact", "summarize the session to free context"},
+	{"/tree", "go back to an earlier message; the old branch stays"},
+	{"/fork", "copy the session up to a message into a new one"},
+	{"/rewind", "undo the last turn's file changes"},
+	{"/resume", "open an earlier session in this directory"},
+	{"/new", "start a fresh session"},
+	{"/waffle", "set this repo up: .waffle/ and a WAFFLE.md written from the code"},
+	{"/copy", "copy the last reply to the clipboard"},
+	{"/memory", "what Waffle remembers about you and this repo"},
+	{"/tools", "every tool, with MCP servers and their state"},
+	{"/trust", "show this repo's trust list"},
+	{"/help", "keys and commands"},
+	{"/exit", "quit"},
+}
+
+func IsCommand(name string) bool {
+	for _, c := range Commands {
+		if c.Name == name {
+			return true
+		}
+	}
+	return false
+}
 
 func Parse(text, cwd string) Input {
 	trimmed := strings.TrimSpace(text)
@@ -100,11 +124,8 @@ func Parse(text, cwd string) Input {
 		return Input{Kind: Bang, Text: strings.TrimSpace(trimmed[1:])}
 	}
 	if strings.HasPrefix(trimmed, "/") {
-		cmd, arg, _ := strings.Cut(trimmed, " ")
-		for _, c := range Commands {
-			if c == cmd {
-				return Input{Kind: Command, Command: cmd, Arg: strings.TrimSpace(arg)}
-			}
+		if cmd, arg, _ := strings.Cut(trimmed, " "); IsCommand(cmd) {
+			return Input{Kind: Command, Command: cmd, Arg: strings.TrimSpace(arg)}
 		}
 	}
 	in := Input{Kind: Message, Text: text}
@@ -133,9 +154,7 @@ func Parse(text, cwd string) Input {
 		if err != nil {
 			continue
 		}
-		ext := strings.ToLower(filepath.Ext(abs))
-		mt := map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}[ext]
-		if mt != "" {
+		if mt := model.ImageType(abs); mt != "" {
 			attach = append(attach, model.Block{Type: model.Image, MediaType: mt, Data: base64.StdEncoding.EncodeToString(b), Path: abs})
 			continue
 		}

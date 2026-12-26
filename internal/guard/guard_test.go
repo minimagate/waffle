@@ -12,7 +12,7 @@ import (
 	"github.com/michelangelogubinelli/waffle/internal/tool"
 )
 
-func TestSplit(t *testing.T) {
+func TestSplitCommand(t *testing.T) {
 	cases := map[string][]string{
 		"git status && go test ./...": {"git status", "go test ./..."},
 		"ls | head -3; echo 'a && b'": {"ls", "head -3", "echo a && b"},
@@ -22,12 +22,12 @@ func TestSplit(t *testing.T) {
 		"cd sub\nmake":                {"cd sub", "make"},
 	}
 	for in, want := range cases {
-		p := Split(in)
-		if len(p.Parts) != len(want) {
-			t.Fatalf("%q: got %d parts %+v", in, len(p.Parts), p.Parts)
+		parts := splitCommand(in)
+		if len(parts) != len(want) {
+			t.Fatalf("%q: got %d parts %+v", in, len(parts), parts)
 		}
 		for i, w := range want {
-			if got := p.Parts[i].Normalized(); got != w {
+			if got := parts[i].normalized(); got != w {
 				t.Errorf("%q part %d: got %q want %q", in, i, got, w)
 			}
 		}
@@ -35,10 +35,10 @@ func TestSplit(t *testing.T) {
 }
 
 func TestWildcard(t *testing.T) {
-	if !Wildcard("git status*", "git status --short") || !Wildcard("go test*", "go test ./...") || Wildcard("go test*", "go tool x") {
+	if !wildcard("git status*", "git status --short") || !wildcard("go test*", "go test ./...") || wildcard("go test*", "go tool x") {
 		t.Error("wildcard prefix")
 	}
-	if !Wildcard("rm -rf ~*", "rm -rf ~/") || !Wildcard("*--force*", "git push origin --force") {
+	if !wildcard("rm -rf ~*", "rm -rf ~/") || !wildcard("*--force*", "git push origin --force") {
 		t.Error("wildcard inner")
 	}
 }
@@ -171,7 +171,7 @@ func TestNoJudgeBypass(t *testing.T) {
 			t.Errorf("%q should reach the judge: %+v", cmd, d)
 		}
 	}
-	long := "echo " + strings.Repeat("a", MaxCommand)
+	long := "echo " + strings.Repeat("a", maxCommand)
 	if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": long}), gc); d.Allow || d.By != "deny" {
 		t.Errorf("over-long command: %+v", d)
 	}

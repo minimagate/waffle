@@ -11,7 +11,6 @@ type Command struct {
 	Name        string
 	Description string
 	Body        string
-	File        string
 }
 
 func loadCommands(root, repoRoot string) map[string]Command {
@@ -29,7 +28,7 @@ func loadCommands(root, repoRoot string) map[string]Command {
 			if desc == "" {
 				desc = firstLine(body)
 			}
-			out[name] = Command{Name: name, Description: desc, Body: strings.TrimSpace(body), File: f}
+			out[name] = Command{Name: name, Description: desc, Body: strings.TrimSpace(body)}
 		}
 	}
 	return out

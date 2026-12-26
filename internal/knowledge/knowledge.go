@@ -3,7 +3,6 @@ package knowledge
 import (
 	"bufio"
 	"fmt"
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -12,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/michelangelogubinelli/waffle/internal/memory"
+	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"github.com/michelangelogubinelli/waffle/internal/tool"
 )
 
@@ -77,7 +76,6 @@ type Knowledge struct {
 	Repo     Repo
 	Global   string
 	RepoDocs []Doc
-	Memory   *memory.Memory
 	skills   map[string]Skill
 	commands map[string]Command
 	Warnings []string
@@ -167,8 +165,8 @@ func walk(dir, scope string, listed bool, out *[]Skill, seen map[string]bool) {
 
 var rank = map[string]int{"project": 0, "repo": 1, "core": 2, "category": 3}
 
-func Load(root string, repo Repo, dataDir string) *Knowledge {
-	k := &Knowledge{Root: root, Repo: repo, Memory: memory.New(dataDir, repo.Name), skills: map[string]Skill{}, commands: loadCommands(root, repo.Root)}
+func Load(root string, repo Repo) *Knowledge {
+	k := &Knowledge{Root: root, Repo: repo, skills: map[string]Skill{}, commands: loadCommands(root, repo.Root)}
 	if root != "" {
 		if b, err := os.ReadFile(filepath.Join(root, "WAFFLE.md")); err == nil {
 			k.Global = strings.TrimSpace(string(b))
@@ -273,6 +271,7 @@ type Setting struct {
 	Cwd     string
 	Scratch string
 	Agents  []string
+	Memory  string
 	Hooks   string
 }
 
@@ -332,9 +331,7 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 		sb.WriteString("</agents>\n")
 	}
 	sb.WriteString(k.RepoInstructions())
-	if k.Memory != nil {
-		sb.WriteString(k.Memory.Prompt())
-	}
+	sb.WriteString(st.Memory)
 	if st.Hooks != "" {
 		sb.WriteString("\n<hook_context>\nFrom the user's session_start hooks:\n" + st.Hooks + "\n</hook_context>\n")
 	}

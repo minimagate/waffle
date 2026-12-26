@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -95,7 +94,7 @@ func run() int {
 
 	startTier := *tier
 	if startTier == "" {
-		startTier = lastMarker(sess, "model", sess.Meta.Tier)
+		startTier = sess.LastMarker(session.MarkModel, sess.Meta.Tier)
 	}
 	if startTier == "" {
 		startTier = config.DefaultTier
@@ -110,7 +109,7 @@ func run() int {
 	}
 	defer eng.Close()
 	warnings := eng.Warnings()
-	if *plan || guard.Mode(lastMarker(sess, "mode", "")) == guard.Plan {
+	if *plan || guard.Mode(sess.LastMarker(session.MarkMode, "")) == guard.Plan {
 		eng.SetMode(guard.Plan)
 	}
 
@@ -138,7 +137,7 @@ func run() int {
 		in := client.Parse(text, cwd)
 		if in.Kind == client.Command && in.Command == "/waffle" {
 			var made []string
-			in, made, err = eng.Setup()
+			in, made, err = eng.SetUpRepo()
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "waffle:", err)
 				return 1
@@ -183,20 +182,6 @@ func run() int {
 	return 0
 }
 
-func lastMarker(s *session.Session, kind, fallback string) string {
-	t := fallback
-	for _, e := range s.All() {
-		if e.Kind != session.Marker {
-			continue
-		}
-		var md session.MarkerData
-		if json.Unmarshal(e.Data, &md) == nil && md.Type == kind {
-			t = md.Text
-		}
-	}
-	return t
-}
-
 func remember(mem *memory.Memory, s *session.Session) {
 	for _, msg := range s.Messages() {
 		if msg.Role == model.User && msg.Said() != "" {
@@ -229,7 +214,7 @@ func reflectSessions(id string) int {
 			f.Close()
 		}
 	}
-	m, err := model.NewRegistry(cfg).Resolve(ctx, "butter")
+	m, err := model.NewRegistry(cfg).Resolve(ctx, config.HelperTier)
 	if err != nil {
 		logf("%s: %v", id, err)
 		return 1

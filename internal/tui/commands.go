@@ -12,6 +12,7 @@ import (
 	"github.com/michelangelogubinelli/waffle/internal/config"
 	wm "github.com/michelangelogubinelli/waffle/internal/model"
 	"github.com/michelangelogubinelli/waffle/internal/session"
+	"github.com/michelangelogubinelli/waffle/internal/tool"
 )
 
 type noteMsg string
@@ -24,8 +25,6 @@ type bangMsg struct {
 }
 
 const busy = "Waffle is working; press esc first"
-
-var tiers = []string{"butter", "caramel", "maple"}
 
 var tierHints = map[string]string{"butter": "fast, cheap", "caramel": "balanced", "maple": "strongest"}
 
@@ -40,7 +39,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 			"while working: enter steers this turn · alt+enter queues the next · esc stops and returns unsent messages",
 			"shift+tab auto or plan · ctrl+o expand the last item · ctrl+y allow a blocked call once · ctrl+t always here",
 			"!cmd run it yourself · &file attach · @agent send an agent · ctrl+c clear, stop, twice to quit",
-			strings.Join(client.Commands, " "),
+			strings.Join(builtinNames(), " "),
 		}
 		var mine []string
 		for _, c := range m.eng.Commands() {
@@ -101,7 +100,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 			note(busy)
 			return nil
 		}
-		in, made, err := m.eng.Setup()
+		in, made, err := m.eng.SetUpRepo()
 		if err != nil {
 			note("setup: " + err.Error())
 			return nil
@@ -171,7 +170,7 @@ func (m *model) setTier(name string) tea.Cmd {
 func (m *model) pickTier() {
 	cur := m.eng.Model().Tier
 	var items []pickItem
-	for _, t := range tiers {
+	for _, t := range wm.TierOrder {
 		items = append(items, pickItem{label: strings.ToUpper(t[:1]) + t[1:], value: t, current: t == cur, hint: tierHints[t]})
 	}
 	m.picker = &picker{title: "Model", items: items, onPick: func(it pickItem) tea.Cmd {
@@ -248,6 +247,14 @@ func (m *model) pickSession() {
 	}}
 }
 
+func builtinNames() []string {
+	var out []string
+	for _, c := range client.Commands {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
 func lastReply(msgs []wm.Message) string {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role == wm.Assistant {
@@ -263,8 +270,8 @@ func (m *model) toolsText() string {
 	var builtin []string
 	bySource := map[string][]string{}
 	for _, t := range m.eng.Tools() {
-		if s, ok := t.(interface{ Source() string }); ok {
-			bySource[s.Source()] = append(bySource[s.Source()], t.Name())
+		if src := tool.Source(t); src != "" {
+			bySource[src] = append(bySource[src], t.Name())
 			continue
 		}
 		builtin = append(builtin, t.Name())

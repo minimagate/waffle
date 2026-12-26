@@ -17,7 +17,7 @@ func TestCommands(t *testing.T) {
 	write(filepath.Join(root, "commands", "review.md"), "---\ndescription: Review a change\n---\nReview $ARGUMENTS carefully.")
 	write(filepath.Join(repo, ".waffle", "commands", "ship.md"), "Ship it.")
 	write(filepath.Join(repo, ".waffle", "commands", "review.md"), "Repo review of $ARGUMENTS.")
-	k := Load(root, Repo{Name: "r", Root: repo}, t.TempDir())
+	k := Load(root, Repo{Name: "r", Root: repo})
 	if got, ok := k.Expand("/review the guard"); !ok || got != "Repo review of the guard." {
 		t.Fatalf("review: %q %v", got, ok)
 	}
@@ -44,7 +44,7 @@ func TestScaffoldAndDocs(t *testing.T) {
 	if again, _ := Scaffold(repo); len(again) != 0 {
 		t.Fatalf("second run made %v", again)
 	}
-	k := Load("", Repo{Name: "r", Root: repo}, t.TempDir())
+	k := Load("", Repo{Name: "r", Root: repo})
 	got := k.RepoInstructions()
 	if !strings.Contains(got, `file="AGENTS.md"`) || !strings.Contains(got, "Waffle notes.") || strings.Contains(got, "ignored") || strings.Index(got, "AGENTS") > strings.Index(got, "WAFFLE") {
 		t.Fatalf("instructions %s", got)
@@ -62,7 +62,7 @@ func TestSkillsFolderIsListed(t *testing.T) {
 		_ = os.MkdirAll(d, 0o755)
 		_ = os.WriteFile(filepath.Join(d, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: About "+name+".\n---\nBody."), 0o644)
 	}
-	k := Load(root, Repo{Name: "r", Root: t.TempDir()}, t.TempDir())
+	k := Load(root, Repo{Name: "r", Root: t.TempDir()})
 	p := k.MainPrompt(Setting{Agents: []string{"scout: Maps code."}})
 	if !strings.Contains(p, "- how-we-work: About how-we-work.") || strings.Contains(p, "- mail:") || !strings.Contains(p, "not described here: mail.") {
 		t.Fatalf("skills in prompt:\n%s", p)
@@ -81,7 +81,7 @@ func TestLinkedSkillsAreFound(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(root, "skills"), 0o755)
 	_ = os.Symlink(d, filepath.Join(root, "skills", "deliver"))
 	_ = os.Symlink(filepath.Join(root, "skills"), filepath.Join(root, "skills", "loop"))
-	k := Load(root, Repo{Name: "r", Root: t.TempDir()}, t.TempDir())
+	k := Load(root, Repo{Name: "r", Root: t.TempDir()})
 	if s := k.Skills(); len(s) != 1 || s[0].Name != "deliver" || !s[0].Listed {
 		t.Fatalf("skills %+v", s)
 	}

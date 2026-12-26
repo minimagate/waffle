@@ -19,6 +19,8 @@ import (
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 )
 
+type Asker func(ctx context.Context, question, page string) (string, error)
+
 type SearchResult struct {
 	Title    string
 	URL      string
@@ -158,7 +160,7 @@ func (WebSearchTool) Description() string {
 	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Cite the URLs you use. Today's date is " + time.Now().Format("2006-01-02") + "."
 }
 func (WebSearchTool) Schema() json.RawMessage {
-	return Schema(`"query":{"type":"string","description":"What you want to find, in natural language"},"max_results":{"type":"integer"}`, "query")
+	return schema(`"query":{"type":"string","description":"What you want to find, in natural language"},"max_results":{"type":"integer"}`, "query")
 }
 
 func (WebSearchTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
@@ -208,7 +210,7 @@ func (WebFetchTool) Description() string {
 	return "Fetch a URL as markdown. With a question, a small model reads the page and returns only the answer, which keeps long pages out of your context: prefer that."
 }
 func (WebFetchTool) Schema() json.RawMessage {
-	return Schema(`"url":{"type":"string"},"question":{"type":"string"}`, "url")
+	return schema(`"url":{"type":"string"},"question":{"type":"string"}`, "url")
 }
 
 var fetchClient = &http.Client{
@@ -228,7 +230,7 @@ var fetchClient = &http.Client{
 
 var blankLines = regexp.MustCompile(`\n{3,}`)
 
-func FetchMarkdown(ctx context.Context, env *Env, raw string) (string, error) {
+func fetchMarkdown(ctx context.Context, env *Env, raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return "", fmt.Errorf("not an http(s) URL: %s", raw)
@@ -282,7 +284,7 @@ func (WebFetchTool) Run(ctx context.Context, env *Env, input json.RawMessage) Re
 	if err := decode(input, &in); err != nil {
 		return Errorf("%v", err)
 	}
-	md, err := FetchMarkdown(ctx, env, in.URL)
+	md, err := fetchMarkdown(ctx, env, in.URL)
 	if err != nil {
 		return Errorf("fetch %s: %v", in.URL, err)
 	}

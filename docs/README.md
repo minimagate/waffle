@@ -1,0 +1,75 @@
+# How Waffle works
+
+Waffle is a coding agent for the terminal. This folder explains how each part works, for anyone changing the code. The [main README](../README.md) is for using it.
+
+## The words
+
+- A **model** thinks: a tier name (butter, caramel, maple) or a `provider/model` slug, served by an OpenAI-compatible endpoint.
+- An **agent** is a model with **knowledge**, **memory** and **tools**. The main agent is Waffle; subagents are smaller copies sent off with one task.
+- **Knowledge** is what Waffle reads before it starts: instructions, skills and commands.
+- **Memory** is what Waffle learned in earlier sessions: notes and a journal.
+- A **tool** is a named action with a schema and an **effect** (read, write, exec, agent).
+- A **session** is the append-only log of everything that happened, stored as a tree.
+- A **turn** is one input in; the agent works until it stops calling tools.
+- The **guard** allows or blocks every tool call. **Hooks** are the user's own commands on turn events.
+- A **client** sends input and shows events: the TUI or headless `-p`.
+
+## The layers
+
+Each package imports only the ones below it.
+
+```
+cmd/waffle                 wires everything, parses flags, runs a client
+tui                        the interactive client
+turn                       the engine: turns, the agent loop, subagents, compaction
+agent  knowledge  memory   who runs and what it knows
+guard  hook  mcp           what may run, and tools from outside
+session  tool  client      the log, the built-in tools, the client contract
+model                      talking to model providers
+config  prompt             settings and every prompt text
+```
+
+`internal/fake` is a scripted model provider for tests.
+
+## One turn, end to end
+
+1. The client parses the line into an `Input` (`client.Parse`) and calls `Engine.Submit`.
+2. The engine appends the user message to the session and starts a `runner` loop.
+3. The runner sends the system prompt, the session's messages and the tool schemas to the model, and streams text and reasoning out as events.
+4. If the reply has tool calls, each one passes the guard, then the `before_tool` hook, runs, then the `after_tool` hook. Reads run in parallel.
+5. The results go back into the session and the loop repeats. When a reply has no calls, the `turn_end` hook may ask for more; otherwise the turn ends with a `TurnEnd` event.
+6. When the session ends, a detached `waffle -reflect` updates memory.
+
+## Where things live
+
+| Path | What |
+|---|---|
+| `~/.config/waffle/config.toml` | Settings ([config](config.md)) |
+| `<repo>/.waffle/` | The repo's config, agents, commands and skills |
+| `~/.waffle/` | Global instructions, skills, agents and commands |
+| `~/.local/share/waffle/sessions/<id>.jsonl` | A session log ([session](session.md)) |
+| `~/.local/share/waffle/sessions/<id>/` | Its scratchpad, file snapshots and background logs |
+| `~/.local/share/waffle/memory/` | Notes and journals ([memory](memory.md)) |
+| `~/.local/share/waffle/trust/<repo>.toml` | Calls the user allowed always ([guard](guard.md)) |
+| `~/.local/share/waffle/history.jsonl` | Prompt history |
+| `~/.cache/waffle/models-<provider>.json` | Model facts, refreshed daily |
+
+`WAFFLE_DATA` and the `XDG_*` variables move these.
+
+## The parts
+
+- [Model](model.md): tiers, providers, streaming, cost
+- [Session](session.md): the log, the tree, snapshots, rewind and fork
+- [Turn](turn.md): the engine, the loop, steering, subagents, compaction
+- [Tools](tools.md): the built-in tools and their environment
+- [Guard](guard.md): rules, trust and the judge
+- [Knowledge and agents](knowledge.md): instructions, skills, commands, agents, prompts
+- [Memory](memory.md): notes, the journal, reflection
+- [Hooks](hooks.md): the user's commands on turn events
+- [MCP](mcp.md): tools from outside
+- [Clients](clients.md): the event contract, headless and the TUI
+- [Config](config.md): settings and how they merge
+
+## Checking a change
+
+`go test ./...` runs every package. `internal/turn` drives the whole harness against `internal/fake`, so the loop, tools, guard, hooks, steering, rewind, compaction and subagents all run for real without a network. `waffle -print-prompt` shows the main prompt; `waffle -guard "cmd"` asks the guard about one command.

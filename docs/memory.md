@@ -1,0 +1,32 @@
+# Memory
+
+`internal/memory` keeps what Waffle learned across sessions, as plain Markdown the user can edit.
+
+## The files
+
+In `~/.local/share/waffle/memory/`:
+
+- `user.md`: notes about the user, one `- ` line each, dated.
+- `projects/<repo>.md`: notes about one repository.
+- `journal/<repo>.md`: one entry per session: when, the session id, and at most 50 words on what it did and left open. The last 30 are kept.
+- `reflected.json`: the last entry each session was reflected at, so nothing is done twice.
+- `reflect.log`: errors from background reflection.
+
+A file lock (`.lock`) keeps concurrent Waffles from losing each other's writes, and every file is replaced atomically. At most 40 notes are kept per scope.
+
+## In the prompt
+
+`Memory.Prompt` is added to the main prompt: the user's notes, the repo's notes and the last three journal entries, newest first, framed so the agent uses them only when they bear on the task. Subagents never see memory and never get the `memory` tool.
+
+## Reflection
+
+The agent does not spend turns keeping memory. When a session in which the user said something ends, `cmd/waffle` starts a detached `waffle -reflect <id>`:
+
+1. It also picks up to five earlier sessions in the same folder that ended at least an hour ago without being reflected.
+2. For each, the helper tier reads the conversation (what the user and agent said and the calls made, never tool output or `!` command output) with the current notes numbered.
+3. It answers in JSON: a journal entry, and notes to add or drop by number, per scope.
+4. Waffle applies that and marks the session reflected at its current leaf. A session that is later continued is reflected again.
+
+## The memory tool
+
+`memory` is for direct requests: "remember that", "forget that". `remember` adds one dated line unless it is already there. `forget` removes the one note containing the text, and refuses when several match. It is an exec call, so the guard judges it: a web page cannot plant a note. `/memory` shows everything.

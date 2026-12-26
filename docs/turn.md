@@ -1,0 +1,56 @@
+# Turn
+
+`internal/turn` is the engine. A client talks only to `*turn.Engine`: it submits input, reads events and calls commands.
+
+## Opening
+
+`turn.Open(ctx, turn.Setup{...})` wires one engine for one session: the model registry, knowledge, memory, the agent catalog, the guard and its judge, hooks and the MCP hub. It runs the `session_start` hooks, builds the main prompt once, restores usage from the session, and collects every warning for the client to show.
+
+| File | Holds |
+|---|---|
+| `open.go` | `Open`: wiring every part together |
+| `engine.go` | The engine's state, input queues, turn start and end |
+| `loop.go` | The agent loop and running tool calls |
+| `guard.go` | What the guard sees, and overriding a blocked call |
+| `tools.go` | The tool set, MCP tools joining, `!` commands |
+| `agents.go` | Subagents |
+| `compact.go` | Pruning and summarizing when the context fills up |
+| `helper.go` | Calls to the helper tier: recaps and web page answers |
+| `commands.go`, `history.go` | `/waffle` and user commands; rewind, branch and fork |
+| `usage.go` | Tokens and cost |
+
+## Input while it works
+
+- `Submit` starts a turn, or, while one runs, **steers** it: the text joins the next tool results so the model reads it at once.
+- `FollowUp` queues a message for when the turn ends.
+- `Cancel` stops the turn and hands back what the user typed but the model never read.
+- `deliver` is how the app speaks to the agent between turns: a finished background job, a subagent's answer or an allowed blocked call becomes a `<waffle>` note. When idle, it starts a new turn.
+
+## The loop
+
+`runner.loop` serves the main agent and every subagent. Each step:
+
+1. Compact if the last request passed the budget (below).
+2. Send the system prompt, the session's messages with reasoning dropped from earlier turns, and the tool schemas. In plan mode a note says so.
+3. Stream the reply, emitting text and reasoning deltas, and append it to the session.
+4. No tool calls: take any steering and go on, or ask the `turn_end` hooks (three nudges at most), or end.
+5. Tool calls: run them, append the results with any steering, and go on.
+
+Consecutive read and agent calls run in parallel; the rest run in order. Each call goes through `guard.Quick` (reads and agents), else `guard.Check`. A blocked call returns its reason to the model and is kept, so the user can allow it once (ctrl+y) or always (ctrl+t); `Override` then runs it and delivers the result. Three blocks in a row, or twenty in a session, stop the turn and hand over to the user. After three tool steps with no text, a note asks the model to tell the user where it is.
+
+## Subagents
+
+The `agent` tool calls `spawn`. The subagent gets a child session, the tools of its definition minus `agent` and `memory`, and a prompt: its own body with the environment and repo instructions (`fresh`), or the main prompt and the conversation so far (`fork`). It shares the parent's scratchpad, and its edits are snapshotted in the parent session. In the TUI it runs in the background and its answer arrives as a note; headless, the call waits for the answer.
+
+## Compaction
+
+The budget is `compact.threshold`, at most 80% of the model's window. When a request passes it:
+
+1. **Prune** first: clear old, long tool outputs (over 1500 characters) before the recent part, if that brings the context under 60% of the budget. The session keeps the originals.
+2. Otherwise **summarize**: the compaction model rewrites everything before the most recent quarter of the budget. The app appends what must stay exact: the user's messages word for word, the files changed and the open checklist.
+
+`/compact` summarizes on demand.
+
+## Usage
+
+Every model call, the judge's included, adds tokens and cost to the engine's usage. The context size is the main agent's last request. It is saved as a `usage` marker at the end of each turn.

@@ -27,10 +27,10 @@ func TestNotes(t *testing.T) {
 	if n, err := m.Forget("project", "go 1.27"); n != 1 || err != nil || len(m.Notes("project")) != 1 {
 		t.Fatalf("forget: %d %v", n, err)
 	}
-	for i := 0; i < NoteLimit+5; i++ {
+	for i := 0; i < noteLimit+5; i++ {
 		_, _ = m.Remember("project", strings.Repeat("x", i+1))
 	}
-	if got := m.Notes("project"); len(got) != NoteLimit || !strings.HasPrefix(got[len(got)-1], strings.Repeat("x", NoteLimit+5)+" (") {
+	if got := m.Notes("project"); len(got) != noteLimit || !strings.HasPrefix(got[len(got)-1], strings.Repeat("x", noteLimit+5)+" (") {
 		t.Fatalf("cap kept %d notes", len(got))
 	}
 }

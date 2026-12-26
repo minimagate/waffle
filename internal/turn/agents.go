@@ -48,7 +48,7 @@ func (e *Engine) spawn(ctx context.Context, input json.RawMessage) tool.Result {
 		return tool.Errorf("no agent named %q. These are the only agents; pass one of their names exactly, or do the work yourself:\n%s", in.Name, strings.Join(avail, "\n"))
 	}
 	if e.opt.Headless {
-		answer, err := e.RunAgent(ctx, def, in.Description, in.Task, callID)
+		answer, err := e.runAgent(ctx, def, in.Description, in.Task, callID)
 		if err != nil {
 			return tool.Errorf("%s: %v", def.Name, err)
 		}
@@ -57,13 +57,13 @@ func (e *Engine) spawn(ctx context.Context, input json.RawMessage) tool.Result {
 	e.agents.Add(1)
 	go func() {
 		defer e.agents.Done()
-		answer, err := e.RunAgent(e.bg, def, in.Description, in.Task, callID)
+		answer, err := e.runAgent(e.bg, def, in.Description, in.Task, callID)
 		e.agentDone(def.Name, answer, err)
 	}()
 	return tool.Result{Content: fmt.Sprintf("Started the %s agent in the background; the user can see it working. Its answer will come to you as a message when it finishes. Go on with anything that does not depend on it, or end your turn with one short line at most.", def.Name)}
 }
 
-func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, title, task, callID string) (string, error) {
+func (e *Engine) runAgent(ctx context.Context, def agent.Definition, title, task, callID string) (string, error) {
 	m, err := e.opt.Registry.Resolve(ctx, def.ModelName())
 	if err != nil {
 		return "", err
@@ -74,7 +74,7 @@ func (e *Engine) RunAgent(ctx context.Context, def agent.Definition, title, task
 		return "", err
 	}
 	defer child.Close()
-	_, _ = parent.Append(session.Marker, session.MarkerData{Type: "agent", Text: def.Name, Child: child.ID})
+	_, _ = parent.Append(session.Marker, session.MarkerData{Type: session.MarkAgent, Text: def.Name, Child: child.ID})
 	e.emit(client.Event{Kind: client.AgentStart, Agent: def.Name, Title: title, Text: task, Child: child.ID, Call: &client.Call{ID: callID, Name: def.Name}})
 	e.loadExternal(ctx)
 	tools := e.toolSet().Without("agent", "memory")

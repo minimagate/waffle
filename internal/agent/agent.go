@@ -2,13 +2,14 @@ package agent
 
 import (
 	"fmt"
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/michelangelogubinelli/waffle/internal/config"
 	"github.com/michelangelogubinelli/waffle/internal/knowledge"
+	"github.com/michelangelogubinelli/waffle/internal/prompt"
 )
 
 type Definition struct {
@@ -24,8 +25,6 @@ type Definition struct {
 	File        string
 }
 
-const DefaultModel = "caramel"
-
 var builtin = []Definition{
 	{
 		Name:        "advisor",
@@ -34,14 +33,7 @@ var builtin = []Definition{
 		Effort:      "high",
 		Tools:       []string{"read", "glob", "grep", "web_search", "web_fetch", "skill_list", "skill_load"},
 		Context:     "fresh",
-		Body: `You are a senior engineer giving a second opinion. You never change anything.
-
-1. Read the code and evidence the task points to before you answer.
-2. Answer what was asked. For a plan or an architecture: the problem, the shape of the solution, the slices in order, the risks and how each is checked.
-3. For each open decision: one recommendation, its two best reasons, and what would change your mind.
-4. Name any risk or wrong assumption the task missed.
-
-Be concrete: paths, names, numbers. No preamble.`,
+		Body:        prompt.Advisor,
 	},
 }
 
@@ -73,7 +65,7 @@ func normalizeTools(xs []string) []string {
 	return out
 }
 
-func Parse(file string) (Definition, error) {
+func parse(file string) (Definition, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return Definition{}, err
@@ -120,7 +112,7 @@ func Load(skillsRoot, repoRoot string, tiers map[string]string) *Catalog {
 	for _, dir := range []string{filepath.Join(skillsRoot, "agents"), filepath.Join(repoRoot, ".waffle", "agents")} {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
 		for _, f := range files {
-			d, err := Parse(f)
+			d, err := parse(f)
 			if err != nil {
 				c.Warnings = append(c.Warnings, err.Error())
 				continue
@@ -130,7 +122,7 @@ func Load(skillsRoot, repoRoot string, tiers map[string]string) *Catalog {
 			}
 			if d.Model != "" {
 				if _, ok := tiers[d.Model]; !ok && !strings.Contains(d.Model, "/") {
-					c.Warnings = append(c.Warnings, fmt.Sprintf("agent %s: model %q is not a tier; using %s", d.Name, d.Model, DefaultModel))
+					c.Warnings = append(c.Warnings, fmt.Sprintf("agent %s: model %q is not a tier; using %s", d.Name, d.Model, config.DefaultTier))
 					d.Model = ""
 				}
 			}
@@ -188,7 +180,7 @@ func DisplayName(name string) string {
 
 func (d Definition) ModelName() string {
 	if d.Model == "" {
-		return DefaultModel
+		return config.DefaultTier
 	}
 	return d.Model
 }

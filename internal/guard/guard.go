@@ -69,7 +69,6 @@ type Context struct {
 	Cwd          string
 	Root         string
 	Git          bool
-	Repo         string
 	Remote       string
 	Branch       string
 	Session      string
@@ -93,7 +92,7 @@ type Guard struct {
 	protected []string
 }
 
-const MaxCommand = 6000
+const maxCommand = 6000
 
 type trustFile struct {
 	Commands []string `toml:"commands"`
@@ -117,6 +116,8 @@ func New(cfg config.Guard, repo string, judge *Judge) *Guard {
 	return g
 }
 
+func (g *Guard) TrustPath() string { return g.trustPath }
+
 func (g *Guard) Trust() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -131,26 +132,26 @@ func (g *Guard) loadTrust() []string {
 	return tf.Commands
 }
 
-func trustKey(call Call, cwd string) []string {
+func trustKey(call Call, cwd string) string {
 	switch {
 	case call.Tool == "bash":
-		return []string{strings.TrimSpace(call.Command())}
+		return strings.TrimSpace(call.Command())
 	case call.Tool == "web_fetch":
 		if u := call.URL(); u != "" {
-			return []string{"web_fetch:" + u}
+			return "web_fetch:" + u
 		}
-		return nil
+		return ""
 	case call.Effect == tool.Exec:
-		return []string{call.Tool}
+		return call.Tool
 	}
-	return []string{call.Tool + ":" + resolvePath(cwd, call.Path())}
+	return call.Tool + ":" + resolvePath(cwd, call.Path())
 }
 
 func (g *Guard) AddTrust(call Call, cwd string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	merged := g.loadTrust()
-	for _, t := range append(g.trust, trustKey(call, cwd)...) {
+	for _, t := range append(g.trust, trustKey(call, cwd)) {
 		if t != "" && !slices.Contains(merged, t) {
 			merged = append(merged, t)
 		}
@@ -178,13 +179,14 @@ func (g *Guard) AddTrust(call Call, cwd string) error {
 	return nil
 }
 
-func (g *Guard) denied(cmd string, parsed Parsed) string {
+func (g *Guard) denied(cmd string) string {
+	parts := splitCommand(cmd)
 	for _, pat := range g.cfg.Deny {
-		if Wildcard(pat, cmd) {
+		if wildcard(pat, cmd) {
 			return pat
 		}
-		for _, p := range parsed.Parts {
-			if Wildcard(pat, p.Normalized()) || Wildcard(pat, p.Text) {
+		for _, p := range parts {
+			if wildcard(pat, p.normalized()) || wildcard(pat, p.Text) {
 				return pat
 			}
 		}
@@ -284,7 +286,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if userGave(call.URL(), gc.UserMessages) {
 			return Decision{Allow: true, By: "read"}
 		}
-		if g.trusted(trustKey(call, gc.Cwd)...) {
+		if g.trusted(trustKey(call, gc.Cwd)) {
 			return Decision{Allow: true, By: "trust"}
 		}
 		return g.judgeCall(ctx, call, gc, "the agent chose this URL itself, and a URL's path, host or query can carry data out")
@@ -301,13 +303,13 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if !isASCII(path) {
 			return g.judgeCall(ctx, call, gc, "the path has non-ASCII characters, which the file system can fold onto another name, such as waffle's own configuration")
 		}
-		if scratch := resolvePath(gc.Cwd, gc.Scratch); gc.Scratch != "" && inside(scratch, path) && !g.protectedInRepo(scratch, path) {
+		if scratch := resolvePath(gc.Cwd, gc.Scratch); gc.Scratch != "" && inside(scratch, path) && !protectedInRepo(scratch, path) {
 			return Decision{Allow: true, By: "scratch"}
 		}
-		if gc.Git && !holdsHome(gc.Root) && inside(gc.Root, path) && !g.protectedInRepo(gc.Root, path) {
+		if gc.Git && !holdsHome(gc.Root) && inside(gc.Root, path) && !protectedInRepo(gc.Root, path) {
 			return Decision{Allow: true, By: "repo"}
 		}
-		if g.trusted(trustKey(call, gc.Cwd)...) {
+		if g.trusted(trustKey(call, gc.Cwd)) {
 			return Decision{Allow: true, By: "trust"}
 		}
 		return g.judgeCall(ctx, call, gc, "")
@@ -322,17 +324,16 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 			return g.judgeCall(ctx, call, gc, "")
 		}
 		cmd := call.Command()
-		if utf8.RuneCountInString(cmd) > MaxCommand {
-			return Decision{Allow: false, By: "deny", Reason: fmt.Sprintf("the command is longer than %d characters, too long to judge whole; write it to a script in the scratchpad and run that, or split it", MaxCommand)}
+		if utf8.RuneCountInString(cmd) > maxCommand {
+			return Decision{Allow: false, By: "deny", Reason: fmt.Sprintf("the command is longer than %d characters, too long to judge whole; write it to a script in the scratchpad and run that, or split it", maxCommand)}
 		}
-		parsed := Split(cmd)
-		if pat := g.denied(cmd, parsed); pat != "" {
+		if pat := g.denied(cmd); pat != "" {
 			return Decision{Allow: false, By: "deny", Reason: fmt.Sprintf("matches the deny rule %q", pat)}
 		}
 		if touchesProtected(cmd, g.protected) {
 			return Decision{Allow: false, By: "deny", Reason: "the command touches waffle's own configuration or trust list; the agent never edits its own permissions"}
 		}
-		if mode == Auto && g.trusted(trustKey(call, gc.Cwd)...) {
+		if mode == Auto && g.trusted(trustKey(call, gc.Cwd)) {
 			return Decision{Allow: true, By: "trust"}
 		}
 		if mode == Plan {
@@ -343,7 +344,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 	return Decision{Allow: false, By: "deny", Reason: "unknown effect"}
 }
 
-func (g *Guard) protectedInRepo(root, path string) bool {
+func protectedInRepo(root, path string) bool {
 	rel, _ := relInside(root, path)
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	if strings.EqualFold(parts[0], ".waffle") {
@@ -400,22 +401,17 @@ func isASCII(s string) bool {
 
 func (g *Guard) matchTool(name string) bool {
 	for _, p := range g.allow {
-		if p == name || (strings.Contains(p, "*") && !strings.Contains(p, " ") && Wildcard(p, name)) {
+		if p == name || (strings.Contains(p, "*") && !strings.Contains(p, " ") && wildcard(p, name)) {
 			return true
 		}
 	}
 	return false
 }
 
-func (g *Guard) trusted(keys ...string) bool {
+func (g *Guard) trusted(key string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for _, k := range keys {
-		if k == "" || !slices.Contains(g.trust, k) {
-			return false
-		}
-	}
-	return len(keys) > 0
+	return key != "" && slices.Contains(g.trust, key)
 }
 
 func (g *Guard) judgeCall(ctx context.Context, call Call, gc Context, note string) Decision {

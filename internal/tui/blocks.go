@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/michelangelogubinelli/waffle/internal/agent"
 	"github.com/michelangelogubinelli/waffle/internal/client"
+	"github.com/michelangelogubinelli/waffle/internal/tool"
 )
 
 func (m *model) noteBlock(s string) block {
@@ -167,8 +168,8 @@ func (m *model) toolTitle(name string) string {
 		return t
 	}
 	for _, t := range m.eng.Tools() {
-		if s, ok := t.(interface{ Source() string }); ok && t.Name() == name {
-			m.titles[name] = s.Source() + " · " + strings.TrimPrefix(name, s.Source()+"_")
+		if src := tool.Source(t); src != "" && t.Name() == name {
+			m.titles[name] = src + " · " + strings.TrimPrefix(name, src+"_")
 			return m.titles[name]
 		}
 	}
@@ -300,6 +301,13 @@ func (m *model) toolBody(call *client.Call, res *client.Result, w int) string {
 		n := strings.Count(strings.TrimRight(res.Content, "\n"), "\n") + 1
 		return m.th.dim.Render(plural(n, unit))
 	}
+	if call.Name == "bash" {
+		out := strings.Trim(res.Content, "\n")
+		if out == "" {
+			return m.th.dim.Render("No output")
+		}
+		return m.th.dim.Render(plural(strings.Count(out, "\n")+1, "line")) + m.th.faint.Render(" (ctrl+o to expand)")
+	}
 	out, more := collapse(res.Content, 3)
 	var lines []string
 	for _, l := range strings.Split(out, "\n") {
@@ -350,10 +358,8 @@ func (m *model) commandWord(text string) string {
 	if !strings.HasPrefix(word, "/") || strings.Contains(word, "\n") {
 		return ""
 	}
-	for _, c := range client.Commands {
-		if c == word {
-			return word
-		}
+	if client.IsCommand(word) {
+		return word
 	}
 	for _, c := range m.eng.Commands() {
 		if "/"+c.Name == word {

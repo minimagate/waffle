@@ -20,13 +20,10 @@ type Multiplier struct {
 }
 
 type Facts struct {
-	Name           string
 	Context        int
-	Output         int
 	Efforts        []string
 	Effort         string
 	Vision         bool
-	Tools          bool
 	PriceIn        float64
 	PriceOut       float64
 	PriceCacheRead float64
@@ -70,14 +67,10 @@ func (f Facts) Cost(u Usage, t time.Time) float64 {
 
 type wireModel struct {
 	ID         string `json:"id"`
-	Name       string `json:"name"`
 	Modalities struct {
 		Input []string `json:"input"`
 	} `json:"modalities"`
 	Capabilities struct {
-		Tools struct {
-			Supported bool `json:"supported"`
-		} `json:"tools"`
 		Reasoning struct {
 			Supported bool     `json:"supported"`
 			Effort    []string `json:"effort"`
@@ -85,7 +78,6 @@ type wireModel struct {
 	} `json:"capabilities"`
 	Limit struct {
 		Context int `json:"context"`
-		Output  int `json:"output"`
 	} `json:"limit"`
 	Cost struct {
 		Text struct {
@@ -125,11 +117,8 @@ type wireModel struct {
 
 func (w wireModel) facts() Facts {
 	f := Facts{
-		Name:           w.Name,
 		Context:        w.Limit.Context,
-		Output:         w.Limit.Output,
 		Efforts:        w.Capabilities.Reasoning.Effort,
-		Tools:          w.Capabilities.Tools.Supported,
 		PriceIn:        w.Cost.Text.Input.Price,
 		PriceOut:       w.Cost.Text.Output.Price,
 		PriceCacheRead: w.Cost.Text.Input.Cache.Read,
@@ -185,7 +174,7 @@ func defaultEffort(levels []string) string {
 	return levels[0]
 }
 
-func LoadFacts(ctx context.Context, provider, baseURL, key, cacheDir string) (map[string]Facts, error) {
+func loadFacts(ctx context.Context, provider, baseURL, key, cacheDir string) (map[string]Facts, error) {
 	path := filepath.Join(cacheDir, "models-"+provider+".json")
 	var body []byte
 	if st, err := os.Stat(path); err == nil && time.Since(st.ModTime()) < 24*time.Hour {

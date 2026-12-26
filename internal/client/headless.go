@@ -14,7 +14,6 @@ type Core interface {
 func Headless(core Core, in Input, out, errOut io.Writer, verbose bool) int {
 	core.Submit(in)
 	var text strings.Builder
-	blocked := 0
 	for ev := range core.Events() {
 		switch ev.Kind {
 		case TextDelta:
@@ -35,7 +34,6 @@ func Headless(core Core, in Input, out, errOut io.Writer, verbose bool) int {
 				fmt.Fprintf(errOut, "%s  %s %s  [%s]\n", indent(ev.Agent), mark, clipLine(firstLine(ev.Result.Content), 120), ev.Result.By)
 			}
 		case CallBlocked:
-			blocked++
 			fmt.Fprintf(errOut, "%s⊘ blocked %s %s: %s\n", indent(ev.Agent), ev.Call.Name, clipLine(Summary(ev.Call.Name, ev.Call.Args), 120), ev.Reason)
 		case AgentStart:
 			if verbose {

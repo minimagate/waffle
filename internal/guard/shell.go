@@ -4,55 +4,40 @@ import (
 	"strings"
 )
 
-type Part struct {
-	Text      string
-	Words     []string
-	Env       []string
-	Redirects []string
+type part struct {
+	Text  string
+	Words []string
 }
 
-type Parsed struct {
-	Parts []Part
+func (p part) normalized() string {
+	return strings.Join(p.Words, " ")
 }
 
-const (
-	toWords = iota
-	toOutput
-	toInput
-)
-
-func Split(cmd string) Parsed {
-	var p Parsed
+func splitCommand(cmd string) []part {
+	var parts []part
 	var cur strings.Builder
 	var word strings.Builder
-	var words, redirects []string
-	inWord := false
-	pending := toWords
+	var words []string
+	inWord, target := false, false
 	flushWord := func() {
 		if !inWord {
 			return
 		}
-		w := word.String()
-		switch pending {
-		case toOutput:
-			redirects = append(redirects, w)
-		case toWords:
-			words = append(words, w)
+		if !target {
+			words = append(words, word.String())
 		}
-		pending = toWords
+		target = false
 		word.Reset()
 		inWord = false
 	}
 	flushPart := func() {
 		flushWord()
-		t := strings.TrimSpace(cur.String())
-		if t != "" {
-			env, rest := splitEnv(words)
-			p.Parts = append(p.Parts, Part{Text: t, Words: rest, Env: env, Redirects: redirects})
+		if t := strings.TrimSpace(cur.String()); t != "" {
+			parts = append(parts, part{Text: t, Words: withoutEnv(words)})
 		}
 		cur.Reset()
-		words, redirects = nil, nil
-		pending = toWords
+		words = nil
+		target = false
 	}
 	r := []rune(cmd)
 	for i := 0; i < len(r); i++ {
@@ -114,7 +99,7 @@ func Split(cmd string) Parsed {
 				cur.WriteRune('>')
 				i++
 			}
-			pending = toOutput
+			target = true
 		case c == '&':
 			flushPart()
 		case c == '>' || c == '<':
@@ -147,11 +132,7 @@ func Split(cmd string) Parsed {
 					continue
 				}
 			}
-			if strings.Contains(op, ">") {
-				pending = toOutput
-			} else {
-				pending = toInput
-			}
+			target = true
 		case c == ' ' || c == '\t':
 			flushWord()
 			cur.WriteRune(c)
@@ -162,7 +143,7 @@ func Split(cmd string) Parsed {
 		}
 	}
 	flushPart()
-	return p
+	return parts
 }
 
 func unquoteDouble(r []rune) string {
@@ -192,24 +173,19 @@ func isDigits(s string) bool {
 	return true
 }
 
-func splitEnv(words []string) (env, rest []string) {
+func withoutEnv(words []string) []string {
 	for len(words) > 0 {
 		w := words[0]
 		eq := strings.IndexByte(w, '=')
 		if eq <= 0 || strings.ContainsAny(w[:eq], "/.-") {
 			break
 		}
-		env = append(env, w)
 		words = words[1:]
 	}
-	return env, words
+	return words
 }
 
-func (p Part) Normalized() string {
-	return strings.Join(p.Words, " ")
-}
-
-func Wildcard(pattern, s string) bool {
+func wildcard(pattern, s string) bool {
 	pattern = strings.TrimSpace(pattern)
 	s = strings.TrimSpace(s)
 	px, sx := 0, 0

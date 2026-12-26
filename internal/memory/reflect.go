@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"os"
 	"os/exec"
 	"sort"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"github.com/michelangelogubinelli/waffle/internal/session"
 )
 

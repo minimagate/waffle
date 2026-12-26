@@ -61,7 +61,10 @@ type model struct {
 func Run(eng *turn.Engine, opt Options) (int, []string) {
 	m := newModel(eng, opt)
 	fmt.Print(clearAll)
-	if _, err := tea.NewProgram(m).Run(); err != nil {
+	out := &syncedOutput{File: os.Stdout}
+	_, err := tea.NewProgram(m, tea.WithOutput(out)).Run()
+	out.release()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
 		return 1, nil
 	}

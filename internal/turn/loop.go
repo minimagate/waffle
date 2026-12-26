@@ -242,9 +242,9 @@ func (r *runner) runCalls(ctx context.Context, calls []model.Block) ([]model.Blo
 			r.e.totalDenied++
 			total := r.e.totalDenied
 			r.e.mu.Unlock()
-			if r.denied >= MaxConsecutiveDenials {
+			if r.denied >= maxConsecutiveDenials {
 				stop = fmt.Sprintf("the guard blocked %d calls in a row, so waffle stopped to hand over to you", r.denied)
-			} else if total >= MaxTotalDenials {
+			} else if total >= maxTotalDenials {
 				stop = fmt.Sprintf("the guard has blocked %d calls in this session, so waffle stopped to hand over to you", total)
 			}
 		case ran:

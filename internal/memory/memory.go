@@ -4,18 +4,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/michelangelogubinelli/waffle/internal/prompt"
 )
 
 const (
-	NoteLimit    = 40
-	JournalLimit = 30
+	noteLimit    = 40
+	journalLimit = 30
 	shownEntries = 3
 )
 
@@ -71,9 +72,7 @@ func (m *Memory) Notes(scope string) []string {
 
 func clean(note string) string { return strings.Join(strings.Fields(note), " ") }
 
-func Display(note string) string { return stripDate(note) }
-
-func stripDate(n string) string {
+func Undated(n string) string {
 	if i := strings.LastIndex(n, " ("); i > 0 && strings.HasSuffix(n, ")") {
 		return n[:i]
 	}
@@ -96,7 +95,7 @@ func (m *Memory) Remember(scope, note string) (int, error) {
 
 func has(notes []string, note string) bool {
 	for _, n := range notes {
-		if strings.EqualFold(stripDate(n), note) {
+		if strings.EqualFold(Undated(n), note) {
 			return true
 		}
 	}
@@ -121,7 +120,7 @@ func (m *Memory) Forget(scope, text string) (int, error) {
 		}
 	}
 	for _, n := range hits {
-		if strings.EqualFold(stripDate(n), text) {
+		if strings.EqualFold(Undated(n), text) {
 			hits, keep = []string{n}, without(notes, n)
 			break
 		}
@@ -150,8 +149,8 @@ func (m *Memory) saveNotes(scope string, notes []string) error {
 	if err != nil {
 		return err
 	}
-	if len(notes) > NoteLimit {
-		notes = notes[len(notes)-NoteLimit:]
+	if len(notes) > noteLimit {
+		notes = notes[len(notes)-noteLimit:]
 	}
 	title := "What Waffle remembers about you"
 	if scope == "project" {
@@ -231,8 +230,8 @@ func (m *Memory) Record(e Entry) error {
 		}
 	}
 	list = append(list, e)
-	if len(list) > JournalLimit {
-		list = list[len(list)-JournalLimit:]
+	if len(list) > journalLimit {
+		list = list[len(list)-journalLimit:]
 	}
 	var sb strings.Builder
 	sb.WriteString("# Sessions in " + m.project + "\n")

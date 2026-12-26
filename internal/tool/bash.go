@@ -12,6 +12,13 @@ import (
 	"time"
 )
 
+type BackgroundDone struct {
+	ID      string
+	Command string
+	Output  string
+	Code    int
+}
+
 type BashTool struct{}
 
 func (BashTool) Name() string   { return "bash" }
@@ -20,7 +27,7 @@ func (BashTool) Description() string {
 	return "Run a shell command in bash. Each call is a fresh shell; the working directory carries over between calls. Default timeout 120s, at most 600s. Set background true for long-running work such as servers or long builds: output goes to a file you can read, and you are told when it finishes. Prefer the read, grep, glob and edit tools over cat, grep, find and sed."
 }
 func (BashTool) Schema() json.RawMessage {
-	return Schema(`"command":{"type":"string"},"timeout":{"type":"integer","description":"Seconds"},"background":{"type":"boolean"},"description":{"type":"string","description":"What it does, in a few words"}`, "command")
+	return schema(`"command":{"type":"string"},"timeout":{"type":"integer","description":"Seconds"},"background":{"type":"boolean"},"description":{"type":"string","description":"What it does, in a few words"}`, "command")
 }
 
 func (BashTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
@@ -53,7 +60,7 @@ func (BashTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	script := `trap 'pwd -P > "$WAFFLE_PWD_FILE" 2>/dev/null' EXIT; ` + in.Command
 	cmd := exec.Command("bash", "-c", script)
 	cmd.Dir = env.Cwd()
-	cmd.Env = append(os.Environ(), "WAFFLE=1", "GIT_PAGER=cat", "PAGER=cat", "TERM=dumb", "NO_COLOR=1", "WAFFLE_PWD_FILE="+pwdFile.Name())
+	cmd.Env = append(shellEnv(), "WAFFLE_PWD_FILE="+pwdFile.Name())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var buf capped
 	cmd.Stdout = &buf
@@ -104,12 +111,16 @@ func (BashTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	return Result{Content: Clip(out)}
 }
 
+func shellEnv() []string {
+	return append(os.Environ(), "WAFFLE=1", "GIT_PAGER=cat", "PAGER=cat", "TERM=dumb", "NO_COLOR=1")
+}
+
 func runBackground(env *Env, command string) Result {
 	env.mu.Lock()
 	env.bgCount++
 	id := fmt.Sprintf("bg%d", env.bgCount)
 	env.mu.Unlock()
-	dir := filepath.Join(env.DataDir, "background")
+	dir := filepath.Join(env.SessionDir, "background")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Errorf("%v", err)
 	}
@@ -121,7 +132,7 @@ func runBackground(env *Env, command string) Result {
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.Command("bash", "-c", command)
 	cmd.Dir = env.Cwd()
-	cmd.Env = append(os.Environ(), "WAFFLE=1", "GIT_PAGER=cat", "PAGER=cat", "TERM=dumb", "NO_COLOR=1")
+	cmd.Env = shellEnv()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout = f
 	cmd.Stderr = f

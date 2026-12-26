@@ -56,7 +56,7 @@ func (m *model) memoryPage(v memoryView) block {
 		display := func(notes []string) []string {
 			out := make([]string, len(notes))
 			for i, n := range notes {
-				out[i] = memory.Display(n)
+				out[i] = memory.Undated(n)
 			}
 			return out
 		}

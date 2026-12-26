@@ -26,10 +26,8 @@ func (ReadTool) Description() string {
 	return "Read a file. Returns numbered lines. Use offset and limit (in lines) for large files. Images (png, jpg, gif, webp) are returned as images. Directories are listed."
 }
 func (ReadTool) Schema() json.RawMessage {
-	return Schema(`"path":{"type":"string","description":"Absolute or relative path"},"offset":{"type":"integer","description":"First line, 1-based"},"limit":{"type":"integer","description":"Number of lines"}`, "path")
+	return schema(`"path":{"type":"string","description":"Absolute or relative path"},"offset":{"type":"integer","description":"First line, 1-based"},"limit":{"type":"integer","description":"Number of lines"}`, "path")
 }
-
-var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
 func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	var in struct {
@@ -58,12 +56,12 @@ func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 			}
 			sb.WriteString(name + "\n")
 		}
-		return Result{Content: Clip(sb.String()), Path: path}
+		return Result{Content: Clip(sb.String())}
 	}
 	if !st.Mode().IsRegular() {
 		return Errorf("%s is not a regular file", path)
 	}
-	if mt, ok := imageTypes[strings.ToLower(filepath.Ext(path))]; ok {
+	if mt := model.ImageType(path); mt != "" {
 		if st.Size() > maxImage {
 			return Errorf("%s is too large to view (%d bytes)", path, st.Size())
 		}
@@ -72,7 +70,7 @@ func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 			return Errorf("%v", err)
 		}
 		env.MarkRead(path)
-		return Result{Content: fmt.Sprintf("Image %s (%d bytes)", path, len(b)), Path: path,
+		return Result{Content: fmt.Sprintf("Image %s (%d bytes)", path, len(b)),
 			Image: &model.Block{Type: model.Image, MediaType: mt, Data: base64.StdEncoding.EncodeToString(b), Path: path}}
 	}
 	if st.Size() > maxWhole {
@@ -85,7 +83,7 @@ func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	}
 	env.MarkRead(path)
 	if bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
-		return Result{Content: fmt.Sprintf("%s is a binary file (%d bytes)", path, len(b)), Path: path}
+		return Result{Content: fmt.Sprintf("%s is a binary file (%d bytes)", path, len(b))}
 	}
 	lines := strings.Split(string(b), "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
@@ -100,7 +98,7 @@ func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		limit = 2000
 	}
 	if len(lines) == 0 {
-		return Result{Content: "(empty file)", Path: path}
+		return Result{Content: "(empty file)"}
 	}
 	if start > len(lines) {
 		return Errorf("offset %d is past the end (%d lines)", start, len(lines))
@@ -117,7 +115,7 @@ func (ReadTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	if end < len(lines) {
 		fmt.Fprintf(&sb, "\n(%d more lines; read with offset %d)", len(lines)-end, end+1)
 	}
-	return Result{Content: Clip(sb.String()), Path: path}
+	return Result{Content: Clip(sb.String())}
 }
 
 const (
@@ -134,7 +132,7 @@ func readLines(path string, offset, limit int) Result {
 	head := make([]byte, 8000)
 	n, _ := io.ReadFull(f, head)
 	if bytes.IndexByte(head[:n], 0) >= 0 {
-		return Result{Content: fmt.Sprintf("%s is a binary file", path), Path: path}
+		return Result{Content: fmt.Sprintf("%s is a binary file", path)}
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return Errorf("%v", err)
@@ -170,7 +168,7 @@ func readLines(path string, offset, limit int) Result {
 	if sb.Len() == 0 {
 		return Errorf("offset %d is past the end (%d lines)", start, line)
 	}
-	return Result{Content: Clip(sb.String()), Path: path}
+	return Result{Content: Clip(sb.String())}
 }
 
 type WriteTool struct{}
@@ -181,7 +179,7 @@ func (WriteTool) Description() string {
 	return "Create or overwrite a file with the given content. An existing file must be read first."
 }
 func (WriteTool) Schema() json.RawMessage {
-	return Schema(`"path":{"type":"string"},"content":{"type":"string"}`, "path", "content")
+	return schema(`"path":{"type":"string"},"content":{"type":"string"}`, "path", "content")
 }
 
 func (WriteTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
@@ -214,7 +212,7 @@ func (WriteTool) Run(ctx context.Context, env *Env, input json.RawMessage) Resul
 	if old != nil {
 		verb = "Wrote"
 	}
-	return Result{Content: fmt.Sprintf("%s %s (%d lines)", verb, path, n), Path: path, Diff: Diff(string(old), in.Content)}
+	return Result{Content: fmt.Sprintf("%s %s (%d lines)", verb, path, n), Diff: diff(string(old), in.Content)}
 }
 
 type EditTool struct{}
@@ -225,7 +223,7 @@ func (EditTool) Description() string {
 	return "Replace an exact string in a file. old_string must appear exactly once unless replace_all is true; include enough surrounding lines to make it unique. Read the file first."
 }
 func (EditTool) Schema() json.RawMessage {
-	return Schema(`"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"}`, "path", "old_string", "new_string")
+	return schema(`"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"}`, "path", "old_string", "new_string")
 }
 
 func (EditTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
@@ -275,7 +273,7 @@ func (EditTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		return Errorf("%v", err)
 	}
 	env.MarkRead(path)
-	return Result{Content: fmt.Sprintf("Edited %s (%d replacement%s)", path, n, plural(n)), Path: path, Diff: Diff(s, out)}
+	return Result{Content: fmt.Sprintf("Edited %s (%d replacement%s)", path, n, plural(n)), Diff: diff(s, out)}
 }
 
 func plural(n int) string {
@@ -285,7 +283,7 @@ func plural(n int) string {
 	return "s"
 }
 
-var skipDirs = map[string]bool{".git": true, "node_modules": true, ".hg": true, "vendor": false, ".venv": true, "__pycache__": true, ".next": true, "dist": false}
+var skipDirs = map[string]bool{".git": true, "node_modules": true, ".hg": true, ".venv": true, "__pycache__": true, ".next": true}
 
 type GlobTool struct{}
 
@@ -295,7 +293,7 @@ func (GlobTool) Description() string {
 	return "Find files by glob pattern, such as **/*.go or src/**/*_test.ts. Newest first. Skips .git and node_modules."
 }
 func (GlobTool) Schema() json.RawMessage {
-	return Schema(`"pattern":{"type":"string"},"path":{"type":"string","description":"Directory to search, default the working directory"}`, "pattern")
+	return schema(`"pattern":{"type":"string"},"path":{"type":"string","description":"Directory to search, default the working directory"}`, "pattern")
 }
 
 func (GlobTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
@@ -336,7 +334,7 @@ func (GlobTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
-		if Match(pat, filepath.ToSlash(rel)) {
+		if match(pat, filepath.ToSlash(rel)) {
 			info, err := d.Info()
 			if err == nil {
 				hits = append(hits, hit{p, info.ModTime().UnixNano()})
@@ -362,7 +360,7 @@ func (GlobTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	return Result{Content: sb.String()}
 }
 
-func Match(pattern, path string) bool {
+func match(pattern, path string) bool {
 	for _, alt := range expandBraces(pattern) {
 		if matchParts(strings.Split(alt, "/"), strings.Split(path, "/")) {
 			return true
@@ -415,7 +413,7 @@ func (GrepTool) Description() string {
 	return "Search file contents with a regular expression (ripgrep). Returns matching lines with paths and line numbers. Use glob to filter files, such as *.go."
 }
 func (GrepTool) Schema() json.RawMessage {
-	return Schema(`"pattern":{"type":"string"},"path":{"type":"string"},"glob":{"type":"string"},"ignore_case":{"type":"boolean"},"context":{"type":"integer","description":"Lines of context around each match"},"files_only":{"type":"boolean","description":"Only list matching files"}`, "pattern")
+	return schema(`"pattern":{"type":"string"},"path":{"type":"string"},"glob":{"type":"string"},"ignore_case":{"type":"boolean"},"context":{"type":"integer","description":"Lines of context around each match"},"files_only":{"type":"boolean","description":"Only list matching files"}`, "pattern")
 }
 
 func (GrepTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {

@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"path/filepath"
 	"strings"
 
 	"github.com/michelangelogubinelli/waffle/internal/client"
 	"github.com/michelangelogubinelli/waffle/internal/model"
+	"github.com/michelangelogubinelli/waffle/internal/prompt"
 	"github.com/michelangelogubinelli/waffle/internal/session"
 	"github.com/michelangelogubinelli/waffle/internal/tool"
 )

@@ -43,23 +43,6 @@ func (mn *menu) view(th theme, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-var commandHints = map[string]string{
-	"/model":   "switch between butter, caramel and maple",
-	"/compact": "summarize the session to free context",
-	"/tree":    "go back to an earlier message; the old branch stays",
-	"/fork":    "copy the session up to a message into a new one",
-	"/rewind":  "undo the last turn's file changes",
-	"/resume":  "open an earlier session in this directory",
-	"/new":     "start a fresh session",
-	"/waffle":  "set this repo up: .waffle/ and a WAFFLE.md written from the code",
-	"/copy":    "copy the last reply to the clipboard",
-	"/memory":  "what Waffle remembers about you and this repo",
-	"/tools":   "every tool, with MCP servers and their state",
-	"/trust":   "show this repo's trust list",
-	"/help":    "keys and commands",
-	"/exit":    "quit",
-}
-
 func lastWord(s string) string {
 	i := strings.LastIndexAny(s, " \n\t")
 	return s[i+1:]
@@ -76,12 +59,12 @@ func (m *model) updateMenu() {
 	switch {
 	case strings.HasPrefix(v, "/") && !strings.ContainsAny(v, " \n"):
 		for _, c := range client.Commands {
-			if strings.HasPrefix(c, v) {
-				items = append(items, menuItem{label: c, insert: c, hint: commandHints[c]})
+			if strings.HasPrefix(c.Name, v) {
+				items = append(items, menuItem{label: c.Name, insert: c.Name, hint: c.Help})
 			}
 		}
 		for _, c := range m.eng.Commands() {
-			if strings.HasPrefix("/"+c.Name, v) && commandHints["/"+c.Name] == "" {
+			if strings.HasPrefix("/"+c.Name, v) && !client.IsCommand("/"+c.Name) {
 				items = append(items, menuItem{label: "/" + c.Name, insert: "/" + c.Name, hint: c.Description})
 			}
 		}
