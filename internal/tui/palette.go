@@ -31,8 +31,8 @@ var darkPalette = palette{
 		keyword: "#6589f7", operator: "#76a2f2",
 		kind: "#5a9ff0", escape: "#ffc95c",
 		function: "#ffbe3d", attr: "#ffa641", builtin: "#ff8c45",
-		str: "#e2703a", doc: "#d08a55", variable: "#ec9a5c",
-		decorator: "#f5a524", number: "#f5a524",
+		str: "#d06b3d", doc: "#b98258", variable: "#d9875a",
+		decorator: "#e5564d", number: "#e5564d",
 	},
 }
 
@@ -48,8 +48,8 @@ var lightPalette = palette{
 		keyword: "#1f4fc0", operator: "#2a62b5",
 		kind: "#1a5fa8", escape: "#8f6400",
 		function: "#aa6a01", attr: "#a75a00", builtin: "#aa4803",
-		str: "#a8400e", doc: "#8a5a30", variable: "#9c4a14",
-		decorator: "#9a5200", number: "#9a5200",
+		str: "#93401a", doc: "#7d5636", variable: "#8a4a22",
+		decorator: "#a3221f", number: "#a3221f",
 	},
 }
 
