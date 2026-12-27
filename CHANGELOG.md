@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 2.0.2
+
+Success and added lines turn from blue-teal to a jade green: `#40ce98` for added text on `#084632`, and `#2aa97b` for success. The light theme follows with `#007551`, `#c9edda` and `#037e58`.
+
 ## 2.0.1
 
 - With the judge off, shell commands that reach Waffle's settings, credentials or trust by a relative path from inside `~/.waffle`, such as `../../../sett*` from the scratchpad, are denied; each path is resolved against the folder the command runs in.
