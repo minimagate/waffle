@@ -32,8 +32,8 @@ type Memory struct {
 	project string
 }
 
-func New(dataDir, project string) *Memory {
-	return &Memory{dir: filepath.Join(dataDir, "memory"), project: project}
+func New(home, project string) *Memory {
+	return &Memory{dir: filepath.Join(home, "memory"), project: project}
 }
 
 func (m *Memory) Dir() string { return m.dir }

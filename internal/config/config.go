@@ -143,7 +143,9 @@ func Expand(p string) string {
 
 func Dir() string {
 	if x := os.Getenv("WAFFLE_HOME"); x != "" {
-		return x
+		if abs, err := filepath.Abs(Expand(x)); err == nil {
+			return abs
+		}
 	}
 	return filepath.Join(Home(), ".waffle")
 }
@@ -154,7 +156,7 @@ func HooksPath() string { return filepath.Join(Dir(), "hooks.json") }
 
 func CacheDir() string { return filepath.Join(Dir(), "cache") }
 
-func RepoPath(repoRoot string) string {
+func repoPath(repoRoot string) string {
 	return filepath.Join(repoRoot, ".waffle", "config.toml")
 }
 
@@ -191,7 +193,7 @@ func Load(repoRoot string) (Config, error) {
 		}
 	}
 	if repoRoot != "" {
-		path := RepoPath(repoRoot)
+		path := repoPath(repoRoot)
 		var repo Config
 		md, err := toml.DecodeFile(path, &repo)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -18,7 +18,7 @@
 
 **Exec**:
 - Non-bash exec tools (MCP tools and `memory`) are judged in plan mode; in auto mode they are allowed when trusted or listed in `guard.allow`, otherwise judged.
-- A shell command is blocked when it is longer than 6000 characters, matches a `guard.deny` pattern, or mentions Waffle's config or trust files. Otherwise in auto mode it is allowed when trusted, and judged in every other case (and always judged in plan mode). There is no list of safe commands to slip past.
+- A shell command is blocked when it is longer than 6000 characters, matches a `guard.deny` pattern, or reaches Waffle's own files: it names `~/.waffle` itself, mentions `config.toml`, `hooks.json` or `trust/` there (with `~`, `$HOME`, doubled slashes, quotes or the target of a symlink), or names one of them from a folder that leads to it. Otherwise in auto mode it is allowed when trusted, and judged in every other case (and always judged in plan mode). There is no list of safe commands to slip past.
 
 Code can only block. Every allow beyond the plain rules comes from the user (trust, `guard.allow`) or from the judge.
 

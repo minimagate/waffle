@@ -18,13 +18,13 @@
 | `SessionStart` | Before the main prompt is built | `startup`, or `resume` for a session with messages |
 | `PreToolUse` | After the guard allowed a call, before it runs | The tool's name |
 | `PostToolUse` | After a call ran | The tool's name |
-| `Stop` | When a reply has no tool calls | Nothing |
+| `Stop` | When a reply has no tool calls | Nothing: a matcher is ignored |
 
-A matcher is a regular expression that must match the whole name; empty or `*` matches everything. Tool names match both as Waffle has them (`bash`, `edit`) and as Claude Code has them (`Bash`, `Edit`, `Write`, `Read`, `WebFetch`, `TodoWrite`, `Agent`). Other events and handlers that are not `command` are reported as warnings and skipped.
+A matcher is a regular expression that must match the whole name; empty or `*` matches everything. Tool names match both as Waffle has them (`bash`, `edit`) and as Claude Code has them (`Bash`, `Edit`, `Write`, `Read`, `WebFetch`, `TodoWrite`, `Agent`). Other events and handler types are for other harnesses: Waffle skips them without a word, so one file can serve them all.
 
 ## Running
 
-Each hook runs `sh -c` in the session's working directory, in its own process group, 60 seconds by default (`timeout`, in seconds). The event arrives as JSON on stdin: `hook_event_name`, `session_id`, `transcript_path`, `cwd`, and by event `source`, `tool_name`, `tool_input` (with `file_path` beside `path`), `tool_response`, `tool_failed`, `last_assistant_message`, `stop_hook_active` and `agent` for a subagent's call. `WAFFLE_EVENT`, `WAFFLE_TOOL`, `WAFFLE_PATH` and `WAFFLE_SESSION` are set too. Output is capped at 20,000 characters, and stopping the turn kills the hook.
+Each hook runs `sh -c` in the session's working directory, in its own process group, 60 seconds by default (`timeout`, in seconds). The event arrives as JSON on stdin: `hook_event_name`, `session_id`, `transcript_path`, `cwd`, and by event `source`, `tool_name` (the standard name, such as `Bash` or `Edit`, for built-in tools), `tool_input` (with `file_path` beside `path`), `tool_response`, `tool_failed`, `last_assistant_message`, `stop_hook_active` and `agent` for a subagent's call. `WAFFLE_EVENT`, `WAFFLE_TOOL` (Waffle's own tool name), `WAFFLE_PATH` and `WAFFLE_SESSION` are set too. Output is capped at 20,000 characters, and stopping the turn kills the hook.
 
 ## What the result means
 

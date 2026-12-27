@@ -56,6 +56,13 @@ func DetectRepo(cwd string) Repo {
 	return r
 }
 
+func (r Repo) Checkout() string {
+	if r.Git {
+		return r.Root
+	}
+	return ""
+}
+
 type Doc struct {
 	File string
 	Text string
@@ -76,7 +83,6 @@ func (k *Knowledge) RepoInstructions() string {
 }
 
 type Knowledge struct {
-	Root     string
 	Repo     Repo
 	Global   Doc
 	RepoDoc  Doc
@@ -221,14 +227,14 @@ func scan(dir, scope string, out *[]Skill) {
 }
 
 func Load(root string, repo Repo) *Knowledge {
-	k := &Knowledge{Root: root, Repo: repo, skills: map[string]Skill{}, commands: loadCommands(root, repo.Root)}
+	k := &Knowledge{Repo: repo, skills: map[string]Skill{}, commands: loadCommands(root, repo.Checkout())}
 	k.Global = readDoc(root, instructionFiles[:2])
-	k.RepoDoc = readDoc(repo.Root, instructionFiles)
+	k.RepoDoc = readDoc(repo.Checkout(), instructionFiles)
 	var found []Skill
 	if root != "" {
 		scan(filepath.Join(root, "skills"), "global", &found)
 	}
-	if dir := RepoDir(repo.Root); dir != "" {
+	if dir := RepoDir(repo.Checkout()); dir != "" {
 		scan(filepath.Join(dir, "skills"), "repo", &found)
 	}
 	for _, s := range found {

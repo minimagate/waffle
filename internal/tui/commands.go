@@ -247,7 +247,7 @@ func (m *model) pickTree(fork bool) {
 }
 
 func (m *model) pickSession() {
-	list, err := session.List(m.opt.DataDir, m.opt.Cwd)
+	list, err := session.List(m.opt.Home, m.opt.Cwd)
 	if err != nil || len(list) == 0 {
 		m.print(m.noteBlock("no earlier sessions here"))
 		return

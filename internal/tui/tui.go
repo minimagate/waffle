@@ -21,7 +21,7 @@ type Options struct {
 	Version  string
 	Cwd      string
 	Resumed  bool
-	DataDir  string
+	Home     string
 	Prefill  string
 	Thinking int
 	Recap    time.Duration
@@ -96,8 +96,8 @@ func newModel(eng *turn.Engine, opt Options) *model {
 		height:  24,
 		focused: true,
 		input:   newInput(),
-		saying:  newSaying(opt.DataDir),
-		history: loadHistory(opt.DataDir),
+		saying:  newSaying(opt.Home),
+		history: loadHistory(opt.Home),
 		files:   fileIndex{root: eng.Repo().Root, cwd: opt.Cwd},
 		live:    liveTurn{tools: map[string]*client.Call{}, agents: map[string]*liveAgent{}},
 		sent:    map[string][]string{},

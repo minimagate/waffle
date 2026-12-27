@@ -15,6 +15,12 @@ func TestLoadMergesAndWarns(t *testing.T) {
 		t.Fatalf("paths %s %s %s", Dir(), Path(), HooksPath())
 	}
 
+	t.Setenv("WAFFLE_HOME", "~/w")
+	if Dir() != filepath.Join(home, "w") {
+		t.Fatalf("WAFFLE_HOME ~/w gave %s", Dir())
+	}
+	t.Setenv("WAFFLE_HOME", "")
+
 	gpath := Path()
 	if err := os.MkdirAll(filepath.Dir(gpath), 0o755); err != nil {
 		t.Fatal(err)
@@ -36,7 +42,7 @@ recap = 0
 	}
 
 	repo := filepath.Join(home, "repo")
-	rpath := RepoPath(repo)
+	rpath := repoPath(repo)
 	if err := os.MkdirAll(filepath.Dir(rpath), 0o755); err != nil {
 		t.Fatal(err)
 	}

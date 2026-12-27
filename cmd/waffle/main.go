@@ -57,6 +57,9 @@ func run() int {
 	if *reflect != "" {
 		return reflectSessions(*reflect)
 	}
+	if *setup != "" {
+		return setUp(*setup)
+	}
 	if *prompt == "" && flag.NArg() > 0 {
 		*prompt = strings.Join(flag.Args(), " ")
 	}
@@ -79,13 +82,10 @@ func run() int {
 		return 2
 	}
 	repo := knowledge.DetectRepo(cwd)
-	cfg, err := config.Load(repo.Root)
+	cfg, err := config.Load(repo.Checkout())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
 		return 2
-	}
-	if *setup != "" {
-		return setUp(*setup, cfg)
 	}
 	ctx := context.Background()
 	var sess *session.Session
@@ -183,7 +183,7 @@ func run() int {
 		remember(eng.Memory(), sess)
 		return code
 	}
-	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.Dir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines(), Recap: cfg.UI.RecapAfter(), Resume: resumeToken, Pick: pick})
+	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, Home: filepath.Clean(config.Dir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines(), Recap: cfg.UI.RecapAfter(), Resume: resumeToken, Pick: pick})
 	eng.Close()
 	remember(eng.Memory(), sess)
 	if next == nil {

@@ -8,7 +8,9 @@ Waffle keeps everything in one folder, `~/.waffle`, the way Claude Code keeps `~
 
 A repository keeps `AGENTS.md` at its root and its skills, agents and commands in `.agents/`, the folder other harnesses read too. Its guard rules are back in `.waffle/config.toml`.
 
-There is no migration: `~/.config/waffle`, `~/.local/share/waffle`, `~/.cache/waffle`, `~/.agents` and the `agents` key are no longer read, and `WAFFLE_DATA` and the `XDG_*` variables no longer move anything. `/waffle` now only asks the agent to write `AGENTS.md`; it no longer creates empty folders or a config.
+Outside a git repository Waffle reads only its own folder. The guard blocks any shell command that names `~/.waffle` itself or reaches `config.toml`, `hooks.json` or `trust/`, in any spelling or through a symlink. Hooks get the standard `tool_name` (`Bash`, `Edit`), `Stop` hooks ignore matchers, and events or handler types Waffle does not run are skipped silently, so one `hooks.json` can serve every harness.
+
+There is no migration. `~/.config/waffle`, `~/.local/share/waffle`, `~/.cache/waffle`, the `~/.agents` folder from 1.1.0 and a repository's `.agents/waffle.toml` are no longer read: move settings to `~/.waffle/config.toml` and a repository's guard rules to `.waffle/config.toml`. The `agents` key and 1.1.0's warnings about moved keys are gone, so old keys show as unknown. `WAFFLE_DATA` and the `XDG_*` variables no longer move anything. `/waffle` now only asks the agent to write `AGENTS.md`; it no longer creates empty folders or a config.
 
 ## 1.1.0
 

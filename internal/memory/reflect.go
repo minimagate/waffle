@@ -169,8 +169,8 @@ func Spawn(sessionID string) error {
 	return cmd.Process.Release()
 }
 
-func (m *Memory) Pending(dataDir, cwd string, idle time.Duration) []string {
-	list, err := session.List(dataDir, cwd)
+func (m *Memory) Pending(home, cwd string, idle time.Duration) []string {
+	list, err := session.List(home, cwd)
 	if err != nil {
 		return nil
 	}
@@ -185,7 +185,7 @@ func (m *Memory) Pending(dataDir, cwd string, idle time.Duration) []string {
 			continue
 		}
 		if prev, done := state[s.ID]; done {
-			loaded, err := session.Load(dataDir, s.ID)
+			loaded, err := session.Load(home, s.ID)
 			if err != nil || loaded.Leaf() == prev {
 				continue
 			}

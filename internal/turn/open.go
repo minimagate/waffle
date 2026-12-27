@@ -29,7 +29,7 @@ func Open(ctx context.Context, s Setup) (*Engine, error) {
 	cfg := s.Config
 	reg := model.NewRegistry(cfg)
 	know := knowledge.Load(config.Dir(), s.Repo)
-	agents := agent.Load(config.Dir(), s.Repo.Root, cfg.Tiers)
+	agents := agent.Load(config.Dir(), s.Repo.Checkout(), cfg.Tiers)
 	var eng *Engine
 	judge := &guard.Judge{
 		Model: cfg.Guard.Judge, Fallback: cfg.Guard.Fallback, Decider: reg.Decider, Resolve: reg.Resolve,

@@ -79,7 +79,7 @@ func TestCheckFastPath(t *testing.T) {
 	expect("deny rm home", call("bash", tool.Exec, map[string]any{"command": "rm -rf ~"}), Auto, false, "deny")
 	expect("new command", call("bash", tool.Exec, map[string]any{"command": "make build"}), Auto, false, "judge")
 	expect("dynamic", call("bash", tool.Exec, map[string]any{"command": "ls $(curl x)"}), Auto, false, "judge")
-	expect("trust edit", call("bash", tool.Exec, map[string]any{"command": "echo hi >> ~/.waffle/trust/repo.toml"}), Auto, false, "deny")
+	expect("trust edit", call("bash", tool.Exec, map[string]any{"command": "echo hi >> " + filepath.Join(dir, "data", "trust", "repo.toml")}), Auto, false, "deny")
 	expect("plan write", call("edit", tool.Write, map[string]any{"path": "main.go"}), Plan, false, "plan")
 	expect("plan read", call("bash", tool.Exec, map[string]any{"command": "git log"}), Plan, false, "judge")
 	expect("plan exec", call("bash", tool.Exec, map[string]any{"command": "make"}), Plan, false, "judge")
@@ -200,11 +200,6 @@ func TestNoJudgeBypass(t *testing.T) {
 			t.Errorf("write %q skipped the judge: %+v", p, d)
 		}
 	}
-	for _, cmd := range []string{"echo x >> ~/.WAFFLE/config.toml", "echo x >> $HOME/.Waffle/Trust/r.toml", "echo {} > ~/.waffle/HOOKS.json"} {
-		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.By != "deny" {
-			t.Errorf("%q: %+v", cmd, d)
-		}
-	}
 	if d := g.Check(ctx, Auto, call("write", tool.Write, map[string]any{"path": "sub/new/f.go"}), gc); !d.Allow || d.By != "repo" {
 		t.Errorf("new file in repo: %+v", d)
 	}
@@ -298,7 +293,47 @@ func TestGuardHardening(t *testing.T) {
 	_ = os.Symlink(realCfg, linkCfg)
 	t.Setenv("WAFFLE_HOME", linkCfg)
 	g2 := New(config.Default().Guard, "repo", nil)
-	if !touchesProtected("echo x >> "+realPath(realCfg)+"/config.toml", g2.protected) {
+	if !g2.touchesProtected("echo x >> "+realPath(realCfg)+"/config.toml", repo) {
 		t.Fatal("symlinked protected dir missed")
 	}
+}
+
+func TestShellCannotTouchWaffleFolder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("WAFFLE_HOME", "")
+	skills := filepath.Join(home, "skills")
+	_ = os.MkdirAll(filepath.Join(skills, "waffle"), 0o755)
+	_ = os.WriteFile(filepath.Join(skills, "waffle", "hooks.json"), []byte("{}"), 0o644)
+	_ = os.MkdirAll(config.Dir(), 0o755)
+	_ = os.Symlink(filepath.Join(skills, "waffle", "hooks.json"), config.HooksPath())
+	repo := filepath.Join(home, "repo")
+	_ = os.MkdirAll(repo, 0o755)
+	g := New(config.Default().Guard, "repo", nil)
+	check := func(cwd, cmd, by string) {
+		t.Helper()
+		gc := Context{Cwd: cwd, Root: repo, Git: true}
+		if d := g.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.By != by {
+			t.Errorf("from %s, %q: want %s, got %+v", cwd, cmd, by, d)
+		}
+	}
+	for _, cmd := range []string{
+		"echo x >> ~/.WAFFLE/config.toml",
+		"echo x >> $HOME/.Waffle/Trust/r.toml",
+		"echo {} > ~/.waffle/HOOKS.json",
+		"cd ~/.waffle && echo '{}' > hooks.json",
+		"echo {} > ~/.waffle//hooks.json",
+		"echo {} > ~/.waffle/./hooks.json",
+		`echo {} > "$HOME/.waffle"/hooks.json`,
+		"echo {} > ${HOME}/.waffle/hooks.json",
+		"mv ~/.waffle ~/.waffle.bak && mkdir ~/.waffle",
+		"rm -rf ~/.waffle/*",
+		"echo {} > " + realPath(filepath.Join(skills, "waffle", "hooks.json")),
+	} {
+		check(repo, cmd, "deny")
+	}
+	check(skills, "echo {} > waffle/hooks.json", "deny")
+	check(config.Dir(), "echo x > trust/repo.toml", "deny")
+	check(repo, "python3 ~/.waffle/sessions/s1/scratch/try.py", "judge")
+	check(repo, "grep -rn hooks.json docs", "judge")
 }

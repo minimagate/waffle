@@ -92,7 +92,7 @@ type Session struct {
 	next    int
 }
 
-func root(dataDir string) string { return filepath.Join(dataDir, "sessions") }
+func root(home string) string { return filepath.Join(home, "sessions") }
 
 func newID() string {
 	b := make([]byte, 3)
@@ -100,8 +100,8 @@ func newID() string {
 	return time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b)
 }
 
-func Create(dataDir string, meta Meta) (*Session, error) {
-	s := &Session{ID: newID(), dir: root(dataDir), Meta: meta, index: map[string]int{}}
+func Create(home string, meta Meta) (*Session, error) {
+	s := &Session{ID: newID(), dir: root(home), Meta: meta, index: map[string]int{}}
 	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -131,8 +131,8 @@ func (s *Session) Path() string { return filepath.Join(s.dir, s.ID+".jsonl") }
 
 func (s *Session) Folder() string { return filepath.Join(s.dir, s.ID) }
 
-func Open(dataDir, id string) (*Session, error) {
-	s, err := Load(dataDir, id)
+func Open(home, id string) (*Session, error) {
+	s, err := Load(home, id)
 	if err != nil {
 		return nil, err
 	}
@@ -148,10 +148,10 @@ func Open(dataDir, id string) (*Session, error) {
 	return s, nil
 }
 
-func Load(dataDir, id string) (*Session, error) {
-	dir := root(dataDir)
+func Load(home, id string) (*Session, error) {
+	dir := root(home)
 	if id == "" || id == "last" {
-		latest, err := Latest(dataDir, "")
+		latest, err := Latest(home, "")
 		if err != nil {
 			return nil, err
 		}
@@ -218,8 +218,8 @@ type Info struct {
 	Time  time.Time
 }
 
-func Latest(dataDir, cwd string) (string, error) {
-	list, err := List(dataDir, cwd)
+func Latest(home, cwd string) (string, error) {
+	list, err := List(home, cwd)
 	if err != nil {
 		return "", err
 	}
@@ -229,8 +229,8 @@ func Latest(dataDir, cwd string) (string, error) {
 	return list[0].ID, nil
 }
 
-func List(dataDir, cwd string) ([]Info, error) {
-	dir := root(dataDir)
+func List(home, cwd string) ([]Info, error) {
+	dir := root(home)
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -637,7 +637,7 @@ func (s *Session) Branch(to string) error {
 	return err
 }
 
-func (s *Session) Fork(dataDir, upTo string) (*Session, error) {
+func (s *Session) Fork(home, upTo string) (*Session, error) {
 	s.mu.Lock()
 	if upTo != "" {
 		if _, ok := s.index[upTo]; !ok {
@@ -648,7 +648,7 @@ func (s *Session) Fork(dataDir, upTo string) (*Session, error) {
 	path := s.pathFrom(upTo)
 	s.mu.Unlock()
 	meta := s.Meta
-	child, err := Create(dataDir, meta)
+	child, err := Create(home, meta)
 	if err != nil {
 		return nil, err
 	}

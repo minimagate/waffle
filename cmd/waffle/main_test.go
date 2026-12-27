@@ -6,11 +6,12 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/minimagate/waffle/internal/hook"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/minimagate/waffle/internal/hook"
 )
 
 func TestBareResumeOpensThePicker(t *testing.T) {

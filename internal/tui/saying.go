@@ -30,12 +30,12 @@ type saying struct {
 	away     time.Duration
 }
 
-func newSaying(dataDir string) saying {
+func newSaying(home string) saying {
 	s := saying{
 		rng:   rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())),
 		south: greetings.Southern(greetings.LocalZone()),
 	}
-	fi, err := os.Stat(filepath.Join(dataDir, "history.jsonl"))
+	fi, err := os.Stat(filepath.Join(home, "history.jsonl"))
 	switch {
 	case err == nil:
 		s.away = time.Since(fi.ModTime())

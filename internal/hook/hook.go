@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -91,37 +90,22 @@ func parse(b []byte, path string) (*Hooks, []string) {
 		return &Hooks{}, []string{fmt.Sprintf("%s: %v", path, err)}
 	}
 	var list []Hook
-	var warnings []string
-	events := make([]string, 0, len(f.Hooks))
-	for ev := range f.Hooks {
-		events = append(events, ev)
-	}
-	sort.Strings(events)
-	for _, ev := range events {
-		for _, group := range f.Hooks[ev] {
+	for _, ev := range []Event{SessionStart, PreToolUse, PostToolUse, Stop} {
+		for _, group := range f.Hooks[string(ev)] {
 			for _, h := range group.Hooks {
-				if h.Type != "command" {
-					warnings = append(warnings, fmt.Sprintf("hook on %s: waffle runs only command hooks, not %q", ev, h.Type))
-					continue
+				if h.Type == "command" {
+					list = append(list, Hook{Event: ev, Matcher: group.Matcher, Command: h.Command, Timeout: h.Timeout})
 				}
-				list = append(list, Hook{Event: Event(ev), Matcher: group.Matcher, Command: h.Command, Timeout: h.Timeout})
 			}
 		}
 	}
-	h, more := New(list)
-	return h, append(warnings, more...)
+	return New(list)
 }
 
 func New(list []Hook) (*Hooks, []string) {
 	h := &Hooks{}
 	var warnings []string
 	for _, c := range list {
-		switch c.Event {
-		case SessionStart, PreToolUse, PostToolUse, Stop:
-		default:
-			warnings = append(warnings, fmt.Sprintf("hook %q: waffle runs only SessionStart, PreToolUse, PostToolUse and Stop hooks, not %s", clip(c.Command, 60), c.Event))
-			continue
-		}
 		if strings.TrimSpace(c.Command) == "" {
 			warnings = append(warnings, fmt.Sprintf("hook on %s: command is empty", c.Event))
 			continue
@@ -152,7 +136,7 @@ func (h *Hooks) Has(ev Event) bool {
 }
 
 func (c Hook) matches(p Payload) bool {
-	if c.match == nil {
+	if c.match == nil || p.Event == Stop {
 		return true
 	}
 	if p.Event == SessionStart {
@@ -281,8 +265,7 @@ func run(ctx context.Context, c Hook, p Payload) (string, string, int, error) {
 		case <-run.Done():
 		}
 	}()
-	p.Args = withFilePath(p.Args)
-	in, _ := json.Marshal(p)
+	in, _ := json.Marshal(standard(p))
 	cmd := exec.CommandContext(run, "sh", "-c", c.Command)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -310,6 +293,12 @@ func run(ctx context.Context, c Hook, p Payload) (string, string, int, error) {
 		return out, errText, exit.ExitCode(), nil
 	}
 	return out, errText, 0, err
+}
+
+func standard(p Payload) Payload {
+	p.Tool = tool.Standard(p.Tool)
+	p.Args = withFilePath(p.Args)
+	return p
 }
 
 func withFilePath(args json.RawMessage) json.RawMessage {
@@ -353,7 +342,7 @@ func (h *Hooks) holds(ev Event, command string) bool {
 	return false
 }
 
-func Add(path string, ev Event, command string, timeout int) (bool, error) {
+func Add(path string, ev Event, command string) (bool, error) {
 	doc := map[string]any{}
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -372,9 +361,6 @@ func Add(path string, ev Event, command string, timeout int) (bool, error) {
 		events = map[string]any{}
 	}
 	handler := map[string]any{"type": "command", "command": command}
-	if timeout > 0 {
-		handler["timeout"] = timeout
-	}
 	groups, _ := events[string(ev)].([]any)
 	events[string(ev)] = append(groups, map[string]any{"hooks": []any{handler}})
 	doc["hooks"] = events

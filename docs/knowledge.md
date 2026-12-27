@@ -4,7 +4,7 @@ Three packages decide what an agent is told. `internal/knowledge` finds instruct
 
 ## The repository
 
-`knowledge.DetectRepo` asks git for the root, the branch and the `origin` remote. The repo's name is its folder, or the main checkout's folder when this is a worktree, so memory and trust are shared across worktrees. Outside git, the current folder is the repo.
+`knowledge.DetectRepo` asks git for the root, the branch and the `origin` remote. The repo's name is its folder, or the main checkout's folder when this is a worktree, so memory and trust are shared across worktrees. Outside git, the current folder names the repo for memory and trust, but none of its files are read: `Repo.Checkout` is empty, so instructions, skills, agents, commands and guard rules come from `~/.waffle` alone.
 
 ## Where knowledge lives
 

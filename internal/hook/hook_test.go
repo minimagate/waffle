@@ -16,10 +16,10 @@ func TestRun(t *testing.T) {
 		{Event: PostToolUse, Command: "exit 0"},
 		{Event: PreToolUse, Command: "echo broken; exit 1"},
 		{Event: SessionStart, Matcher: "startup", Command: `cat | grep -o '"hook_event_name":"SessionStart"'`},
-		{Event: "UserPromptSubmit", Command: "true"},
 		{Event: PreToolUse, Matcher: "[bad", Command: "true"},
+		{Event: Stop, Matcher: "anything", Command: "echo stop >&2; exit 2"},
 	})
-	if len(warn) != 2 {
+	if len(warn) != 1 {
 		t.Fatalf("warnings %v", warn)
 	}
 	dir := t.TempDir()
@@ -40,7 +40,10 @@ func TestRun(t *testing.T) {
 	if out := h.Run(context.Background(), Payload{Event: SessionStart, Cwd: dir, Source: "resume"}); out.Context != "" {
 		t.Fatalf("startup matcher ran on resume: %+v", out)
 	}
-	if h.Has(Stop) || !h.Has(PreToolUse) {
+	if out := h.Run(context.Background(), Payload{Event: Stop, Cwd: dir}); out.Feedback != "stop" {
+		t.Fatalf("Stop must ignore its matcher: %+v", out)
+	}
+	if h.Has(Event("SessionEnd")) || !h.Has(PreToolUse) {
 		t.Fatal("Has is wrong")
 	}
 	var none *Hooks
@@ -52,13 +55,14 @@ func TestRun(t *testing.T) {
 func TestStandardFileAndJSONReplies(t *testing.T) {
 	root := t.TempDir()
 	file := `{"hooks":{
-		"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo '{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"no shell\"}}'"}]}],
+		"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"grep -q '\"tool_name\":\"Bash\"' && echo '{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"no shell\"}}'"}]}],
+		"UserPromptSubmit":[{"hooks":[{"type":"command","command":"true"}]}],
 		"Stop":[{"hooks":[{"type":"command","command":"echo '{\"decision\":\"block\",\"reason\":\"run the tests\"}'"},{"type":"prompt","prompt":"judge it"}]}],
 		"SessionStart":[{"hooks":[{"type":"command","command":"echo '{\"hookSpecificOutput\":{\"additionalContext\":\"peers: none\"}}'"}]}]
 	}}`
 	_ = os.WriteFile(filepath.Join(root, "hooks.json"), []byte(file), 0o644)
 	h, warn := Load(filepath.Join(root, "hooks.json"))
-	if len(warn) != 1 || !strings.Contains(warn[0], `not "prompt"`) {
+	if len(warn) != 0 {
 		t.Fatalf("warnings %v", warn)
 	}
 	dir := t.TempDir()
@@ -82,10 +86,10 @@ func TestStandardFileAndJSONReplies(t *testing.T) {
 func TestAddKeepsTheFileStandard(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hooks.json")
 	_ = os.WriteFile(path, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"peers"}]}]}}`), 0o644)
-	if added, err := Add(path, SessionStart, "rex \"brief\"", 0); !added || err != nil {
+	if added, err := Add(path, SessionStart, "rex \"brief\""); !added || err != nil {
 		t.Fatalf("add: %v %v", added, err)
 	}
-	if added, err := Add(path, SessionStart, "rex \"brief\"", 0); added || err != nil {
+	if added, err := Add(path, SessionStart, "rex \"brief\""); added || err != nil {
 		t.Fatalf("second add: %v %v", added, err)
 	}
 	b, _ := os.ReadFile(path)

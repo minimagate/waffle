@@ -17,7 +17,7 @@ func TestCommands(t *testing.T) {
 	write(filepath.Join(root, "commands", "review.md"), "---\ndescription: Review a change\n---\nReview $ARGUMENTS carefully.")
 	write(filepath.Join(repo, ".agents", "commands", "ship.md"), "Ship it.")
 	write(filepath.Join(repo, ".agents", "commands", "review.md"), "Repo review of $ARGUMENTS.")
-	k := Load(root, Repo{Name: "r", Root: repo})
+	k := Load(root, Repo{Name: "r", Git: true, Root: repo})
 	if got, ok := k.Expand("/review the guard"); !ok || got != "Repo review of the guard." {
 		t.Fatalf("review: %q %v", got, ok)
 	}
@@ -36,7 +36,7 @@ func TestRepoInstructionsAndSetupPrompt(t *testing.T) {
 	repo := t.TempDir()
 	_ = os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("Use make."), 0o644)
 	_ = os.WriteFile(filepath.Join(repo, "CLAUDE.md"), []byte("ignored"), 0o644)
-	k := Load("", Repo{Name: "r", Root: repo})
+	k := Load("", Repo{Name: "r", Git: true, Root: repo})
 	if got := k.RepoInstructions(); !strings.Contains(got, `file="AGENTS.md"`) || strings.Contains(got, "ignored") {
 		t.Fatalf("instructions %s", got)
 	}
@@ -44,7 +44,7 @@ func TestRepoInstructionsAndSetupPrompt(t *testing.T) {
 		t.Fatalf("prompt %s", p)
 	}
 	_ = os.WriteFile(filepath.Join(repo, "WAFFLE.md"), []byte("Waffle notes."), 0o644)
-	k = Load("", Repo{Name: "r", Root: repo})
+	k = Load("", Repo{Name: "r", Git: true, Root: repo})
 	if got := k.RepoInstructions(); !strings.Contains(got, "Waffle notes.") || strings.Contains(got, "Use make.") {
 		t.Fatalf("WAFFLE.md must replace AGENTS.md: %s", got)
 	}
@@ -53,7 +53,7 @@ func TestRepoInstructionsAndSetupPrompt(t *testing.T) {
 	}
 	only := t.TempDir()
 	_ = os.WriteFile(filepath.Join(only, "CLAUDE.md"), []byte("Claude notes."), 0o644)
-	k = Load("", Repo{Name: "r", Root: only})
+	k = Load("", Repo{Name: "r", Git: true, Root: only})
 	if got := k.RepoInstructions(); !strings.Contains(got, "Claude notes.") {
 		t.Fatalf("CLAUDE.md fallback: %s", got)
 	}
@@ -65,11 +65,11 @@ func TestRepoInstructionsAndSetupPrompt(t *testing.T) {
 func TestGlobalInstructionsPreferWaffle(t *testing.T) {
 	root := t.TempDir()
 	_ = os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("Shared."), 0o644)
-	if k := Load(root, Repo{Name: "r", Root: t.TempDir()}); k.Global.Text != "Shared." {
+	if k := Load(root, Repo{Name: "r", Git: true, Root: t.TempDir()}); k.Global.Text != "Shared." {
 		t.Fatalf("global %+v", k.Global)
 	}
 	_ = os.WriteFile(filepath.Join(root, "WAFFLE.md"), []byte("Waffle only."), 0o644)
-	if k := Load(root, Repo{Name: "r", Root: t.TempDir()}); k.Global.Text != "Waffle only." {
+	if k := Load(root, Repo{Name: "r", Git: true, Root: t.TempDir()}); k.Global.Text != "Waffle only." {
 		t.Fatalf("global %+v", k.Global)
 	}
 }
@@ -82,7 +82,7 @@ func TestEverySkillIsListed(t *testing.T) {
 		name := filepath.Base(d)
 		_ = os.WriteFile(filepath.Join(d, "SKILL.md"), []byte("---\nname: "+name+"\ndescription: About "+name+".\n---\nBody."), 0o644)
 	}
-	k := Load(root, Repo{Name: "r", Root: repo})
+	k := Load(root, Repo{Name: "r", Git: true, Root: repo})
 	p := k.MainPrompt(Setting{Agents: []string{"scout: Maps code."}})
 	if !strings.Contains(p, "- how-we-work: About how-we-work.") || !strings.Contains(p, "- deploy: About deploy.") || strings.Contains(p, "mail") || strings.Contains(p, "deep") {
 		t.Fatalf("skills in prompt:\n%s", p)
@@ -99,7 +99,7 @@ func TestRepoSkillShadowsGlobal(t *testing.T) {
 		_ = os.MkdirAll(d, 0o755)
 		_ = os.WriteFile(filepath.Join(d, "SKILL.md"), []byte("---\nname: deliver\ndescription: From "+d+".\n---\nBody."), 0o644)
 	}
-	k := Load(root, Repo{Name: "r", Root: repo})
+	k := Load(root, Repo{Name: "r", Git: true, Root: repo})
 	if s := k.Skills(); len(s) != 1 || s[0].Scope != "repo" || len(k.Warnings) != 1 {
 		t.Fatalf("skills %+v warnings %v", s, k.Warnings)
 	}
@@ -114,7 +114,7 @@ func TestLinkedSkillsAreFound(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(root, "skills"), 0o755)
 	_ = os.Symlink(d, filepath.Join(root, "skills", "deliver"))
 	_ = os.Symlink(filepath.Join(root, "skills"), filepath.Join(root, "skills", "loop"))
-	k := Load(root, Repo{Name: "r", Root: t.TempDir()})
+	k := Load(root, Repo{Name: "r", Git: true, Root: t.TempDir()})
 	if s := k.Skills(); len(s) != 1 || s[0].Name != "deliver" {
 		t.Fatalf("skills %+v", s)
 	}
@@ -139,7 +139,7 @@ func TestFrontmatterAndTopLevelSymlink(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: demo\ndescription: Demo.\n---\nBody."), 0o644)
 	root := t.TempDir()
 	_ = os.Symlink(realDir, filepath.Join(root, "skills"))
-	k := Load(root, Repo{Name: "r", Root: t.TempDir()})
+	k := Load(root, Repo{Name: "r", Git: true, Root: t.TempDir()})
 	if s := k.Skills(); len(s) != 1 || s[0].Name != "demo" {
 		t.Fatalf("top-level symlink skipped: %+v", s)
 	}
@@ -152,8 +152,28 @@ func TestFrontmatterAndTopLevelSymlink(t *testing.T) {
 	}
 	_ = os.MkdirAll(filepath.Join(root, "commands"), 0o755)
 	_ = os.WriteFile(filepath.Join(root, "commands", "ship.md"), []byte("Run $ARGUMENTS"), 0o644)
-	k2 := Load(root, Repo{Name: "r", Root: t.TempDir()})
+	k2 := Load(root, Repo{Name: "r", Git: true, Root: t.TempDir()})
 	if got, ok := k2.Expand("/ship\tfast"); !ok || got != "Run fast" {
 		t.Fatalf("tab expand: %q %v", got, ok)
+	}
+}
+
+func TestOutsideGitReadsNoRepoFiles(t *testing.T) {
+	home := t.TempDir()
+	waffle := filepath.Join(home, ".waffle")
+	for _, d := range []string{filepath.Join(waffle, "skills", "deliver"), filepath.Join(home, ".agents", "skills", "deliver")} {
+		_ = os.MkdirAll(d, 0o755)
+		_ = os.WriteFile(filepath.Join(d, "SKILL.md"), []byte("---\nname: deliver\ndescription: Ship work.\n---\nBody."), 0o644)
+	}
+	_ = os.WriteFile(filepath.Join(waffle, "AGENTS.md"), []byte("Global rules."), 0o644)
+	_ = os.WriteFile(filepath.Join(home, "AGENTS.md"), []byte("Home notes."), 0o644)
+	for _, cwd := range []string{home, waffle} {
+		k := Load(waffle, DetectRepo(cwd))
+		if len(k.Warnings) != 0 || k.RepoDoc.Text != "" || k.Global.Text != "Global rules." {
+			t.Fatalf("from %s: warnings %v, repo doc %q", cwd, k.Warnings, k.RepoDoc.Text)
+		}
+		if s := k.Skills(); len(s) != 1 || s[0].Scope != "global" {
+			t.Fatalf("from %s: skills %+v", cwd, s)
+		}
 	}
 }

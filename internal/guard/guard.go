@@ -86,6 +86,7 @@ type Guard struct {
 	judge     *Judge
 	Warnings  []string
 	protected []string
+	homes     []string
 }
 
 const maxCommand = 6000
@@ -106,11 +107,9 @@ func New(cfg config.Guard, repo string, judge *Judge) *Guard {
 	g.trustPath = filepath.Join(config.Dir(), "trust", repo+".toml")
 	g.trust = g.loadTrust()
 	for _, pr := range []string{config.Path(), config.HooksPath(), filepath.Join(config.Dir(), "trust")} {
-		g.protected = append(g.protected, pr)
-		if rp := realPath(pr); rp != pr && !slices.Contains(g.protected, rp) {
-			g.protected = append(g.protected, rp)
-		}
+		g.protected = withReal(g.protected, pr)
 	}
+	g.homes = withReal(nil, config.Dir())
 	return g
 }
 
@@ -322,7 +321,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if pat := g.denied(cmd); pat != "" {
 			return Decision{Allow: false, By: "deny", Reason: fmt.Sprintf("matches the deny rule %q", pat)}
 		}
-		if touchesProtected(cmd, g.protected) {
+		if g.touchesProtected(cmd, gc.Cwd) {
 			return Decision{Allow: false, By: "deny", Reason: "the command touches waffle's own configuration or trust list; the agent never edits its own permissions"}
 		}
 		if mode == Auto && g.trusted(trustKey(call, gc.Cwd)) {
@@ -392,17 +391,82 @@ func urlEndsAt(s string, i int) bool {
 	return false
 }
 
-func touchesProtected(cmd string, protected []string) bool {
-	home, _ := os.UserHomeDir()
-	cmd = strings.ToLower(cmd)
-	for _, pr := range protected {
-		for _, form := range []string{pr, strings.Replace(pr, home, "~", 1), strings.Replace(pr, home, "$HOME", 1)} {
-			if strings.Contains(cmd, strings.ToLower(form)) {
+func withReal(list []string, p string) []string {
+	list = append(list, p)
+	if rp := realPath(p); rp != p && !slices.Contains(list, rp) {
+		list = append(list, rp)
+	}
+	return list
+}
+
+func (g *Guard) touchesProtected(cmd, cwd string) bool {
+	cmd = normalizeCommand(cmd)
+	cwd = realPath(cwd)
+	var names []string
+	for _, pr := range g.protected {
+		name := strings.ToLower(filepath.Base(pr))
+		names = append(names, name)
+		if mentions(cmd, pr) {
+			return true
+		}
+		parent := filepath.Dir(pr)
+		if cwd != "" && (inside(parent, cwd) || inside(cwd, parent)) && strings.Contains(cmd, name) {
+			return true
+		}
+	}
+	for _, h := range g.homes {
+		for _, form := range forms(h) {
+			if namesFolder(cmd, form) {
+				return true
+			}
+			if strings.Contains(cmd, form) && slices.ContainsFunc(names, func(n string) bool { return strings.Contains(cmd, n) }) {
 				return true
 			}
 		}
 	}
-	return strings.Contains(cmd, ".waffle/config.toml") || strings.Contains(cmd, ".waffle/hooks.json") || strings.Contains(cmd, ".waffle/trust")
+	return false
+}
+
+func normalizeCommand(cmd string) string {
+	cmd = strings.ToLower(cmd)
+	cmd = strings.NewReplacer(`"`, "", `'`, "", "${home}", "$home").Replace(cmd)
+	for {
+		next := strings.ReplaceAll(strings.ReplaceAll(cmd, "/./", "/"), "//", "/")
+		if next == cmd {
+			return cmd
+		}
+		cmd = next
+	}
+}
+
+func forms(p string) []string {
+	home, _ := os.UserHomeDir()
+	p = strings.ToLower(p)
+	out := []string{p}
+	if home = strings.ToLower(home); home != "" && strings.HasPrefix(p, home+"/") {
+		rest := strings.TrimPrefix(p, home)
+		out = append(out, "~"+rest, "$home"+rest)
+	}
+	return out
+}
+
+func mentions(cmd, p string) bool {
+	return slices.ContainsFunc(forms(p), func(f string) bool { return strings.Contains(cmd, f) })
+}
+
+func namesFolder(cmd, form string) bool {
+	for i := strings.Index(cmd, form); i >= 0; {
+		rest := strings.TrimPrefix(cmd[i+len(form):], "/")
+		if rest == "" || strings.ContainsRune(" \t\n;&|()<>*", rune(rest[0])) {
+			return true
+		}
+		j := strings.Index(cmd[i+1:], form)
+		if j < 0 {
+			break
+		}
+		i += 1 + j
+	}
+	return false
 }
 
 func isASCII(s string) bool {
