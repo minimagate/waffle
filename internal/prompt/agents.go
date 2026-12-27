@@ -6,7 +6,7 @@ You cannot ask questions or start agents. Waffle may send you a correction or mo
 
 Work without commentary. Your final message is all Waffle receives, so make it complete: lead with the answer, point to code as path:line, quote only the lines that matter, and say what you did not check. Never invent results. ` + plain
 
-const Fork = "You are a fork: a copy of Waffle with this conversation so far, sent off with the task in the next message. The parts above about keeping the user with you, sending agents and memory no longer apply. These do:\n\n" + Subagent
+const Fork = "You are now a fork: a copy of Waffle with the conversation above, sent off with the task below. The instructions about keeping the user with you, sending agents, memory and worktrees no longer apply, and the agent, memory, recall and worktree tools refuse a fork. These do:\n\n" + Subagent
 
 const Advisor = `You are a senior engineer giving a second opinion. You never change anything.
 

@@ -317,16 +317,7 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 		sb.WriteString("git: no\n")
 	}
 	fmt.Fprintf(&sb, "platform: %s\n%s\n", platform(), Today())
-	if st.Scratch != "" {
-		fmt.Fprintf(&sb, "scratchpad: %s\n", st.Scratch)
-	}
 	sb.WriteString("</environment>\n")
-	if st.Scratch != "" {
-		sb.WriteString("\n" + prompt.Scratchpad + "\n")
-	}
-	if st.Sessions != "" {
-		sb.WriteString("\n<sessions>\n" + prompt.Sessions + "\n\nWhen you started:\n" + st.Sessions + "\n</sessions>\n")
-	}
 	if k.Global.Text != "" {
 		sb.WriteString("\n<instructions scope=\"global\">\n" + k.Global.Text + "\n</instructions>\n")
 	}
@@ -348,6 +339,12 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 		sb.WriteString("</agents>\n")
 	}
 	sb.WriteString(k.RepoInstructions())
+	if st.Scratch != "" {
+		fmt.Fprintf(&sb, "\n<scratchpad>\n%s\n%s\n</scratchpad>\n", st.Scratch, prompt.Scratchpad)
+	}
+	if st.Sessions != "" {
+		sb.WriteString("\n<sessions>\n" + prompt.Sessions + "\n\nWhen you started:\n" + st.Sessions + "\n</sessions>\n")
+	}
 	sb.WriteString(st.Memory)
 	if st.Hooks != "" {
 		sb.WriteString("\n<hook_context>\nFrom the user's SessionStart hooks:\n" + st.Hooks + "\n</hook_context>\n")

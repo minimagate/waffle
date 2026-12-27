@@ -188,11 +188,6 @@ func (d Definition) ModelName() string {
 
 func (d Definition) Prompt(k *knowledge.Knowledge, cwd, scratch string) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Working directory: %s, in the repository at %s. Use paths relative to it or absolute paths.\n%s\n", cwd, k.Repo.Root, knowledge.Today())
-	if scratch != "" {
-		fmt.Fprintf(&sb, "Scratchpad: %s, shared with the main agent. Write there freely to try code or keep long output, instead of /tmp or the repository.\n", scratch)
-	}
-	sb.WriteString("\n")
 	sb.WriteString(d.Body)
 	for _, s := range d.Skills {
 		if body := k.Body(s); body != "" {
@@ -203,9 +198,13 @@ func (d Definition) Prompt(k *knowledge.Knowledge, cwd, scratch string) string {
 		sb.WriteString("\n" + strings.TrimRight(r, "\n"))
 	}
 	sb.WriteString("\n\n" + prompt.Subagent)
-	return sb.String()
+	fmt.Fprintf(&sb, "\n\nWorking directory: %s, in the repository at %s. Use paths relative to it or absolute paths.\n%s\n", cwd, k.Repo.Root, knowledge.Today())
+	if scratch != "" {
+		fmt.Fprintf(&sb, "Scratchpad: %s, shared with the main agent. Write there freely to try code or keep long output, instead of /tmp or the repository.\n", scratch)
+	}
+	return strings.TrimRight(sb.String(), "\n")
 }
 
-func ForkPrompt(main string) string {
-	return main + "\n\n<fork>\n" + prompt.Fork + "\n</fork>"
+func ForkTask(task string) string {
+	return "<fork>\n" + prompt.Fork + "\n</fork>\n\n" + task
 }

@@ -76,7 +76,13 @@ type Request struct {
 			Name string `json:"name"`
 		} `json:"function"`
 	} `json:"tools"`
-	MaxTokens int `json:"max_tokens"`
+	MaxTokens int  `json:"max_tokens"`
+	Raw       Wire `json:"-"`
+}
+
+type Wire struct {
+	Messages []json.RawMessage `json:"messages"`
+	Tools    json.RawMessage   `json:"tools"`
 }
 
 func (r Request) System() string {
@@ -221,6 +227,7 @@ func (p *Provider) chat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
+	_ = json.Unmarshal(body, &req.Raw)
 	rep, ok := p.next(req)
 	if !ok {
 		p.t.Errorf("fake: no scripted reply for model %q; last message: %.200s", req.Model, req.Last().Text())

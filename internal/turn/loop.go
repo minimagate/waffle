@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -26,6 +27,7 @@ type runner struct {
 	sess     *session.Session
 	env      *tool.Env
 	tools    *tool.Set
+	offered  *tool.Set
 	system   string
 	getModel func() *model.Model
 	effort   string
@@ -46,37 +48,11 @@ func (r *runner) steering(final bool) []model.Block {
 	return r.steer(final)
 }
 
-func stripOldReasoning(msgs []model.Message) []model.Message {
-	start := -1
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role != model.User {
-			continue
-		}
-		results := false
-		for _, b := range msgs[i].Blocks {
-			if b.Type == model.ToolResult {
-				results = true
-			}
-		}
-		if !results {
-			start = i
-			break
-		}
+func (r *runner) schemas() []model.ToolSchema {
+	if r.offered != nil {
+		return r.offered.Schemas()
 	}
-	out := make([]model.Message, len(msgs))
-	for i, m := range msgs {
-		if i < start && m.Role == model.Assistant {
-			var keep []model.Block
-			for _, b := range m.Blocks {
-				if b.Type != model.Reasoning {
-					keep = append(keep, b)
-				}
-			}
-			m.Blocks = keep
-		}
-		out[i] = m
-	}
-	return out
+	return r.tools.Schemas()
 }
 
 func (r *runner) emit(ev client.Event) {
@@ -96,8 +72,8 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 		r.maybeCompact(ctx, m)
 		req := model.Request{
 			System:   r.system,
-			Messages: stripOldReasoning(r.sess.Messages()),
-			Tools:    r.tools.Schemas(),
+			Messages: r.sess.Messages(),
+			Tools:    r.schemas(),
 			Effort:   r.effort,
 			Session:  r.sess.ID,
 		}
@@ -292,6 +268,9 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 	t, ok := r.tools.Get(c.Name)
 	if !ok {
 		msg := fmt.Sprintf("No tool named %q. Available: %s.", c.Name, strings.Join(names(r.tools), ", "))
+		if r.offered != nil && slices.ContainsFunc(r.offered.List(), func(t tool.Tool) bool { return t.Name() == c.Name }) {
+			msg = fmt.Sprintf("The %s tool is not available to the %s agent. Use one of: %s.", c.Name, r.agent, strings.Join(names(r.tools), ", "))
+		}
 		r.emit(client.Event{Kind: client.ToolStart, Call: ev})
 		r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: msg, IsError: true}})
 		return outcome{block: result(msg, true)}

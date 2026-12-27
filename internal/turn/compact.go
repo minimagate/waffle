@@ -152,7 +152,9 @@ func prunable(v session.View, tail int) (saved, n int) {
 		for k, b := range m.Blocks {
 			if d := len(b.Text) + len(b.Data) - len(after.Blocks[k].Text) - len(after.Blocks[k].Data); d > 0 {
 				saved += d
-				n++
+				if b.Type != model.Reasoning {
+					n++
+				}
 			}
 		}
 	}

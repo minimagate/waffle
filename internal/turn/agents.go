@@ -18,15 +18,16 @@ import (
 )
 
 type agentRun struct {
-	id     string
-	def    agent.Definition
-	title  string
-	task   string
-	child  *session.Session
-	env    *tool.Env
-	tools  *tool.Set
-	system string
-	model  *model.Model
+	id      string
+	def     agent.Definition
+	title   string
+	task    string
+	child   *session.Session
+	env     *tool.Env
+	tools   *tool.Set
+	offered *tool.Set
+	system  string
+	model   *model.Model
 
 	turn    sync.Mutex
 	mu      sync.Mutex
@@ -130,8 +131,12 @@ func (e *Engine) spawn(ctx context.Context, input json.RawMessage) tool.Result {
 	if err != nil {
 		return tool.Errorf("%s: %v", def.Name, err)
 	}
+	brief := in.Task
+	if def.Context == "fork" {
+		brief = agent.ForkTask(in.Task)
+	}
 	if e.opt.Headless {
-		answer, err := e.drive(ctx, a, in.Task, callID)
+		answer, err := e.drive(ctx, a, brief, callID)
 		if err != nil {
 			return tool.Errorf("%s (%s): %v", def.Name, a.id, err)
 		}
@@ -150,7 +155,7 @@ func (e *Engine) spawn(ctx context.Context, input json.RawMessage) tool.Result {
 	e.mu.Unlock()
 	go func() {
 		defer e.agents.Done()
-		answer, err := e.drive(e.bg, a, in.Task, callID)
+		answer, err := e.drive(e.bg, a, brief, callID)
 		e.agentDone(a, answer, err)
 	}()
 	return tool.Result{Content: fmt.Sprintf("Started the %s agent as %s in the background; the user can see it working. Its answer will come to you as a message when it finishes. With jobs you can send it a correction or more context while it works, or stop it. Go on with anything that does not depend on it, or end your turn with one short line at most.", def.Name, a.id)}
@@ -173,12 +178,19 @@ func (e *Engine) background(a *agentRun, text, callID string) bool {
 }
 
 func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, task, callID string) (*agentRun, error) {
-	m, err := e.opt.Registry.Resolve(ctx, def.ModelName())
-	if err != nil {
-		return nil, err
+	fork := def.Context == "fork"
+	tier := def.ModelName()
+	m := e.Model()
+	if fork && def.Model == "" {
+		tier = m.Tier
+	} else {
+		var err error
+		if m, err = e.opt.Registry.Resolve(ctx, tier); err != nil {
+			return nil, err
+		}
 	}
 	parent := e.opt.Session
-	child, err := session.Create(config.Dir(), session.Meta{Cwd: e.env.Cwd(), Repo: e.opt.Knowledge.Repo.Name, Agent: def.Name, Parent: parent.ID, Tier: def.ModelName()})
+	child, err := session.Create(config.Dir(), session.Meta{Cwd: e.env.Cwd(), Repo: e.opt.Knowledge.Repo.Name, Agent: def.Name, Parent: parent.ID, Tier: tier})
 	if err != nil {
 		return nil, err
 	}
@@ -192,8 +204,9 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 		tools = tools.Without(def.Disallowed...)
 	}
 	system := def.Prompt(e.opt.Knowledge, e.env.Cwd(), e.scratch)
-	if def.Context == "fork" {
-		system = agent.ForkPrompt(e.prompt)
+	var offered *tool.Set
+	if fork {
+		system, offered = e.prompt, e.toolSet()
 		stripped := map[string]bool{}
 		for _, msg := range e.opt.Session.Messages() {
 			if msg.Role == model.Assistant && slices.ContainsFunc(msg.Blocks, func(b model.Block) bool { return b.CallID == callID }) {
@@ -225,7 +238,7 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 			_, _ = child.AppendMessage(msg)
 		}
 	}
-	a := &agentRun{def: def, title: title, task: task, child: child, tools: tools, system: system, model: m}
+	a := &agentRun{def: def, title: title, task: task, child: child, tools: tools, offered: offered, system: system, model: m}
 	a.id = e.jobs.Add(def.Name+"-", tool.Job{Kind: tool.JobAgent, Label: def.Name + ": " + title}, a.stop, func(ctx context.Context, text string) tool.Result {
 		return e.sendAgent(ctx, a, text)
 	})
@@ -295,7 +308,7 @@ func (e *Engine) drive(ctx context.Context, a *agentRun, text, callID string) (s
 	}
 	call := &client.Call{ID: callID, Name: a.def.Name}
 	e.emit(client.Event{Kind: client.AgentStart, Agent: a.def.Name, Title: a.title, Text: text, Child: a.child.ID, Call: call})
-	r := &runner{e: e, sess: a.child, env: a.env, tools: a.tools, system: a.system, getModel: func() *model.Model { return a.model }, effort: a.def.Effort, agent: a.def.Name, task: a.task, steer: a.take}
+	r := &runner{e: e, sess: a.child, env: a.env, tools: a.tools, offered: a.offered, system: a.system, getModel: func() *model.Model { return a.model }, effort: a.def.Effort, agent: a.def.Name, task: a.task, steer: a.take}
 	end, err := r.loop(ctx)
 	a.mu.Lock()
 	a.active, a.cancel, a.inbox = false, nil, nil

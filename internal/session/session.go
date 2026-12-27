@@ -474,6 +474,8 @@ func Pruned(m model.Message) model.Message {
 			b.Text = fmt.Sprintf("[Output cleared to save context. It began: %s … Run the call again if you need it.]", strings.TrimSpace(head))
 		case b.Type == model.Image:
 			b = model.Block{Type: model.Text, Text: "<waffle>Image cleared to save context: " + b.Path + "</waffle>"}
+		case b.Type == model.Reasoning:
+			b.Text = ""
 		}
 		blocks[i] = b
 	}
