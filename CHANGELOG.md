@@ -2,6 +2,16 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.4.0
+
+A hardening release: Waffle looks and works as before, and costs less to run. Measured on OpenCode Go, where a cached token costs a fiftieth of a fresh one, the same two-turn task went from 72% to 86% of its prompt served from the cache, and the first request of a new turn from 28% to 95%.
+
+Every request now extends the previous one byte for byte. Reasoning stays in the history instead of being dropped from earlier turns, which rewrote every message after it; it is cleared only with old tool outputs when the context is pruned. The system prompt and tools are the same for every session in a checkout and every spawn of one agent: what belongs to one session (the scratchpad, the other sessions, memory and `SessionStart` output) or to one agent's run (working directory, date, scratchpad) is an app note at the top of the first message. A fork sends exactly its parent's prompt, tools and conversation and routes as its parent, so it continues on the parent's cache; a fork with no `model` runs on the parent's model, and the tools it may not use refuse it when called. Later spawns of one agent in a session share its first spawn's cache.
+
+Reflection at the end of a session runs without reasoning, like the other helper calls: in a side-by-side test it wrote the same journal for a fifth of the cost, and stopped saving a one-off request as a lasting preference. The idle recap reads a window that moves in fixed steps, so consecutive recaps share their cache.
+
+Edits to files with Windows line endings now match. The main prompt asks the agent to grep a large file and read only the range it needs, since everything read stays in the context. Fuzz tests cover the guard's command splitting, deny patterns and decision parsing, tool-call JSON repair and frontmatter; new tests cover model retries, the fallback judge and edit edge cases.
+
 ## 1.3.0
 
 Several Waffle sessions can work in one repository at once and know about each other. Each running session keeps a record in the main checkout's `.waffle/active/`: the checkout and branch it works in, whether it is working, what it is doing and the files it edited. A lock held while it runs shows it is alive, so a crashed session drops out by itself. The `sessions` tool shows the others, the checkout's uncommitted changes with who made each, and the repository's worktrees. The prompt lists them at the start, and an edit to a file another live session edited comes back with a note naming it.
