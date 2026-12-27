@@ -114,7 +114,7 @@ func (e *Engine) Override(always bool) error {
 			if e.bg.Err() != nil {
 				return
 			}
-			e.deliver(fmt.Sprintf("<waffle>The user overrode the guard and allowed your blocked %s call (%s), but the user's before_tool hook blocked it:\n%s</waffle>", call.Tool, how, veto))
+			e.deliver(fmt.Sprintf("<waffle>The user overrode the guard and allowed your blocked %s call (%s), but the user's PreToolUse hook blocked it:\n%s</waffle>", call.Tool, how, veto))
 			return
 		}
 		e.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: by}})

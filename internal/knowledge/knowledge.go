@@ -355,7 +355,7 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 	sb.WriteString(k.RepoInstructions())
 	sb.WriteString(st.Memory)
 	if st.Hooks != "" {
-		sb.WriteString("\n<hook_context>\nFrom the user's session_start hooks:\n" + st.Hooks + "\n</hook_context>\n")
+		sb.WriteString("\n<hook_context>\nFrom the user's SessionStart hooks:\n" + st.Hooks + "\n</hook_context>\n")
 	}
 	return sb.String()
 }

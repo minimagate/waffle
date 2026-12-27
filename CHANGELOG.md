@@ -2,6 +2,16 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.1.0
+
+Waffle reads the layout other harnesses share, so one folder serves them all. The global folder is `~/.agents` (the `agents` key in the config), and a repository has `.agents/`: skills in `skills/<name>/SKILL.md`, agents in `agents/`, commands in `commands/`. Every skill is listed in the prompt, and a repository's skill wins over a global one. The `core/`, `projects/` and category folders of `~/.waffle` are gone.
+
+Instructions come from one file in each place: `WAFFLE.md` if there is one, else `AGENTS.md`, else, in a repository, `CLAUDE.md`. `WAFFLE.md` now replaces `AGENTS.md` instead of adding to it.
+
+Hooks move from `[[hooks]]` in `config.toml` to `~/.agents/hooks.json`, in the format Claude Code and Codex use: `SessionStart`, `PreToolUse`, `PostToolUse` and `Stop`, regex matchers on Waffle's or the standard tool names, the standard JSON on stdin, and exit 2 or a JSON `decision` to block. The guard never lets the agent edit that file.
+
+A repository's guard rules move from `.waffle/config.toml` to `.agents/waffle.toml`. `/waffle` scaffolds `.agents/` and writes `AGENTS.md`, and `waffle -setup rex` puts Rex's skill in `skills/rex` and its hook in `hooks.json`. An old `skills` key or `[[hooks]]` table is ignored with a warning that says where it moved.
+
 ## 1.0.1
 
 A cleanup and bug-fix release. Fixes races and shutdown edges across the turn engine, subagents, stdio MCP servers, streaming model calls and sessions, hardens the guard against tag injection, blind spots on long commands, lookalike URLs and subshell deny bypasses, fixes memory recall labeling, pre-compaction search, Unicode snippets and concurrent reflection, and keeps `web_fetch` off local and private URLs when falling back to extractors.
