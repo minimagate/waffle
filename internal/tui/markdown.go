@@ -19,7 +19,7 @@ type markdown struct {
 
 func (md *markdown) render(text string, width int, dark bool) string {
 	if md.r == nil || md.width != width || md.dark != dark {
-		r, err := glamour.NewTermRenderer(glamour.WithStyles(markdownStyle(dark)), glamour.WithWordWrap(width))
+		r, err := glamour.NewTermRenderer(glamour.WithStyles(markdownStyle(dark)), glamour.WithChromaFormatter("terminal16m"), glamour.WithWordWrap(width))
 		if err != nil {
 			return text
 		}
@@ -61,7 +61,7 @@ func markdownStyle(dark bool) ansi.StyleConfig {
 	cfg.Code.Color = &inline
 	cfg.CodeBlock.Color = &code
 	cfg.CodeBlock.Chroma = nil
-	cfg.CodeBlock.Theme = ""
+	cfg.CodeBlock.Theme = codeThemes[dark]
 	off := false
 	for _, s := range []*ansi.StylePrimitive{&cfg.Link, &cfg.LinkText} {
 		s.Color = &inline

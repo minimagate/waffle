@@ -134,7 +134,7 @@ func (m *model) footer() []string {
 
 func (m *model) statusLine() string {
 	if time.Since(m.quitAt) < 2*time.Second {
-		return m.th.dim.Render("press ctrl+c again to exit")
+		return m.th.dim.Render("Press ctrl+c again to exit")
 	}
 	u := m.eng.Usage()
 	pct := 0
@@ -146,13 +146,13 @@ func (m *model) statusLine() string {
 	}
 	items := []string{m.tierName(), fmt.Sprintf("%d%% context", pct), money(u.Cost)}
 	if m.eng.Mode() == guard.Plan {
-		items = append([]string{"plan"}, items...)
+		items = append([]string{"Plan"}, items...)
 	}
 	for len(items) > 1 && lipgloss.Width(strings.Join(items, " · ")) > m.width-2 {
 		items = items[:len(items)-1]
 	}
 	for i := range items {
-		if items[i] == "plan" && i == 0 {
+		if items[i] == "Plan" && i == 0 {
 			items[i] = m.th.warn.Render(items[i])
 		} else {
 			items[i] = m.th.dim.Render(items[i])

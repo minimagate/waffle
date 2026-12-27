@@ -36,7 +36,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 	case "/help":
 		lines := []string{
 			"enter send · shift+enter or ctrl+j newline · ↑↓ history · ctrl+r search",
-			"while working: enter steers this turn · alt+enter queues the next · esc stops and returns unsent messages",
+			"While working: enter steers this turn · alt+enter queues the next · esc stops and returns unsent messages",
 			"shift+tab auto or plan · ctrl+o expand the last item · ctrl+y allow a blocked call once · ctrl+t always here",
 			"!cmd run it yourself · &file attach · @agent send an agent · ctrl+c clear, stop, twice to quit",
 			strings.Join(builtinNames(), " "),
@@ -46,7 +46,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 			mine = append(mine, "/"+c.Name)
 		}
 		if len(mine) > 0 {
-			lines = append(lines, "yours: "+strings.Join(mine, " "))
+			lines = append(lines, "Yours: "+strings.Join(mine, " "))
 		}
 		note(strings.Join(lines, "\n"))
 	case "/model":
@@ -82,7 +82,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 		case n > 1:
 			files = fmt.Sprintf("restored %d files", n)
 		}
-		note(fmt.Sprintf("rewound before %q · %s", clip(r.Text, 50), files))
+		note(fmt.Sprintf("Rewound before %q · %s", clip(r.Text, 50), files))
 		m.input.SetValue(r.Text)
 		m.input.MoveToEnd()
 	case "/tree":
@@ -113,17 +113,17 @@ func (m *model) command(in client.Input) tea.Cmd {
 			return nil
 		}
 		if len(made) > 0 {
-			note("created " + strings.Join(made, ", "))
+			note("Created " + strings.Join(made, ", "))
 		}
 		m.recordSent(in.Text, "/waffle")
 		m.eng.Submit(in)
 	case "/copy":
 		text := lastReply(m.eng.Session().Messages())
 		if text == "" {
-			note("nothing to copy yet")
+			note("Nothing to copy yet")
 			return nil
 		}
-		note(fmt.Sprintf("copied the last reply · %d lines", strings.Count(text, "\n")+1))
+		note(fmt.Sprintf("Copied the last reply · %d lines", strings.Count(text, "\n")+1))
 		return tea.SetClipboard(text)
 	case "/memory":
 		mem := m.eng.Memory()
@@ -142,34 +142,34 @@ func (m *model) command(in client.Input) tea.Cmd {
 	case "/jobs":
 		jobs := m.eng.Jobs()
 		if len(jobs) == 0 {
-			note("no jobs in this session · agents and background commands show here")
+			note("No jobs in this session · agents and background commands show here")
 			return nil
 		}
 		var lines []string
 		for _, j := range jobs {
 			lines = append(lines, sanitize(j.Line(), true))
 		}
-		m.print(m.fileBlock("jobs", strings.Join(lines, "\n")))
+		m.print(m.fileBlock("Jobs", strings.Join(lines, "\n")))
 	case "/stop":
 		stopped, err := m.eng.StopJob(strings.TrimSpace(in.Arg))
 		switch {
 		case err != nil:
 			note(err.Error())
 		case len(stopped) == 0:
-			note("nothing is running")
+			note("Nothing is running")
 		default:
 			var ids []string
 			for _, j := range stopped {
 				ids = append(ids, j.ID)
 			}
-			note("stopped " + strings.Join(ids, ", "))
+			note("Stopped " + strings.Join(ids, ", "))
 		}
 	case "/tools":
-		m.print(m.fileBlock("tools", m.toolsText()))
+		m.print(m.fileBlock("Tools", m.toolsText()))
 	case "/trust":
 		b, err := os.ReadFile(m.eng.TrustPath())
 		if err != nil {
-			note("nothing trusted in this repo yet · ctrl+t on a blocked call adds it")
+			note("Nothing trusted in this repo yet · ctrl+t on a blocked call adds it")
 			return nil
 		}
 		m.print(m.fileBlock(shortHome(m.eng.TrustPath()), strings.TrimSpace(string(b))))
@@ -195,7 +195,7 @@ func (m *model) setTier(name string) tea.Cmd {
 		if err := eng.SetTier(ctx, name); err != nil {
 			return noteMsg(err.Error())
 		}
-		return noteMsg("now on " + tierLabel(eng.Model()))
+		return noteMsg("Now on " + tierLabel(eng.Model()))
 	}
 }
 
@@ -224,7 +224,7 @@ func (m *model) pickTree(fork bool) {
 		items = append(items, pickItem{label: sanitize(strings.Repeat("  ", n.Depth)+n.Text, true), value: n.Entry.ID, current: n.OnPath, hint: n.Entry.Time.Local().Format("15:04")})
 	}
 	if len(items) == 0 {
-		m.print(m.noteBlock("no messages yet"))
+		m.print(m.noteBlock("No messages yet"))
 		return
 	}
 	title := "Go back to before a message"
@@ -246,7 +246,7 @@ func (m *model) pickTree(fork bool) {
 			m.print(m.noteBlock(err.Error()))
 			return nil
 		}
-		m.print(m.noteBlock("branched before: " + text))
+		m.print(m.noteBlock("Branched before: " + text))
 		m.input.SetValue(text)
 		m.input.MoveToEnd()
 		return nil
@@ -256,7 +256,7 @@ func (m *model) pickTree(fork bool) {
 func (m *model) pickSession() {
 	list, err := session.List(m.opt.Home, m.opt.Cwd)
 	if err != nil || len(list) == 0 {
-		m.print(m.noteBlock("no earlier sessions here"))
+		m.print(m.noteBlock("No earlier sessions here"))
 		return
 	}
 	var items []pickItem
@@ -308,7 +308,7 @@ func (m *model) toolsText() string {
 		}
 		builtin = append(builtin, t.Name())
 	}
-	lines := []string{"built in: " + strings.Join(builtin, ", ")}
+	lines := []string{"Built in: " + strings.Join(builtin, ", ")}
 	servers, ready := m.eng.Servers()
 	if !ready {
 		lines = append(lines, "MCP servers are still connecting")
@@ -324,7 +324,7 @@ func (m *model) toolsText() string {
 		}
 	}
 	if len(servers) == 0 && ready {
-		lines = append(lines, "no MCP servers · add them under [mcp.<name>] in "+shortHome(config.Path()))
+		lines = append(lines, "No MCP servers · add them under [mcp.<name>] in "+shortHome(config.Path()))
 	}
 	return strings.Join(lines, "\n")
 }

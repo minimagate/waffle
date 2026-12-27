@@ -2,6 +2,14 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.4.5
+
+A cohesive palette, highlighted code in replies and tidier text. Success and added lines share a blue-teal (`#034352` behind added lines, `#36d1e2` for their text, `#12a2be` for success), failure and removed lines share the 0.9.0 wine and pink with a raspberry `#d8326f` for failure, and warnings such as blocked calls and plan mode are a burnt orange `#e5782d`; the light theme follows with `#c2ebf5`, `#046f80`, `#00778c` and `#b8520f`. Changed diff lines are drawn whole in their colour instead of syntax colours, so a change stands out from the highlighted lines around it.
+
+Code blocks in replies are syntax highlighted with the same colours as diffs, in exact truecolor rather than glamour's 256-colour default.
+
+Every tool name starts with a capital, including `Sessions`, `Worktree` and MCP tools such as `Linear · list_issues`, and so do notes, errors, warnings, the header and the status bar's `Plan`.
+
 ## 1.4.4
 
 Research spends as little as it can on Exa. Every search is now Exa's `lite`, at $0.004 instead of `auto`'s $0.007: on six test queries both returned the same top five results. Only `fresh` uses `auto`, since `lite` cannot read pages fetched within the day. `queries` is gone, and with it the `deep-lite` search it triggered; for another angle the agent makes another plain search. `deep`, at three times the price of `lite`, is for one or two searches at most, when the user asks for deep research or plain searches on a hard topic come back thin, and the `researcher` agent runs only when the user asks for research or a hard question is still open after the agent's own searches.

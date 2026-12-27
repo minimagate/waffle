@@ -89,7 +89,7 @@ func wrapWords(words []recapWord, w int) [][]recapWord {
 }
 
 func (m *model) recapBlock(text string) block {
-	words := recapWords("recap: " + text + " (ui.recap = 0 turns these off)")
+	words := recapWords("Recap: " + text + " (ui.recap = 0 turns these off)")
 	return func(w int) string {
 		prose, code := m.th.faint.Italic(true), m.th.dim
 		var lines []string

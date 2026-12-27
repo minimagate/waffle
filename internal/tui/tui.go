@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/textarea"
@@ -123,7 +122,7 @@ func tierLabel(md *wm.Model) string {
 	if md.Tier == "" {
 		return md.ID
 	}
-	return strings.ToUpper(md.Tier[:1]) + md.Tier[1:]
+	return upperFirst(md.Tier)
 }
 
 func (m *model) print(b block) {
@@ -192,7 +191,7 @@ func (m *model) start() {
 	}
 	m.print(m.headerBlock())
 	for _, w := range m.opt.Warnings {
-		m.print(m.noteBlock(w))
+		m.print(m.noteBlock(upperFirst(w)))
 	}
 	if m.opt.Resumed {
 		m.printResume()
@@ -209,7 +208,7 @@ func (m *model) printResume() {
 			m.print(m.replyBlock(msg.Text(), true))
 		}
 	}
-	m.print(m.noteBlock("resumed " + m.eng.Session().ID))
+	m.print(m.noteBlock("Resumed " + m.eng.Session().ID))
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -261,7 +260,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.live.compacting = false
 		}
 		if msg.err != nil {
-			m.print(m.noteBlock("compaction: " + msg.err.Error()))
+			m.print(m.noteBlock("Compaction failed: " + msg.err.Error()))
 		}
 	case bangMsg:
 		if msg.err != nil {

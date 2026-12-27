@@ -40,7 +40,7 @@ func (m *model) promptBox() string {
 	}
 	hit := sanitize(m.history.find(m.search.query, m.search.skip), true)
 	hit = strings.ReplaceAll(hit, "\n", " ")
-	line := "search " + m.search.query + "  " + clip(hit, m.width-ansi.StringWidth(m.search.query)-16)
+	line := "Search " + m.search.query + "  " + clip(hit, m.width-ansi.StringWidth(m.search.query)-16)
 	return m.shaded([]string{m.th.box().Render(line)}, m.width)
 }
 
@@ -191,7 +191,7 @@ func (m *model) submit(followUp bool) tea.Cmd {
 		return m.bang(in.Text)
 	}
 	if m.live.compacting {
-		m.print(m.noteBlock("compacting; press esc first"))
+		m.print(m.noteBlock("Compacting; press esc first"))
 		m.input.SetValue(raw)
 		m.input.MoveToEnd()
 		return nil

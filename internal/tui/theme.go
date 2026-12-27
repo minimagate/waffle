@@ -6,6 +6,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
+	chromastyles "github.com/alecthomas/chroma/v2/styles"
 )
 
 type theme struct {
@@ -31,6 +32,11 @@ type theme struct {
 	code    *chroma.Style
 }
 
+var codeThemes = map[bool]string{
+	true:  chromastyles.Register(codeStyle("waffle-dark", darkPalette)).Name,
+	false: chromastyles.Register(codeStyle("waffle-light", lightPalette)).Name,
+}
+
 func newTheme(dark bool) theme {
 	p := paletteFor(dark)
 	fg := func(hex string) lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color(hex)) }
@@ -46,13 +52,13 @@ func newTheme(dark bool) theme {
 	for _, hex := range p.agentHues() {
 		t.hues = append(t.hues, lipgloss.Color(hex))
 	}
-	t.code = codeStyle(p)
+	t.code = chromastyles.Get(codeThemes[dark])
 	return t
 }
 
-func codeStyle(p palette) *chroma.Style {
+func codeStyle(name string, p palette) *chroma.Style {
 	s := p.syntax
-	return chroma.MustNewStyle("waffle", chroma.StyleEntries{
+	return chroma.MustNewStyle(name, chroma.StyleEntries{
 		chroma.Background:            s.text,
 		chroma.Punctuation:           s.punct,
 		chroma.Comment:               s.comment,

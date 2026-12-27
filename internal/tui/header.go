@@ -13,11 +13,11 @@ func (m *model) header(name string, w int) string {
 	repo, tier, effort := m.eng.Repo(), m.tierName(), m.eng.Model().Effort
 	word, value := m.th.soft.Render, m.th.value.Render
 	room := max(10, w-14)
-	project := word("project ") + value(repo.Name)
+	project := word("Project ") + value(repo.Name)
 	if repo.Branch != "" {
 		project += word(" on branch ") + value(repo.Branch)
 	}
-	model := word("model ") + value(tier)
+	model := word("Model ") + value(tier)
 	if effort != "" {
 		model += word(" with ") + value(effort) + word(" effort")
 	}

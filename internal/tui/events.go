@@ -128,7 +128,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 		l.dropTool(ev.Call.ID)
 		if ev.Call.Name == "agent" {
 			if ev.Result.IsError {
-				m.print(m.errorBlock("agent failed: " + ev.Result.Content))
+				m.print(m.errorBlock("Agent failed: " + ev.Result.Content))
 			}
 			return nil
 		}
@@ -149,11 +149,11 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 	case client.Notice:
 		m.flushText()
 		l.compacting = false
-		m.print(m.noteBlock(ev.Text))
+		m.print(m.noteBlock(upperFirst(ev.Text)))
 	case client.Compacting:
 		l.compacting = true
 	case client.BackgroundDone:
-		m.print(m.noteBlock("background finished (" + ev.Reason + "): " + ev.Text))
+		m.print(m.noteBlock("Background finished (" + ev.Reason + "): " + ev.Text))
 	case client.TurnEnd:
 		m.recap = recapState{idle: time.Now()}
 		m.files.paths = nil
@@ -180,9 +180,9 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 			m.returned = 0
 		}
 		if !m.focused {
-			body := "done in " + m.eng.Repo().Name
+			body := "Done in " + m.eng.Repo().Name
 			if ev.End == client.EndError {
-				body = "stopped with an error"
+				body = "Stopped with an error"
 			}
 			return tea.Notify("Waffle", body)
 		}

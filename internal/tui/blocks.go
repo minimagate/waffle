@@ -108,7 +108,7 @@ func (m *model) sentBlock(a *liveAgent) block {
 		} else {
 			head += " off"
 		}
-		return head + "\n" + detail(m.th.faint.Render("working in the background"))
+		return head + "\n" + detail(m.th.faint.Render("Working in the background"))
 	}
 }
 
@@ -120,7 +120,7 @@ func (m *model) agentDoneBlock(a *liveAgent, took time.Duration, ok, hasText boo
 			mark, word = m.th.fail.Render(markItem), " stopped"
 		}
 		head := m.agentLead(mark, w, m.th.bold.Render(agent.DisplayName(a.name))+word, a.title, "")
-		info := m.th.soft.Render("took " + elapsed(took) + " · " + plural(steps, "step"))
+		info := m.th.soft.Render("Took " + elapsed(took) + " · " + plural(steps, "step"))
 		if hasText {
 			info += m.th.faint.Render(" · ctrl+o to read")
 		}
@@ -133,6 +133,14 @@ func (m *model) agentAnswerBlock(a *liveAgent, text string) block {
 		body := m.md.render(strings.TrimSpace(text), max(20, w-detailWidth), m.th.dark)
 		return m.agentLead(m.th.soft.Render(markItem), w, m.th.bold.Render(agent.DisplayName(a.name)), a.title, "") + "\n" + detail(body)
 	}
+}
+
+func upperFirst(s string) string {
+	r := []rune(s)
+	if len(r) > 0 {
+		r[0] = unicode.ToUpper(r[0])
+	}
+	return string(r)
 }
 
 func lowerFirst(s string) string {
@@ -153,7 +161,7 @@ func plural(n int, word string) string {
 var toolTitles = map[string]string{
 	"read": "Read", "glob": "Find", "grep": "Search", "write": "Write", "edit": "Edit", "bash": "Run",
 	"skill_list": "Skills", "skill_load": "Skill", "web_search": "Web search", "web_fetch": "Fetch", "agent": "Agent",
-	"todo": "Todo", "memory": "Memory", "recall": "Recall", "jobs": "Jobs",
+	"todo": "Todo", "memory": "Memory", "recall": "Recall", "jobs": "Jobs", "sessions": "Sessions", "worktree": "Worktree",
 }
 
 func (m *model) callText(call *client.Call) string {
@@ -169,11 +177,11 @@ func (m *model) toolTitle(name string) string {
 	}
 	for _, t := range m.eng.Tools() {
 		if src := tool.Source(t); src != "" && t.Name() == name {
-			m.titles[name] = src + " · " + strings.TrimPrefix(name, src+"_")
+			m.titles[name] = upperFirst(src) + " · " + strings.TrimPrefix(name, src+"_")
 			return m.titles[name]
 		}
 	}
-	return name
+	return upperFirst(name)
 }
 
 type callState int

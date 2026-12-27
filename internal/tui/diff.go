@@ -208,7 +208,9 @@ func (m *model) diff(diff, path string, w, limit int) string {
 			used := 0
 			for _, sp := range line {
 				st := paint(lipgloss.NewStyle().Bold(sp.bold))
-				if sp.fg != nil {
+				if r.kind != ' ' {
+					st = paint(sign)
+				} else if sp.fg != nil {
 					st = st.Foreground(sp.fg)
 				}
 				sb.WriteString(st.Render(sp.text))
