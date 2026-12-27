@@ -91,20 +91,20 @@ func run() int {
 	var sess *session.Session
 	switch {
 	case *resume != "":
-		sess, err = session.Open(config.DataDir(), *resume)
+		sess, err = session.Open(config.Dir(), *resume)
 	case *cont:
 		var id string
-		if id, err = session.Latest(config.DataDir(), cwd); err != nil || id == "" {
+		if id, err = session.Latest(config.Dir(), cwd); err != nil || id == "" {
 			fmt.Fprintln(os.Stderr, "waffle: no earlier session in this directory to continue")
 			return 2
 		}
-		sess, err = session.Open(config.DataDir(), id)
+		sess, err = session.Open(config.Dir(), id)
 	default:
 		t := *tier
 		if t == "" {
 			t = config.DefaultTier
 		}
-		sess, err = session.Create(config.DataDir(), session.Meta{Cwd: cwd, Repo: repo.Name, Agent: "waffle", Tier: t})
+		sess, err = session.Create(config.Dir(), session.Meta{Cwd: cwd, Repo: repo.Name, Agent: "waffle", Tier: t})
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
@@ -157,15 +157,7 @@ func run() int {
 		text, _ := eng.Expand(*prompt)
 		in := client.Parse(text, cwd)
 		if in.Kind == client.Command && in.Command == "/waffle" {
-			var made []string
-			in, made, err = eng.SetUpRepo()
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "waffle:", err)
-				return 1
-			}
-			if len(made) > 0 {
-				fmt.Fprintln(os.Stderr, "waffle: created "+strings.Join(made, ", "))
-			}
+			in = eng.SetUpRepo()
 		}
 		if in.Kind != client.Message {
 			fmt.Fprintln(os.Stderr, "waffle: -p takes a message, not a command")
@@ -191,7 +183,7 @@ func run() int {
 		remember(eng.Memory(), sess)
 		return code
 	}
-	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.DataDir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines(), Recap: cfg.UI.RecapAfter(), Resume: resumeToken, Pick: pick})
+	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, DataDir: filepath.Clean(config.Dir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines(), Recap: cfg.UI.RecapAfter(), Resume: resumeToken, Pick: pick})
 	eng.Close()
 	remember(eng.Memory(), sess)
 	if next == nil {
@@ -232,12 +224,12 @@ func reflectSessions(id string) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	first, err := session.Load(config.DataDir(), id)
+	first, err := session.Load(config.Dir(), id)
 	if err != nil {
 		return 2
 	}
 	meta := first.Meta
-	mem := memory.New(config.DataDir(), meta.Repo)
+	mem := memory.New(config.Dir(), meta.Repo)
 	logf := func(format string, a ...any) {
 		_ = os.MkdirAll(mem.Dir(), 0o755)
 		if f, err := os.OpenFile(filepath.Join(mem.Dir(), "reflect.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
@@ -252,8 +244,8 @@ func reflectSessions(id string) int {
 	}
 	complete := func(ctx context.Context, req model.Request) (model.Reply, error) { return m.Complete(ctx, req) }
 	code := 0
-	for _, sid := range append(mem.Pending(config.DataDir(), meta.Cwd, time.Hour), id) {
-		s, err := session.Load(config.DataDir(), sid)
+	for _, sid := range append(mem.Pending(config.Dir(), meta.Cwd, time.Hour), id) {
+		s, err := session.Load(config.Dir(), sid)
 		if err == nil {
 			err = mem.Reflect(ctx, complete, s)
 		}

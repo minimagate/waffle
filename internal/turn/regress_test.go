@@ -164,7 +164,7 @@ func TestRestoreUsageKeepsContext(t *testing.T) {
 		t.Fatalf("context = %d, want 1290", r.eng.Usage().Context)
 	}
 	r.eng.Close()
-	sess2, err := session.Open(config.DataDir(), r.sess.ID)
+	sess2, err := session.Open(config.Dir(), r.sess.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

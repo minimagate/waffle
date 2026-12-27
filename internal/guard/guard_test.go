@@ -50,11 +50,11 @@ func call(tl string, eff tool.Effect, args map[string]any) Call {
 
 func TestCheckFastPath(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("WAFFLE_DATA", filepath.Join(dir, "data"))
+	t.Setenv("WAFFLE_HOME", filepath.Join(dir, "data"))
 	repo := filepath.Join(dir, "repo")
 	_ = os.MkdirAll(repo, 0o755)
-	hooks := filepath.Join(dir, "agents", "hooks.json")
-	g := New(config.Default().Guard, "repo", nil, hooks)
+	hooks := config.HooksPath()
+	g := New(config.Default().Guard, "repo", nil)
 	gc := Context{Cwd: repo, Root: repo, Git: true, UserMessages: []string{"fix it"}}
 	ctx := context.Background()
 	expect := func(name string, c Call, mode Mode, allow bool, by string) {
@@ -67,18 +67,19 @@ func TestCheckFastPath(t *testing.T) {
 	expect("read", call("read", tool.Read, map[string]any{"path": "/etc/hosts"}), Auto, true, "read")
 	expect("write in repo", call("edit", tool.Write, map[string]any{"path": "main.go"}), Auto, true, "repo")
 	expect("write .git", call("write", tool.Write, map[string]any{"path": ".git/config"}), Auto, false, "judge")
-	expect("write .agents", call("write", tool.Write, map[string]any{"path": ".agents/waffle.toml"}), Auto, false, "judge")
+	expect("write .agents", call("write", tool.Write, map[string]any{"path": ".agents/skills/x/SKILL.md"}), Auto, false, "judge")
+	expect("write .waffle", call("write", tool.Write, map[string]any{"path": ".waffle/config.toml"}), Auto, false, "judge")
 	expect("write hooks", call("write", tool.Write, map[string]any{"path": hooks}), Auto, false, "deny")
 	expect("shell hooks", call("bash", tool.Exec, map[string]any{"command": "echo {} > " + hooks}), Auto, false, "deny")
 	expect("write outside", call("write", tool.Write, map[string]any{"path": "/tmp/x"}), Auto, false, "judge")
-	expect("write config", call("write", tool.Write, map[string]any{"path": filepath.Join(config.Home(), ".config/waffle/config.toml")}), Auto, false, "deny")
+	expect("write config", call("write", tool.Write, map[string]any{"path": config.Path()}), Auto, false, "deny")
 	expect("plain read", call("bash", tool.Exec, map[string]any{"command": "git status && ls"}), Auto, false, "judge")
 	expect("tests", call("bash", tool.Exec, map[string]any{"command": "go test ./... | tail -5"}), Auto, false, "judge")
 	expect("deny", call("bash", tool.Exec, map[string]any{"command": "cd / && sudo rm x"}), Auto, false, "deny")
 	expect("deny rm home", call("bash", tool.Exec, map[string]any{"command": "rm -rf ~"}), Auto, false, "deny")
 	expect("new command", call("bash", tool.Exec, map[string]any{"command": "make build"}), Auto, false, "judge")
 	expect("dynamic", call("bash", tool.Exec, map[string]any{"command": "ls $(curl x)"}), Auto, false, "judge")
-	expect("trust edit", call("bash", tool.Exec, map[string]any{"command": "echo hi >> ~/.local/share/waffle/trust/repo.toml"}), Auto, false, "deny")
+	expect("trust edit", call("bash", tool.Exec, map[string]any{"command": "echo hi >> ~/.waffle/trust/repo.toml"}), Auto, false, "deny")
 	expect("plan write", call("edit", tool.Write, map[string]any{"path": "main.go"}), Plan, false, "plan")
 	expect("plan read", call("bash", tool.Exec, map[string]any{"command": "git log"}), Plan, false, "judge")
 	expect("plan exec", call("bash", tool.Exec, map[string]any{"command": "make"}), Plan, false, "judge")
@@ -120,7 +121,7 @@ func TestCheckFastPath(t *testing.T) {
 
 func TestNoJudgeBypass(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("WAFFLE_DATA", filepath.Join(dir, "data"))
+	t.Setenv("WAFFLE_HOME", filepath.Join(dir, "data"))
 	repo := filepath.Join(dir, "repo")
 	_ = os.MkdirAll(filepath.Join(repo, "sub"), 0o755)
 	outside := filepath.Join(dir, "victim")
@@ -199,7 +200,7 @@ func TestNoJudgeBypass(t *testing.T) {
 			t.Errorf("write %q skipped the judge: %+v", p, d)
 		}
 	}
-	for _, cmd := range []string{"echo x >> ~/.CONFIG/WAFFLE/config.toml", "echo x >> $HOME/.Local/Share/Waffle/trust/r.toml"} {
+	for _, cmd := range []string{"echo x >> ~/.WAFFLE/config.toml", "echo x >> $HOME/.Waffle/Trust/r.toml", "echo {} > ~/.waffle/HOOKS.json"} {
 		if d := g.Check(ctx, Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.By != "deny" {
 			t.Errorf("%q: %+v", cmd, d)
 		}
@@ -270,7 +271,7 @@ func TestRulesStayOneLine(t *testing.T) {
 
 func TestGuardHardening(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("WAFFLE_DATA", filepath.Join(dir, "data"))
+	t.Setenv("WAFFLE_HOME", filepath.Join(dir, "data"))
 	repo := filepath.Join(dir, "repo")
 	_ = os.MkdirAll(repo, 0o755)
 	gcfg := config.Default().Guard
@@ -295,9 +296,9 @@ func TestGuardHardening(t *testing.T) {
 	linkCfg := filepath.Join(dir, "linkcfg")
 	_ = os.MkdirAll(realCfg, 0o755)
 	_ = os.Symlink(realCfg, linkCfg)
-	t.Setenv("XDG_CONFIG_HOME", linkCfg)
+	t.Setenv("WAFFLE_HOME", linkCfg)
 	g2 := New(config.Default().Guard, "repo", nil)
-	if !touchesProtected("echo x >> "+realPath(realCfg)+"/waffle/config.toml", g2.protected) {
+	if !touchesProtected("echo x >> "+realPath(realCfg)+"/config.toml", g2.protected) {
 		t.Fatal("symlinked protected dir missed")
 	}
 }

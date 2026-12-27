@@ -94,7 +94,7 @@ type trustFile struct {
 	Commands []string `toml:"commands"`
 }
 
-func New(cfg config.Guard, repo string, judge *Judge, protect ...string) *Guard {
+func New(cfg config.Guard, repo string, judge *Judge) *Guard {
 	g := &Guard{cfg: cfg, judge: judge}
 	for _, a := range cfg.Allow {
 		if strings.ContainsAny(a, " \t") || strings.Trim(a, "*") == "" || a == "bash" {
@@ -103,9 +103,9 @@ func New(cfg config.Guard, repo string, judge *Judge, protect ...string) *Guard 
 		}
 		g.allow = append(g.allow, a)
 	}
-	g.trustPath = filepath.Join(config.DataDir(), "trust", repo+".toml")
+	g.trustPath = filepath.Join(config.Dir(), "trust", repo+".toml")
 	g.trust = g.loadTrust()
-	for _, pr := range append([]string{filepath.Dir(config.GlobalPath()), filepath.Join(config.DataDir(), "trust")}, protect...) {
+	for _, pr := range []string{config.Path(), config.HooksPath(), filepath.Join(config.Dir(), "trust")} {
 		g.protected = append(g.protected, pr)
 		if rp := realPath(pr); rp != pr && !slices.Contains(g.protected, rp) {
 			g.protected = append(g.protected, rp)
@@ -339,7 +339,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 func protectedInRepo(root, path string) bool {
 	rel, _ := relInside(root, path)
 	parts := strings.Split(filepath.ToSlash(rel), "/")
-	if strings.EqualFold(parts[0], ".agents") {
+	if strings.EqualFold(parts[0], ".waffle") || strings.EqualFold(parts[0], ".agents") {
 		return true
 	}
 	for _, p := range parts {
@@ -402,7 +402,7 @@ func touchesProtected(cmd string, protected []string) bool {
 			}
 		}
 	}
-	return strings.Contains(cmd, ".config/waffle") || strings.Contains(cmd, "share/waffle/trust")
+	return strings.Contains(cmd, ".waffle/config.toml") || strings.Contains(cmd, ".waffle/hooks.json") || strings.Contains(cmd, ".waffle/trust")
 }
 
 func isASCII(s string) bool {

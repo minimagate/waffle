@@ -178,7 +178,7 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 		return nil, err
 	}
 	parent := e.opt.Session
-	child, err := session.Create(config.DataDir(), session.Meta{Cwd: e.env.Cwd(), Repo: e.opt.Knowledge.Repo.Name, Agent: def.Name, Parent: parent.ID, Tier: def.ModelName()})
+	child, err := session.Create(config.Dir(), session.Meta{Cwd: e.env.Cwd(), Repo: e.opt.Knowledge.Repo.Name, Agent: def.Name, Parent: parent.ID, Tier: def.ModelName()})
 	if err != nil {
 		return nil, err
 	}

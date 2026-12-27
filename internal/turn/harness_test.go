@@ -43,14 +43,12 @@ func newRig(t *testing.T, s setup) *rig {
 	t.Helper()
 	base := t.TempDir()
 	dir := filepath.Join(base, "acme")
-	for _, d := range []string{dir, filepath.Join(base, "data"), filepath.Join(base, "cache"), filepath.Join(base, "config"), filepath.Join(base, "agents")} {
+	for _, d := range []string{dir, filepath.Join(base, "waffle")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("WAFFLE_DATA", filepath.Join(base, "data"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(base, "cache"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(base, "config"))
+	t.Setenv("WAFFLE_HOME", filepath.Join(base, "waffle"))
 	t.Setenv("WAFFLE_FAKE_KEY", "test-key")
 	git(t, dir, "init", "-q", "-b", "main")
 	for name, body := range s.files {
@@ -62,13 +60,12 @@ func newRig(t *testing.T, s setup) *rig {
 	}
 
 	if s.hooks != "" {
-		if err := os.WriteFile(filepath.Join(base, "agents", "hooks.json"), []byte(s.hooks), 0o644); err != nil {
+		if err := os.WriteFile(config.HooksPath(), []byte(s.hooks), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	llm := fake.New(t, "main", "butter", "maple", "judge", "compact")
 	cfg := config.Default()
-	cfg.Agents = filepath.Join(base, "agents")
 	cfg.Providers = map[string]config.Provider{"fake": {BaseURL: llm.URL(), KeyEnv: "WAFFLE_FAKE_KEY"}}
 	cfg.Tiers = map[string]string{"butter": "fake/butter", "caramel": "fake/main", "maple": "fake/maple"}
 	cfg.Guard.Judge, cfg.Guard.Fallback = "", "fake/judge"
@@ -78,7 +75,7 @@ func newRig(t *testing.T, s setup) *rig {
 	}
 
 	repo := knowledge.DetectRepo(dir)
-	sess, err := session.Create(config.DataDir(), session.Meta{Cwd: dir, Repo: repo.Name, Agent: "waffle", Tier: "caramel"})
+	sess, err := session.Create(config.Dir(), session.Meta{Cwd: dir, Repo: repo.Name, Agent: "waffle", Tier: "caramel"})
 	if err != nil {
 		t.Fatal(err)
 	}

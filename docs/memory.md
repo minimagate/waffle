@@ -4,7 +4,7 @@
 
 ## The files
 
-In `~/.local/share/waffle/memory/`:
+In `~/.waffle/memory/`:
 
 - `user.md`: notes about the user, one `- ` line each, dated.
 - `projects/<repo>.md`: notes about one repository.

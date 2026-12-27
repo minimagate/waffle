@@ -61,15 +61,11 @@ type Doc struct {
 	Text string
 }
 
-func RepoDir(root, repoRoot string) string {
+func RepoDir(repoRoot string) string {
 	if repoRoot == "" {
 		return ""
 	}
-	dir := filepath.Join(repoRoot, ".agents")
-	if root != "" && sameDir(dir, root) {
-		return ""
-	}
-	return dir
+	return filepath.Join(repoRoot, ".agents")
 }
 
 func (k *Knowledge) RepoInstructions() string {
@@ -89,7 +85,7 @@ type Knowledge struct {
 	Warnings []string
 }
 
-var Instructions = []string{"WAFFLE.md", "AGENTS.md", "CLAUDE.md"}
+var instructionFiles = []string{"WAFFLE.md", "AGENTS.md", "CLAUDE.md"}
 
 func readDoc(dir string, names []string) Doc {
 	if dir == "" {
@@ -226,15 +222,13 @@ func scan(dir, scope string, out *[]Skill) {
 
 func Load(root string, repo Repo) *Knowledge {
 	k := &Knowledge{Root: root, Repo: repo, skills: map[string]Skill{}, commands: loadCommands(root, repo.Root)}
-	k.Global = readDoc(root, Instructions[:2])
-	if repo.Root != "" && (root == "" || !sameDir(repo.Root, root)) {
-		k.RepoDoc = readDoc(repo.Root, Instructions)
-	}
+	k.Global = readDoc(root, instructionFiles[:2])
+	k.RepoDoc = readDoc(repo.Root, instructionFiles)
 	var found []Skill
 	if root != "" {
 		scan(filepath.Join(root, "skills"), "global", &found)
 	}
-	if dir := RepoDir(root, repo.Root); dir != "" {
+	if dir := RepoDir(repo.Root); dir != "" {
 		scan(filepath.Join(dir, "skills"), "repo", &found)
 	}
 	for _, s := range found {
@@ -253,11 +247,7 @@ func Load(root string, repo Repo) *Knowledge {
 	return k
 }
 
-func sameDir(a, b string) bool {
-	x, errA := os.Stat(a)
-	y, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(x, y)
-}
+func (k *Knowledge) SetupPrompt() string { return prompt.Setup(k.RepoDoc.File) }
 
 func (k *Knowledge) Skills() []Skill {
 	var out []Skill

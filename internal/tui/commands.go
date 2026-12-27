@@ -107,14 +107,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 			note(busy)
 			return nil
 		}
-		in, made, err := m.eng.SetUpRepo()
-		if err != nil {
-			note("setup: " + err.Error())
-			return nil
-		}
-		if len(made) > 0 {
-			note("created " + strings.Join(made, ", "))
-		}
+		in := m.eng.SetUpRepo()
 		m.recordSent(in.Text, "/waffle")
 		m.eng.Submit(in)
 	case "/copy":
@@ -324,7 +317,7 @@ func (m *model) toolsText() string {
 		}
 	}
 	if len(servers) == 0 && ready {
-		lines = append(lines, "no MCP servers · add them under [mcp.<name>] in "+shortHome(config.GlobalPath()))
+		lines = append(lines, "no MCP servers · add them under [mcp.<name>] in "+shortHome(config.Path()))
 	}
 	return strings.Join(lines, "\n")
 }

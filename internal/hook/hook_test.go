@@ -56,8 +56,8 @@ func TestStandardFileAndJSONReplies(t *testing.T) {
 		"Stop":[{"hooks":[{"type":"command","command":"echo '{\"decision\":\"block\",\"reason\":\"run the tests\"}'"},{"type":"prompt","prompt":"judge it"}]}],
 		"SessionStart":[{"hooks":[{"type":"command","command":"echo '{\"hookSpecificOutput\":{\"additionalContext\":\"peers: none\"}}'"}]}]
 	}}`
-	_ = os.WriteFile(filepath.Join(root, File), []byte(file), 0o644)
-	h, warn := Load(root)
+	_ = os.WriteFile(filepath.Join(root, "hooks.json"), []byte(file), 0o644)
+	h, warn := Load(filepath.Join(root, "hooks.json"))
 	if len(warn) != 1 || !strings.Contains(warn[0], `not "prompt"`) {
 		t.Fatalf("warnings %v", warn)
 	}
@@ -74,23 +74,23 @@ func TestStandardFileAndJSONReplies(t *testing.T) {
 	if out := h.Run(context.Background(), Payload{Event: SessionStart, Cwd: dir}); out.Context != "peers: none" {
 		t.Fatalf("context %+v", out)
 	}
-	if none, warn := Load(t.TempDir()); len(warn) != 0 || none.Has(Stop) {
+	if none, warn := Load(filepath.Join(t.TempDir(), "hooks.json")); len(warn) != 0 || none.Has(Stop) {
 		t.Fatalf("missing file: %v", warn)
 	}
 }
 
 func TestAddKeepsTheFileStandard(t *testing.T) {
-	root := t.TempDir()
-	_ = os.WriteFile(filepath.Join(root, File), []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"peers"}]}]}}`), 0o644)
-	if added, err := Add(root, SessionStart, "rex brief", 0); !added || err != nil {
+	path := filepath.Join(t.TempDir(), "hooks.json")
+	_ = os.WriteFile(path, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"peers"}]}]}}`), 0o644)
+	if added, err := Add(path, SessionStart, "rex \"brief\"", 0); !added || err != nil {
 		t.Fatalf("add: %v %v", added, err)
 	}
-	if added, err := Add(root, SessionStart, "rex brief", 0); added || err != nil {
+	if added, err := Add(path, SessionStart, "rex \"brief\"", 0); added || err != nil {
 		t.Fatalf("second add: %v %v", added, err)
 	}
-	b, _ := os.ReadFile(filepath.Join(root, File))
+	b, _ := os.ReadFile(path)
 	var f fileFormat
-	if err := json.Unmarshal(b, &f); err != nil || len(f.Hooks["SessionStart"]) != 2 || f.Hooks["SessionStart"][1].Hooks[0].Command != "rex brief" {
+	if err := json.Unmarshal(b, &f); err != nil || len(f.Hooks["SessionStart"]) != 2 || f.Hooks["SessionStart"][1].Hooks[0].Command != `rex "brief"` {
 		t.Fatalf("file %s: %v", b, err)
 	}
 }

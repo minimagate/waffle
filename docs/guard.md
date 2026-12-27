@@ -9,11 +9,11 @@
 **Read** (only `web_fetch` gets here): allowed when the user's own messages contain the URL, or the exact call is trusted; otherwise judged, because a URL the agent chose can carry data out.
 
 **Write**:
-1. Blocked inside Waffle's own config folder, its trust list or the global `hooks.json`: the agent never edits its own permissions.
+1. Blocked on `~/.waffle/config.toml`, `~/.waffle/hooks.json` and the trust lists in `~/.waffle/trust/`: the agent never edits its own permissions.
 2. Blocked in plan mode.
 3. Judged when the path has non-ASCII characters, which a file system can fold onto another name.
-4. Allowed in the session's scratchpad, except `.git` and `.agents` inside it.
-5. Allowed inside the git repository, unless the repository holds the home folder, and never in `.git` or `.agents`. Symlinks are resolved to their target first.
+4. Allowed in the session's scratchpad, except `.git`, `.agents` and `.waffle` inside it.
+5. Allowed inside the git repository, unless the repository holds the home folder, and never in `.git`, `.agents` or `.waffle`. Symlinks are resolved to their target first.
 6. Allowed when trusted; otherwise judged.
 
 **Exec**:
@@ -28,7 +28,7 @@ Code can only block. Every allow beyond the plain rules comes from the user (tru
 
 ## Trust
 
-Ctrl+T on a blocked call trusts that exact call for the repository: the command, `web_fetch:<url>`, the MCP tool name, or `tool:<resolved path>`. Trust lives in `~/.local/share/waffle/trust/<repo>.toml`, written atomically. `/trust` shows it.
+Ctrl+T on a blocked call trusts that exact call for the repository: the command, `web_fetch:<url>`, the MCP tool name, or `tool:<resolved path>`. Trust lives in `~/.waffle/trust/<repo>.toml`, written atomically. `/trust` shows it.
 
 ## The judge
 

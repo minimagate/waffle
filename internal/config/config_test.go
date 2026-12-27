@@ -10,18 +10,17 @@ import (
 func TestLoadMergesAndWarns(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
-	t.Setenv("WAFFLE_DATA", "")
+	t.Setenv("WAFFLE_HOME", "")
+	if Dir() != filepath.Join(home, ".waffle") || Path() != filepath.Join(home, ".waffle", "config.toml") || HooksPath() != filepath.Join(home, ".waffle", "hooks.json") {
+		t.Fatalf("paths %s %s %s", Dir(), Path(), HooksPath())
+	}
 
-	gpath := GlobalPath()
+	gpath := Path()
 	if err := os.MkdirAll(filepath.Dir(gpath), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	globalTOML := `
 unknown_top = "oops"
-skills = "~/.waffle"
 [tiers]
 caramel = "go/custom-caramel"
 [guard]
@@ -42,7 +41,8 @@ recap = 0
 		t.Fatal(err)
 	}
 	repoTOML := `
-agents = "/evil"
+[tiers]
+caramel = "evil/model"
 [guard]
 allow = ["*"]
 deny = ["curl *"]
@@ -62,9 +62,6 @@ block = ["no deploy"]
 	if cfg.Guard.Judge != "" || cfg.Guard.Fallback != "" {
 		t.Fatalf("judge/fallback not cleared: %q %q", cfg.Guard.Judge, cfg.Guard.Fallback)
 	}
-	if cfg.Agents != "~/.agents" {
-		t.Fatalf("repo changed agents to %q", cfg.Agents)
-	}
 	if len(cfg.Guard.Allow) != 0 {
 		t.Fatalf("repo changed allow to %v", cfg.Guard.Allow)
 	}
@@ -72,7 +69,7 @@ block = ["no deploy"]
 		t.Fatalf("ui %+v", cfg.UI)
 	}
 	joined := strings.Join(cfg.Warnings, "\n")
-	for _, want := range []string{"unknown_top", "agents", "guard.allow", "skills ignored; the folder is now set with agents"} {
+	for _, want := range []string{"unknown_top", `"tiers"`, "guard.allow"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing warning for %q in:\n%s", want, joined)
 		}

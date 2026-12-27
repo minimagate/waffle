@@ -42,19 +42,21 @@ config  prompt             settings and every prompt text
 
 ## Where things live
 
+Everything Waffle keeps is in `~/.waffle`, which `WAFFLE_HOME` moves; a repository adds its own files beside its code.
+
 | Path | What |
 |---|---|
-| `~/.config/waffle/config.toml` | Settings ([config](config.md)) |
-| `<repo>/.agents/` | The repo's guard rules (`waffle.toml`), agents, commands and skills |
-| `~/.agents/` | Global instructions, skills, agents, commands and hooks ([knowledge](knowledge.md)) |
-| `~/.local/share/waffle/sessions/<id>.jsonl` | A session log ([session](session.md)) |
-| `~/.local/share/waffle/sessions/<id>/` | Its scratchpad, file snapshots and background logs |
-| `~/.local/share/waffle/memory/` | Notes and journals ([memory](memory.md)) |
-| `~/.local/share/waffle/trust/<repo>.toml` | Calls the user allowed always ([guard](guard.md)) |
-| `~/.local/share/waffle/history.jsonl` | Prompt history |
-| `~/.cache/waffle/models-<provider>.json` | Model facts, refreshed daily |
-
-`WAFFLE_DATA` and the `XDG_*` variables move these.
+| `~/.waffle/config.toml` | Settings ([config](config.md)) |
+| `~/.waffle/AGENTS.md`, `skills/`, `agents/`, `commands/` | Global instructions, skills, agents and commands ([knowledge](knowledge.md)) |
+| `~/.waffle/hooks.json` | Hooks ([hooks](hooks.md)) |
+| `~/.waffle/sessions/<id>.jsonl` | A session log ([session](session.md)) |
+| `~/.waffle/sessions/<id>/` | Its scratchpad, file snapshots and background logs |
+| `~/.waffle/memory/` | Notes and journals ([memory](memory.md)) |
+| `~/.waffle/trust/<repo>.toml` | Calls the user allowed always ([guard](guard.md)) |
+| `~/.waffle/history.jsonl` | Prompt history |
+| `~/.waffle/cache/models-<provider>.json` | Model facts, refreshed daily |
+| `<repo>/AGENTS.md`, `<repo>/.agents/` | The repo's instructions, skills, agents and commands |
+| `<repo>/.waffle/config.toml` | The repo's guard rules |
 
 ## The parts
 

@@ -99,14 +99,14 @@ type Catalog struct {
 	Warnings []string
 }
 
-func Load(skillsRoot, repoRoot string, tiers map[string]string) *Catalog {
+func Load(home, repoRoot string, tiers map[string]string) *Catalog {
 	c := &Catalog{defs: map[string]Definition{}}
 	for _, d := range builtin {
 		c.defs[strings.ToLower(d.Name)] = d
 	}
 	from := map[string]string{}
-	dirs := []string{filepath.Join(skillsRoot, "agents")}
-	if dir := knowledge.RepoDir(skillsRoot, repoRoot); dir != "" {
+	dirs := []string{filepath.Join(home, "agents")}
+	if dir := knowledge.RepoDir(repoRoot); dir != "" {
 		dirs = append(dirs, filepath.Join(dir, "agents"))
 	}
 	for _, dir := range dirs {

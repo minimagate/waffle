@@ -1,6 +1,6 @@
 # Hooks
 
-`internal/hook` runs the user's own shell commands on turn events. They live in `hooks.json` in the global agents folder (`~/.agents/hooks.json`), in the format Claude Code and Codex use, so one file can serve every harness. A repository's `.agents/hooks.json` is never read, and the guard never lets the agent edit the global one.
+`internal/hook` runs the user's own shell commands on turn events. They live in `~/.waffle/hooks.json`, in the format Claude Code and Codex use, so one file can serve every harness. A repository's hooks are never read, and the guard never lets the agent edit the global one.
 
 ```json
 {

@@ -35,10 +35,11 @@ func TestBareResumeOpensThePicker(t *testing.T) {
 
 func TestSetUpRexWritesEachPieceOnce(t *testing.T) {
 	dir := t.TempDir()
-	rex, agents := filepath.Join(dir, "rex"), filepath.Join(dir, "agents")
+	rex, home := filepath.Join(dir, "rex"), filepath.Join(dir, "waffle")
+	hooks := filepath.Join(home, "hooks.json")
 	_ = os.MkdirAll(rex, 0o755)
 	_ = os.WriteFile(filepath.Join(rex, "init.lua"), []byte(`rex.bind("cmd+b", "client.sidebar.toggle")`), 0o644)
-	done, err := setUpRex(rex, agents)
+	done, err := setUpRex(rex, home, hooks)
 	if err != nil || len(done) != 4 {
 		t.Fatalf("first run: %v, %q", err, done)
 	}
@@ -46,13 +47,13 @@ func TestSetUpRexWritesEachPieceOnce(t *testing.T) {
 	if string(init) != "rex.bind(\"cmd+b\", \"client.sidebar.toggle\")\n"+rexRequire+"\n" {
 		t.Fatalf("init.lua is %q", init)
 	}
-	if h, warn := hook.Load(agents); len(warn) != 0 || !h.Has(hook.SessionStart) {
+	if h, warn := hook.Load(hooks); len(warn) != 0 || !h.Has(hook.SessionStart) {
 		t.Fatalf("the hook did not load: %v", warn)
 	}
-	if _, err := os.Stat(filepath.Join(agents, "skills", "rex", "SKILL.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(home, "skills", "rex", "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
-	if done, err := setUpRex(rex, agents); err != nil || len(done) != 0 {
+	if done, err := setUpRex(rex, home, hooks); err != nil || len(done) != 0 {
 		t.Fatalf("second run changed %q, %v", done, err)
 	}
 }

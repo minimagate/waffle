@@ -30,8 +30,6 @@ const (
 
 const defaultTimeout = 60 * time.Second
 
-const File = "hooks.json"
-
 type Hook struct {
 	Event   Event
 	Matcher string
@@ -76,11 +74,7 @@ type fileFormat struct {
 	} `json:"hooks"`
 }
 
-func Load(root string) (*Hooks, []string) {
-	if root == "" {
-		return &Hooks{}, nil
-	}
-	path := filepath.Join(root, File)
+func Load(path string) (*Hooks, []string) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return &Hooks{}, nil
@@ -88,10 +82,10 @@ func Load(root string) (*Hooks, []string) {
 	if err != nil {
 		return &Hooks{}, []string{fmt.Sprintf("%s: %v", path, err)}
 	}
-	return Parse(b, path)
+	return parse(b, path)
 }
 
-func Parse(b []byte, path string) (*Hooks, []string) {
+func parse(b []byte, path string) (*Hooks, []string) {
 	var f fileFormat
 	if err := json.Unmarshal(b, &f); err != nil {
 		return &Hooks{}, []string{fmt.Sprintf("%s: %v", path, err)}
@@ -359,8 +353,7 @@ func (h *Hooks) holds(ev Event, command string) bool {
 	return false
 }
 
-func Add(root string, ev Event, command string, timeout int) (bool, error) {
-	path := filepath.Join(root, File)
+func Add(path string, ev Event, command string, timeout int) (bool, error) {
 	doc := map[string]any{}
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -371,7 +364,7 @@ func Add(root string, ev Event, command string, timeout int) (bool, error) {
 			return false, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	if h, _ := Parse(b, path); len(bytes.TrimSpace(b)) > 0 && h.holds(ev, command) {
+	if h, _ := parse(b, path); len(bytes.TrimSpace(b)) > 0 && h.holds(ev, command) {
 		return false, nil
 	}
 	events, _ := doc["hooks"].(map[string]any)
@@ -389,7 +382,7 @@ func Add(root string, ev Event, command string, timeout int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, err
 	}
 	return true, os.WriteFile(path, append(out, '\n'), 0o644)

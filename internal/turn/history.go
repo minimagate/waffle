@@ -46,6 +46,6 @@ func (e *Engine) Fork(entryID string) (*session.Session, string, error) {
 		return nil, "", errors.New("no such entry")
 	}
 	m, _ := session.DecodeMessage(en)
-	s, err := e.opt.Session.Fork(config.DataDir(), en.ParentID)
+	s, err := e.opt.Session.Fork(config.Dir(), en.ParentID)
 	return s, m.Said(), err
 }

@@ -65,7 +65,6 @@ type MCP struct {
 }
 
 type Config struct {
-	Agents    string                   `toml:"agents"`
 	Tiers     map[string]string        `toml:"tiers"`
 	Providers map[string]Provider      `toml:"providers"`
 	Models    map[string]ModelOverride `toml:"models"`
@@ -85,7 +84,6 @@ const (
 
 func Default() Config {
 	return Config{
-		Agents: "~/.agents",
 		Tiers: map[string]string{
 			"butter":  "go/hy4-flash",
 			"caramel": "go/deepseek-v4.1-flash",
@@ -143,32 +141,21 @@ func Expand(p string) string {
 	return p
 }
 
-func GlobalPath() string {
-	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
-		return filepath.Join(x, "waffle", "config.toml")
-	}
-	return filepath.Join(Home(), ".config", "waffle", "config.toml")
-}
-
-func RepoPath(repoRoot string) string {
-	return filepath.Join(repoRoot, ".agents", "waffle.toml")
-}
-
-func DataDir() string {
-	if x := os.Getenv("WAFFLE_DATA"); x != "" {
+func Dir() string {
+	if x := os.Getenv("WAFFLE_HOME"); x != "" {
 		return x
 	}
-	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
-		return filepath.Join(x, "waffle")
-	}
-	return filepath.Join(Home(), ".local", "share", "waffle")
+	return filepath.Join(Home(), ".waffle")
 }
 
-func CacheDir() string {
-	if x := os.Getenv("XDG_CACHE_HOME"); x != "" {
-		return filepath.Join(x, "waffle")
-	}
-	return filepath.Join(Home(), ".cache", "waffle")
+func Path() string { return filepath.Join(Dir(), "config.toml") }
+
+func HooksPath() string { return filepath.Join(Dir(), "hooks.json") }
+
+func CacheDir() string { return filepath.Join(Dir(), "cache") }
+
+func RepoPath(repoRoot string) string {
+	return filepath.Join(repoRoot, ".waffle", "config.toml")
 }
 
 type rawGuard struct {
@@ -182,7 +169,6 @@ type rawGuard struct {
 }
 
 type rawConfig struct {
-	Agents    string                   `toml:"agents"`
 	Tiers     map[string]string        `toml:"tiers"`
 	Providers map[string]Provider      `toml:"providers"`
 	Models    map[string]ModelOverride `toml:"models"`
@@ -196,21 +182,12 @@ type rawConfig struct {
 func Load(repoRoot string) (Config, error) {
 	cfg := Default()
 	var global rawConfig
-	if md, err := toml.DecodeFile(GlobalPath(), &global); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return cfg, fmt.Errorf("%s: %w", GlobalPath(), err)
+	if md, err := toml.DecodeFile(Path(), &global); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return cfg, fmt.Errorf("%s: %w", Path(), err)
 	} else if err == nil {
 		mergeGlobal(&cfg, global)
-		told := map[string]bool{}
 		for _, k := range md.Undecoded() {
-			top := k[0]
-			switch {
-			case told[top]:
-			case moved[top] != "":
-				told[top] = true
-				cfg.Warnings = append(cfg.Warnings, "config: "+top+" ignored; "+moved[top])
-			default:
-				cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("config: unknown key %q ignored", k.String()))
-			}
+			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("config: unknown key %q ignored", k.String()))
 		}
 	}
 	if repoRoot != "" {
@@ -227,15 +204,7 @@ func Load(repoRoot string) (Config, error) {
 	return cfg, nil
 }
 
-var moved = map[string]string{
-	"skills": "the folder is now set with agents, ~/.agents by default",
-	"hooks":  "hooks now live in hooks.json in the agents folder, in the standard format",
-}
-
 func mergeGlobal(cfg *Config, g rawConfig) {
-	if g.Agents != "" {
-		cfg.Agents = g.Agents
-	}
 	for k, v := range g.Tiers {
 		cfg.Tiers[k] = v
 	}

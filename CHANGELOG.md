@@ -2,6 +2,14 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.2.0
+
+Waffle keeps everything in one folder, `~/.waffle`, the way Claude Code keeps `~/.claude` and Codex `~/.codex`: `config.toml`, the global `AGENTS.md` (or `WAFFLE.md`), `skills/`, `agents/`, `commands/`, `hooks.json`, and the sessions, memory, trust lists, prompt history and model cache. `WAFFLE_HOME` moves it. Inside, the files keep the formats other harnesses share, so a skills repository can link the same instructions, skills, agents and hooks into every one of them.
+
+A repository keeps `AGENTS.md` at its root and its skills, agents and commands in `.agents/`, the folder other harnesses read too. Its guard rules are back in `.waffle/config.toml`.
+
+There is no migration: `~/.config/waffle`, `~/.local/share/waffle`, `~/.cache/waffle`, `~/.agents` and the `agents` key are no longer read, and `WAFFLE_DATA` and the `XDG_*` variables no longer move anything. `/waffle` now only asks the agent to write `AGENTS.md`; it no longer creates empty folders or a config.
+
 ## 1.1.0
 
 Waffle reads the layout other harnesses share, so one folder serves them all. The global folder is `~/.agents` (the `agents` key in the config), and a repository has `.agents/`: skills in `skills/<name>/SKILL.md`, agents in `agents/`, commands in `commands/`. Every skill is listed in the prompt, and a repository's skill wins over a global one. The `core/`, `projects/` and category folders of `~/.waffle` are gone.

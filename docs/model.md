@@ -10,7 +10,7 @@ A name is either a **tier** or a **slug**. Tiers are short names in `[tiers]`: `
 
 ## Facts
 
-Facts are what Waffle knows about a model: its context window, reasoning efforts, image input, prices, time-of-day price multipliers, which API it speaks and where it puts reasoning. They come from the provider's `GET /models`, cached for a day in `~/.cache/waffle/models-<provider>.json`, with a stale copy used when the fetch fails. `[models.<id>]` in config overrides effort, context, vision and prices. A model that is not served over Chat Completions is refused; an unknown context window counts as 128k.
+Facts are what Waffle knows about a model: its context window, reasoning efforts, image input, prices, time-of-day price multipliers, which API it speaks and where it puts reasoning. They come from the provider's `GET /models`, cached for a day in `~/.waffle/cache/models-<provider>.json`, with a stale copy used when the fetch fails. `[models.<id>]` in config overrides effort, context, vision and prices. A model that is not served over Chat Completions is refused; an unknown context window counts as 128k.
 
 `Facts.Cost` prices a usage: the provider's own reported cost when it sends one, otherwise tokens times prices times the multiplier for the current UTC time.
 

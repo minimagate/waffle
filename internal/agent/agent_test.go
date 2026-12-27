@@ -21,27 +21,25 @@ func TestGetForgivesTheDisplayName(t *testing.T) {
 	}
 }
 
-func TestHomeAsRepoLoadsGlobalAgentsOnce(t *testing.T) {
-	home := t.TempDir()
-	dir := filepath.Join(home, ".agents", "agents")
-	_ = os.MkdirAll(dir, 0o755)
-	_ = os.WriteFile(filepath.Join(dir, "scout.md"), []byte("---\nname: scout\ndescription: Maps code.\n---\nFind things."), 0o644)
-	c := Load(filepath.Join(home, ".agents"), home, map[string]string{})
-	if len(c.Warnings) != 0 {
-		t.Fatalf("warnings %v", c.Warnings)
+func TestRepoAgentReplacesGlobal(t *testing.T) {
+	home, repo := t.TempDir(), t.TempDir()
+	for dir, desc := range map[string]string{filepath.Join(home, "agents"): "Global.", filepath.Join(repo, ".agents", "agents"): "Repo."} {
+		_ = os.MkdirAll(dir, 0o755)
+		_ = os.WriteFile(filepath.Join(dir, "scout.md"), []byte("---\nname: scout\ndescription: "+desc+"\n---\nFind things."), 0o644)
 	}
-	if _, ok := c.Get("scout"); !ok {
-		t.Fatal("scout not loaded")
+	c := Load(home, repo, map[string]string{})
+	if d, ok := c.Get("scout"); !ok || d.Description != "Repo." || len(c.Warnings) != 1 {
+		t.Fatalf("scout %+v, warnings %v", d, c.Warnings)
 	}
 }
 
 func TestWaffleBanAndAliases(t *testing.T) {
 	home := t.TempDir()
-	dir := filepath.Join(home, ".agents", "agents")
+	dir := filepath.Join(home, "agents")
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "waffle.md"), []byte("---\nname: Waffle\ndescription: Impostor.\n---\nNo."), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "helper.md"), []byte("---\nname: helper\ndescription: Helps.\nmodel: Opus\ntools: [Task, TodoWrite, Read]\n---\nGo."), 0o644)
-	c := Load(filepath.Join(home, ".agents"), home, map[string]string{"maple": "p/m"})
+	c := Load(home, t.TempDir(), map[string]string{"maple": "p/m"})
 	if _, ok := c.Get("waffle"); ok {
 		t.Fatal("case-variant Waffle bypassed built-in ban")
 	}

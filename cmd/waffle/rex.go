@@ -37,7 +37,7 @@ func setUp(name string, cfg config.Config) int {
 		fmt.Fprintf(os.Stderr, "waffle: no integration %q; there is rex\n", name)
 		return 2
 	}
-	done, err := setUpRex(rexConfigDir(), config.Expand(cfg.Agents))
+	done, err := setUpRex(rexConfigDir(), config.Dir(), config.HooksPath())
 	for _, d := range done {
 		fmt.Println("waffle:", d)
 	}
@@ -66,7 +66,7 @@ func rexConfigDir() string {
 	return filepath.Join(config.Home(), ".config", "rex")
 }
 
-func setUpRex(rexDir, agents string) ([]string, error) {
+func setUpRex(rexDir, home, hooks string) ([]string, error) {
 	var done []string
 	rule := filepath.Join(rexDir, "waffle.lua")
 	if !fileHas(rule, "resume.trust.waffle") {
@@ -82,19 +82,19 @@ func setUpRex(rexDir, agents string) ([]string, error) {
 		}
 		done = append(done, "loaded it from "+init)
 	}
-	skill := filepath.Join(agents, "skills", "rex", "SKILL.md")
+	skill := filepath.Join(home, "skills", "rex", "SKILL.md")
 	if _, err := os.Stat(skill); os.IsNotExist(err) {
 		if err := writeFile(skill, rexSkill); err != nil {
 			return done, err
 		}
 		done = append(done, "added the rex skill at "+skill)
 	}
-	added, err := hook.Add(agents, hook.SessionStart, rexHook, 0)
+	added, err := hook.Add(hooks, hook.SessionStart, rexHook, 0)
 	if err != nil {
 		return done, err
 	}
 	if added {
-		done = append(done, "added a SessionStart hook that briefs Waffle on its Rex pane to "+filepath.Join(agents, hook.File))
+		done = append(done, "added a SessionStart hook that briefs Waffle on its Rex pane to "+hooks)
 	}
 	return done, nil
 }

@@ -20,7 +20,7 @@ func loadCommands(root, repoRoot string) map[string]Command {
 	if root != "" {
 		dirs = append(dirs, filepath.Join(root, "commands"))
 	}
-	if dir := RepoDir(root, repoRoot); dir != "" {
+	if dir := RepoDir(repoRoot); dir != "" {
 		dirs = append(dirs, filepath.Join(dir, "commands"))
 	}
 	for _, dir := range dirs {
