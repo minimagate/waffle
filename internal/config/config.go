@@ -64,15 +64,8 @@ type MCP struct {
 	Read    []string          `toml:"read"`
 }
 
-type Hook struct {
-	Event   string   `toml:"event"`
-	Tools   []string `toml:"tools"`
-	Command string   `toml:"command"`
-	Timeout int      `toml:"timeout"`
-}
-
 type Config struct {
-	Skills    string                   `toml:"skills"`
+	Agents    string                   `toml:"agents"`
 	Tiers     map[string]string        `toml:"tiers"`
 	Providers map[string]Provider      `toml:"providers"`
 	Models    map[string]ModelOverride `toml:"models"`
@@ -81,7 +74,6 @@ type Config struct {
 	Web       Web                      `toml:"web"`
 	UI        UI                       `toml:"ui"`
 	MCP       map[string]MCP           `toml:"mcp"`
-	Hooks     []Hook                   `toml:"hooks"`
 
 	Warnings []string `toml:"-"`
 }
@@ -93,7 +85,7 @@ const (
 
 func Default() Config {
 	return Config{
-		Skills: "~/.waffle",
+		Agents: "~/.agents",
 		Tiers: map[string]string{
 			"butter":  "go/hy4-flash",
 			"caramel": "go/deepseek-v4.1-flash",
@@ -158,6 +150,10 @@ func GlobalPath() string {
 	return filepath.Join(Home(), ".config", "waffle", "config.toml")
 }
 
+func RepoPath(repoRoot string) string {
+	return filepath.Join(repoRoot, ".agents", "waffle.toml")
+}
+
 func DataDir() string {
 	if x := os.Getenv("WAFFLE_DATA"); x != "" {
 		return x
@@ -186,7 +182,7 @@ type rawGuard struct {
 }
 
 type rawConfig struct {
-	Skills    string                   `toml:"skills"`
+	Agents    string                   `toml:"agents"`
 	Tiers     map[string]string        `toml:"tiers"`
 	Providers map[string]Provider      `toml:"providers"`
 	Models    map[string]ModelOverride `toml:"models"`
@@ -195,7 +191,6 @@ type rawConfig struct {
 	Web       Web                      `toml:"web"`
 	UI        UI                       `toml:"ui"`
 	MCP       map[string]MCP           `toml:"mcp"`
-	Hooks     []Hook                   `toml:"hooks"`
 }
 
 func Load(repoRoot string) (Config, error) {
@@ -205,12 +200,21 @@ func Load(repoRoot string) (Config, error) {
 		return cfg, fmt.Errorf("%s: %w", GlobalPath(), err)
 	} else if err == nil {
 		mergeGlobal(&cfg, global)
+		told := map[string]bool{}
 		for _, k := range md.Undecoded() {
-			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("config: unknown key %q ignored", k.String()))
+			top := k[0]
+			switch {
+			case told[top]:
+			case moved[top] != "":
+				told[top] = true
+				cfg.Warnings = append(cfg.Warnings, "config: "+top+" ignored; "+moved[top])
+			default:
+				cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("config: unknown key %q ignored", k.String()))
+			}
 		}
 	}
 	if repoRoot != "" {
-		path := filepath.Join(repoRoot, ".waffle", "config.toml")
+		path := RepoPath(repoRoot)
 		var repo Config
 		md, err := toml.DecodeFile(path, &repo)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -223,9 +227,14 @@ func Load(repoRoot string) (Config, error) {
 	return cfg, nil
 }
 
+var moved = map[string]string{
+	"skills": "the folder is now set with agents, ~/.agents by default",
+	"hooks":  "hooks now live in hooks.json in the agents folder, in the standard format",
+}
+
 func mergeGlobal(cfg *Config, g rawConfig) {
-	if g.Skills != "" {
-		cfg.Skills = g.Skills
+	if g.Agents != "" {
+		cfg.Agents = g.Agents
 	}
 	for k, v := range g.Tiers {
 		cfg.Tiers[k] = v
@@ -279,7 +288,6 @@ func mergeGlobal(cfg *Config, g rawConfig) {
 	for k, v := range g.MCP {
 		cfg.MCP[k] = v
 	}
-	cfg.Hooks = append(cfg.Hooks, g.Hooks...)
 }
 
 func mergeRepo(cfg *Config, r Config, md toml.MetaData) {

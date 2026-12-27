@@ -2,6 +2,7 @@ package turn
 
 import (
 	"context"
+	"path/filepath"
 
 	"github.com/minimagate/waffle/internal/agent"
 	"github.com/minimagate/waffle/internal/config"
@@ -28,8 +29,9 @@ type Setup struct {
 func Open(ctx context.Context, s Setup) (*Engine, error) {
 	cfg := s.Config
 	reg := model.NewRegistry(cfg)
-	know := knowledge.Load(config.Expand(cfg.Skills), s.Repo)
-	agents := agent.Load(config.Expand(cfg.Skills), s.Repo.Root, cfg.Tiers)
+	root := config.Expand(cfg.Agents)
+	know := knowledge.Load(root, s.Repo)
+	agents := agent.Load(root, s.Repo.Root, cfg.Tiers)
 	var eng *Engine
 	judge := &guard.Judge{
 		Model: cfg.Guard.Judge, Fallback: cfg.Guard.Fallback, Decider: reg.Decider, Resolve: reg.Resolve,
@@ -40,8 +42,8 @@ func Open(ctx context.Context, s Setup) (*Engine, error) {
 			}
 		},
 	}
-	g := guard.New(cfg.Guard, s.Repo.Name, judge)
-	hooks, hookWarnings := hook.New(cfg.Hooks)
+	g := guard.New(cfg.Guard, s.Repo.Name, judge, filepath.Join(root, hook.File))
+	hooks, hookWarnings := hook.Load(root)
 	var hub *mcp.Hub
 	if s.MCP && len(cfg.MCP) > 0 {
 		hub = mcp.Start(cfg.MCP, s.Cwd)

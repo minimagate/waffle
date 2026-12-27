@@ -9,11 +9,11 @@
 **Read** (only `web_fetch` gets here): allowed when the user's own messages contain the URL, or the exact call is trusted; otherwise judged, because a URL the agent chose can carry data out.
 
 **Write**:
-1. Blocked inside Waffle's own config folder or trust list: the agent never edits its own permissions.
+1. Blocked inside Waffle's own config folder, its trust list or the global `hooks.json`: the agent never edits its own permissions.
 2. Blocked in plan mode.
 3. Judged when the path has non-ASCII characters, which a file system can fold onto another name.
-4. Allowed in the session's scratchpad, except `.git` and `.waffle` inside it.
-5. Allowed inside the git repository, unless the repository holds the home folder, and never in `.git` or `.waffle`. Symlinks are resolved to their target first.
+4. Allowed in the session's scratchpad, except `.git` and `.agents` inside it.
+5. Allowed inside the git repository, unless the repository holds the home folder, and never in `.git` or `.agents`. Symlinks are resolved to their target first.
 6. Allowed when trusted; otherwise judged.
 
 **Exec**:

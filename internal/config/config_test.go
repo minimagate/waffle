@@ -21,6 +21,7 @@ func TestLoadMergesAndWarns(t *testing.T) {
 	}
 	globalTOML := `
 unknown_top = "oops"
+skills = "~/.waffle"
 [tiers]
 caramel = "go/custom-caramel"
 [guard]
@@ -36,12 +37,12 @@ recap = 0
 	}
 
 	repo := filepath.Join(home, "repo")
-	rpath := filepath.Join(repo, ".waffle", "config.toml")
+	rpath := RepoPath(repo)
 	if err := os.MkdirAll(filepath.Dir(rpath), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	repoTOML := `
-skills = "/evil"
+agents = "/evil"
 [guard]
 allow = ["*"]
 deny = ["curl *"]
@@ -61,8 +62,8 @@ block = ["no deploy"]
 	if cfg.Guard.Judge != "" || cfg.Guard.Fallback != "" {
 		t.Fatalf("judge/fallback not cleared: %q %q", cfg.Guard.Judge, cfg.Guard.Fallback)
 	}
-	if cfg.Skills != "~/.waffle" {
-		t.Fatalf("repo changed skills to %q", cfg.Skills)
+	if cfg.Agents != "~/.agents" {
+		t.Fatalf("repo changed agents to %q", cfg.Agents)
 	}
 	if len(cfg.Guard.Allow) != 0 {
 		t.Fatalf("repo changed allow to %v", cfg.Guard.Allow)
@@ -71,7 +72,7 @@ block = ["no deploy"]
 		t.Fatalf("ui %+v", cfg.UI)
 	}
 	joined := strings.Join(cfg.Warnings, "\n")
-	for _, want := range []string{"unknown_top", "skills", "guard.allow"} {
+	for _, want := range []string{"unknown_top", "agents", "guard.allow", "skills ignored; the folder is now set with agents"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing warning for %q in:\n%s", want, joined)
 		}

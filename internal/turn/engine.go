@@ -103,7 +103,11 @@ func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 	for _, d := range opt.Agents.List() {
 		agents = append(agents, d.Name+": "+d.Description)
 	}
-	start := opt.Hooks.Run(ctx, hook.Payload{Event: hook.SessionStart, Session: opt.Session.ID, Cwd: opt.Cwd})
+	source := "startup"
+	if len(opt.Session.Messages()) > 0 {
+		source = "resume"
+	}
+	start := opt.Hooks.Run(ctx, hook.Payload{Event: hook.SessionStart, Session: opt.Session.ID, Transcript: opt.Session.Path(), Cwd: opt.Cwd, Source: source})
 	e.warnings = append(e.warnings, start.Errors...)
 	e.prompt = opt.Knowledge.MainPrompt(knowledge.Setting{
 		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Memory: opt.Memory.Prompt(), Hooks: start.Context,

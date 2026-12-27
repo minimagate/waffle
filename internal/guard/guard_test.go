@@ -53,7 +53,8 @@ func TestCheckFastPath(t *testing.T) {
 	t.Setenv("WAFFLE_DATA", filepath.Join(dir, "data"))
 	repo := filepath.Join(dir, "repo")
 	_ = os.MkdirAll(repo, 0o755)
-	g := New(config.Default().Guard, "repo", nil)
+	hooks := filepath.Join(dir, "agents", "hooks.json")
+	g := New(config.Default().Guard, "repo", nil, hooks)
 	gc := Context{Cwd: repo, Root: repo, Git: true, UserMessages: []string{"fix it"}}
 	ctx := context.Background()
 	expect := func(name string, c Call, mode Mode, allow bool, by string) {
@@ -66,6 +67,9 @@ func TestCheckFastPath(t *testing.T) {
 	expect("read", call("read", tool.Read, map[string]any{"path": "/etc/hosts"}), Auto, true, "read")
 	expect("write in repo", call("edit", tool.Write, map[string]any{"path": "main.go"}), Auto, true, "repo")
 	expect("write .git", call("write", tool.Write, map[string]any{"path": ".git/config"}), Auto, false, "judge")
+	expect("write .agents", call("write", tool.Write, map[string]any{"path": ".agents/waffle.toml"}), Auto, false, "judge")
+	expect("write hooks", call("write", tool.Write, map[string]any{"path": hooks}), Auto, false, "deny")
+	expect("shell hooks", call("bash", tool.Exec, map[string]any{"command": "echo {} > " + hooks}), Auto, false, "deny")
 	expect("write outside", call("write", tool.Write, map[string]any{"path": "/tmp/x"}), Auto, false, "judge")
 	expect("write config", call("write", tool.Write, map[string]any{"path": filepath.Join(config.Home(), ".config/waffle/config.toml")}), Auto, false, "deny")
 	expect("plain read", call("bash", tool.Exec, map[string]any{"command": "git status && ls"}), Auto, false, "judge")

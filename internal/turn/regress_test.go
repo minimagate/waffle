@@ -46,7 +46,7 @@ func dups(req fake.Request) []string {
 func TestForkAgentSendsNoOrphanResults(t *testing.T) {
 	r := newRig(t, setup{headless: true, files: map[string]string{
 		"a.txt":                    "x",
-		".waffle/agents/forker.md": "---\nname: forker\ndescription: forks\nmodel: maple\ncontext: fork\n---\nDo it.\n",
+		".agents/agents/forker.md": "---\nname: forker\ndescription: forks\nmodel: maple\ncontext: fork\n---\nDo it.\n",
 	}})
 	r.llm.Script("maple", fake.Text("forked answer"))
 	r.llm.Script("main",
@@ -111,7 +111,7 @@ func TestFollowUpSurvivesInputAtTurnEnd(t *testing.T) {
 
 func TestSubagentBlocksStayWithTheSubagent(t *testing.T) {
 	r := newRig(t, setup{headless: true, files: map[string]string{
-		".waffle/agents/helper.md": "---\nname: helper\ndescription: helps\nmodel: maple\n---\nDo it.\n",
+		".agents/agents/helper.md": "---\nname: helper\ndescription: helps\nmodel: maple\n---\nDo it.\n",
 	}})
 	r.llm.Handle("judge", fake.Block("not asked"))
 	r.llm.Script("maple", fake.Tool("bash", map[string]any{"command": "make deploy"}), fake.Text("I needed make deploy."))
@@ -128,7 +128,7 @@ func TestSubagentBlocksStayWithTheSubagent(t *testing.T) {
 
 func TestForkedSubagentEmptyReplyIsNotStale(t *testing.T) {
 	r := newRig(t, setup{headless: true, files: map[string]string{
-		".waffle/agents/forker.md": "---\nname: forker\ndescription: forks\nmodel: maple\ncontext: fork\n---\nGo.\n",
+		".agents/agents/forker.md": "---\nname: forker\ndescription: forks\nmodel: maple\ncontext: fork\n---\nGo.\n",
 	}})
 	r.llm.Script("maple", fake.Reply{Text: "", Status: 500}, fake.Reply{Text: "", Status: 500}, fake.Reply{Text: "", Status: 500}, fake.Reply{Text: "", Status: 500})
 	r.llm.Script("main",
@@ -181,7 +181,7 @@ func TestRestoreUsageKeepsContext(t *testing.T) {
 
 func TestSteeringPreservesAgentInstruction(t *testing.T) {
 	r := newRig(t, setup{files: map[string]string{
-		".waffle/agents/scout.md": "---\nname: scout\ndescription: scouts\nmodel: maple\n---\nGo.\n",
+		".agents/agents/scout.md": "---\nname: scout\ndescription: scouts\nmodel: maple\n---\nGo.\n",
 	}})
 	r.llm.Script("main",
 		fake.Reply{Calls: []fake.Call{{Name: "bash", Args: map[string]any{"command": "sleep 0.3"}}}},

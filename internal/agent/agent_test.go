@@ -23,10 +23,10 @@ func TestGetForgivesTheDisplayName(t *testing.T) {
 
 func TestHomeAsRepoLoadsGlobalAgentsOnce(t *testing.T) {
 	home := t.TempDir()
-	dir := filepath.Join(home, ".waffle", "agents")
+	dir := filepath.Join(home, ".agents", "agents")
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "scout.md"), []byte("---\nname: scout\ndescription: Maps code.\n---\nFind things."), 0o644)
-	c := Load(filepath.Join(home, ".waffle"), home, map[string]string{})
+	c := Load(filepath.Join(home, ".agents"), home, map[string]string{})
 	if len(c.Warnings) != 0 {
 		t.Fatalf("warnings %v", c.Warnings)
 	}
@@ -37,11 +37,11 @@ func TestHomeAsRepoLoadsGlobalAgentsOnce(t *testing.T) {
 
 func TestWaffleBanAndAliases(t *testing.T) {
 	home := t.TempDir()
-	dir := filepath.Join(home, ".waffle", "agents")
+	dir := filepath.Join(home, ".agents", "agents")
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "waffle.md"), []byte("---\nname: Waffle\ndescription: Impostor.\n---\nNo."), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "helper.md"), []byte("---\nname: helper\ndescription: Helps.\nmodel: Opus\ntools: [Task, TodoWrite, Read]\n---\nGo."), 0o644)
-	c := Load(filepath.Join(home, ".waffle"), home, map[string]string{"maple": "p/m"})
+	c := Load(filepath.Join(home, ".agents"), home, map[string]string{"maple": "p/m"})
 	if _, ok := c.Get("waffle"); ok {
 		t.Fatal("case-variant Waffle bypassed built-in ban")
 	}

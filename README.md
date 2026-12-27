@@ -27,7 +27,7 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 
 [docs/](docs/README.md) explains how each part works.
 
-A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (only inside a git repository that is not your home folder, never in `.git` or `.waffle`, and symlinks are followed to their target; anywhere else the judge decides), `exec` goes through rules, trust and the judge, `agent` starts or manages a subagent (`agent`, `jobs`). Two tools are judged even without shell commands: `web_fetch` (a `read`) of a URL you did not give, since a URL can carry data out, and `memory` (an `exec`), so a page cannot plant a note. Every shell command goes to the judge: there is no hand-written list of safe commands to slip past. Only deny rules, Waffle's own files and the length limit are checked in code first, and they can only block. Ctrl+T trusts the exact call for the repo. In plan mode the judge allows only what reads and changes nothing.
+A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (only inside a git repository that is not your home folder, never in `.git` or `.agents`, and symlinks are followed to their target; anywhere else the judge decides), `exec` goes through rules, trust and the judge, `agent` starts or manages a subagent (`agent`, `jobs`). Two tools are judged even without shell commands: `web_fetch` (a `read`) of a URL you did not give, since a URL can carry data out, and `memory` (an `exec`), so a page cannot plant a note. Every shell command goes to the judge: there is no hand-written list of safe commands to slip past. Only deny rules, Waffle's own files and the length limit are checked in code first, and they can only block. Ctrl+T trusts the exact call for the repo. In plan mode the judge allows only what reads and changes nothing.
 
 The **judge** is Jev, a decision model on OpenRouter (`OPENROUTER_API_KEY`): one call of about 250ms and a few hundredths of a cent, which returns how likely the call is to be fine and, when it is not, the block rule it breaks. That rule is the reason the agent sees. Jev sees your messages, the agent's earlier calls and the call itself, never tool output. Without a key, or when Jev fails, the `fallback` tier judges instead; when both fail, the call is blocked.
 
@@ -58,14 +58,14 @@ The defaults read three keys from the environment:
 - `!cmd` runs a command yourself, `&path` attaches a file, `@agent task` sends an agent, `/jobs` lists agents and background commands, `/stop [id]` stops them, `/help` lists commands.
 - The transcript prints into the terminal's scrollback and stays: replies stream paragraph by paragraph, thinking prints as a short faint note once it ends (ctrl+o shows it all), edits show a syntax-highlighted diff. Waffle checks in with you while it works instead of chaining silent tool calls.
 - In a terminal that supports it, such as Rex, the tab shows a short name for the session and whether Waffle is working, done, waiting on your answer or blocked, what it and each subagent are doing; after a restart the terminal can bring the session back. See [docs/clients.md](docs/clients.md#the-terminal).
-- `/waffle` sets a repo up: it creates `.waffle/` (config, agents, commands, skills) and has the agent write `WAFFLE.md` from the code. Waffle reads `AGENTS.md` (or `CLAUDE.md`) first, then `WAFFLE.md` for what is specific to Waffle.
+- `/waffle` sets a repo up: it creates `.agents/` (Waffle's `waffle.toml`, agents, commands, skills) and has the agent write `AGENTS.md` from the code.
 
 ## Config
 
-`~/.config/waffle/config.toml`. Everything is optional. A repo's `.waffle/config.toml` may only add `guard.deny` and `guard.block`.
+`~/.config/waffle/config.toml`. Everything is optional. A repo's `.agents/waffle.toml` may only add `guard.deny` and `guard.block`.
 
 ```toml
-skills = "~/.waffle"
+agents = "~/.agents"    # the agents folder: instructions, skills, agents, commands, hooks
 
 [tiers]
 caramel = "go/deepseek-v4.1-flash"
@@ -86,20 +86,28 @@ read = ["get_*", "list_*", "search_*"]   # tools the guard treats as reads
 url = "https://example.com/mcp"
 key_cmd = "security find-generic-password -s docs-mcp -w"
 tools = ["search"]      # only these
-
-[[hooks]]
-event = "after_tool"    # session_start, before_tool, after_tool, turn_end
-tools = ["edit", "write"]
-command = "gofmt -l \"$WAFFLE_PATH\""
 ```
+
+## The agents folder
+
+Waffle reads the same files as other harnesses, so one folder serves them all. The global one is `~/.agents`; a repository has its own `.agents/`.
+
+| File | What |
+|---|---|
+| `AGENTS.md` | Instructions. A `WAFFLE.md` beside it is read instead, for Waffle only. In a repo, `CLAUDE.md` is the last fallback |
+| `skills/<name>/SKILL.md` | Skills, each listed in the prompt with its description. A repo's skill wins over a global one with the same name |
+| `agents/<name>.md` | Agents, in Claude Code's frontmatter |
+| `commands/<name>.md` | Prompts that become `/name` |
+| `hooks.json` | Hooks, in the format Claude Code and Codex use. Global only |
+| `waffle.toml` | A repo's guard rules. Repo only |
 
 ## Extending
 
 - **Tools from outside:** any MCP server, under `[mcp.<name>]`. Its tools appear as `<name>_<tool>`, connect in the background and join with the first message. A tool is a read when the server marks it read-only or it matches `read`; otherwise the judge sees it, and Ctrl+T trusts it for the repo. `/tools` shows every tool and server.
-- **Hooks:** a shell command with the event as JSON on stdin and `WAFFLE_EVENT`, `WAFFLE_TOOL`, `WAFFLE_PATH`, `WAFFLE_SESSION` set. Exit 0 is silent, except that `session_start` output joins the prompt. Exit 2 speaks to the agent: `before_tool` blocks the call with the output as the reason, `after_tool` appends it to the result, `turn_end` makes the agent continue (three times at most). Other exits show as a note. Hooks are global only.
-- **Commands:** `<skills>/commands/<name>.md` or `<repo>/.waffle/commands/<name>.md` become `/name`; `$ARGUMENTS` takes the rest of the line, or it is appended.
-- **Agents:** `<skills>/agents/<name>.md` or `<repo>/.waffle/agents/<name>.md`, frontmatter `name`, `description`, `model`, `effort`, `tools`, `skills`, `context: fresh|fork`. The agent tool only accepts the listed names, forgiving case. Each agent gets an id such as `scout-1`: with the `jobs` tool the main agent sends a running agent a correction it reads at its next step, wakes a finished one with a follow-up (it keeps its whole conversation), or stops it. No agent gets the `memory` or `recall` tools, and none can start another.
-- **Skills:** `SKILL.md` folders under the skills root, `~/.waffle` by default: `WAFFLE.md` there is the global instructions, `core/` skills are listed in the prompt with their descriptions, `projects/<repo>/` skills are listed only in that repo, and any other folder holds skills that are named and loaded on demand. A repo's `.waffle/skills/` are listed too and win over global ones. Skills written for Claude Code work as they are: the prompt maps its tool names to Waffle's.
+- **Hooks:** `~/.agents/hooks.json` runs `SessionStart`, `PreToolUse`, `PostToolUse` and `Stop` command hooks, with the standard JSON on stdin (`hook_event_name`, `session_id`, `cwd`, `tool_name`, `tool_input`, …). Exit 0 is silent, except that `SessionStart` output joins the prompt. Exit 2, or a JSON `decision` of `block`, speaks to the agent: `PreToolUse` blocks the call with stderr as the reason, `PostToolUse` appends it to the result, `Stop` makes the agent continue (three times at most). Other exits show as a note. See [docs/hooks.md](docs/hooks.md).
+- **Commands:** `commands/<name>.md` in either agents folder become `/name`; `$ARGUMENTS` takes the rest of the line, or it is appended.
+- **Agents:** `agents/<name>.md` in either agents folder, frontmatter `name`, `description`, `model`, `effort`, `tools`, `skills`, `context: fresh|fork`. The agent tool only accepts the listed names, forgiving case. Each agent gets an id such as `scout-1`: with the `jobs` tool the main agent sends a running agent a correction it reads at its next step, wakes a finished one with a follow-up (it keeps its whole conversation), or stops it. No agent gets the `memory` or `recall` tools, and none can start another.
+- **Skills:** `skills/<name>/SKILL.md` in either agents folder. Skills written for Claude Code work as they are: the prompt maps its tool names to Waffle's.
 
 ## Memory, compaction and scratchpad
 

@@ -27,7 +27,7 @@ func Scaffold(root string) ([]string, error) {
 	if root == "" {
 		return nil, errors.New("no repository here")
 	}
-	dir := filepath.Join(root, ".waffle")
+	dir := filepath.Join(root, ".agents")
 	var made []string
 	for _, sub := range []string{"agents", "commands", "skills"} {
 		p := filepath.Join(dir, sub)
@@ -37,27 +37,18 @@ func Scaffold(root string) ([]string, error) {
 		if err := os.MkdirAll(p, 0o755); err != nil {
 			return made, err
 		}
-		made = append(made, ".waffle/"+sub+"/")
+		made = append(made, ".agents/"+sub+"/")
 	}
-	cfg := filepath.Join(dir, "config.toml")
+	cfg := filepath.Join(dir, "waffle.toml")
 	if _, err := os.Stat(cfg); errors.Is(err, os.ErrNotExist) {
 		if err := os.WriteFile(cfg, []byte(repoConfig), 0o644); err != nil {
 			return made, err
 		}
-		made = append(made, ".waffle/config.toml")
+		made = append(made, ".agents/waffle.toml")
 	}
 	return made, nil
 }
 
 func (k *Knowledge) SetupPrompt(made []string) string {
-	var others []string
-	hasWaffle := false
-	for _, d := range k.RepoDocs {
-		if d.File == "WAFFLE.md" {
-			hasWaffle = true
-		} else {
-			others = append(others, d.File)
-		}
-	}
-	return prompt.Setup(made, others, hasWaffle)
+	return prompt.Setup(made, k.RepoDoc.File)
 }

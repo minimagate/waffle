@@ -6,12 +6,11 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/minimagate/waffle/internal/hook"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
-
-	"github.com/BurntSushi/toml"
 )
 
 func TestBareResumeOpensThePicker(t *testing.T) {
@@ -36,10 +35,10 @@ func TestBareResumeOpensThePicker(t *testing.T) {
 
 func TestSetUpRexWritesEachPieceOnce(t *testing.T) {
 	dir := t.TempDir()
-	rex, skills, cfg := filepath.Join(dir, "rex"), filepath.Join(dir, "skills"), filepath.Join(dir, "waffle", "config.toml")
+	rex, agents := filepath.Join(dir, "rex"), filepath.Join(dir, "agents")
 	_ = os.MkdirAll(rex, 0o755)
 	_ = os.WriteFile(filepath.Join(rex, "init.lua"), []byte(`rex.bind("cmd+b", "client.sidebar.toggle")`), 0o644)
-	done, err := setUpRex(rex, skills, cfg)
+	done, err := setUpRex(rex, agents)
 	if err != nil || len(done) != 4 {
 		t.Fatalf("first run: %v, %q", err, done)
 	}
@@ -47,10 +46,13 @@ func TestSetUpRexWritesEachPieceOnce(t *testing.T) {
 	if string(init) != "rex.bind(\"cmd+b\", \"client.sidebar.toggle\")\n"+rexRequire+"\n" {
 		t.Fatalf("init.lua is %q", init)
 	}
-	if _, err := toml.DecodeFile(cfg, &struct{}{}); err != nil {
-		t.Fatalf("the hook is not valid TOML: %v", err)
+	if h, warn := hook.Load(agents); len(warn) != 0 || !h.Has(hook.SessionStart) {
+		t.Fatalf("the hook did not load: %v", warn)
 	}
-	if done, err := setUpRex(rex, skills, cfg); err != nil || len(done) != 0 {
+	if _, err := os.Stat(filepath.Join(agents, "skills", "rex", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := setUpRex(rex, agents); err != nil || len(done) != 0 {
 		t.Fatalf("second run changed %q, %v", done, err)
 	}
 }

@@ -36,13 +36,14 @@ type setup struct {
 	manual   bool
 	files    map[string]string
 	config   func(*config.Config)
+	hooks    string
 }
 
 func newRig(t *testing.T, s setup) *rig {
 	t.Helper()
 	base := t.TempDir()
 	dir := filepath.Join(base, "acme")
-	for _, d := range []string{dir, filepath.Join(base, "data"), filepath.Join(base, "cache"), filepath.Join(base, "config"), filepath.Join(base, "skills")} {
+	for _, d := range []string{dir, filepath.Join(base, "data"), filepath.Join(base, "cache"), filepath.Join(base, "config"), filepath.Join(base, "agents")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -60,9 +61,14 @@ func newRig(t *testing.T, s setup) *rig {
 		}
 	}
 
+	if s.hooks != "" {
+		if err := os.WriteFile(filepath.Join(base, "agents", "hooks.json"), []byte(s.hooks), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	llm := fake.New(t, "main", "butter", "maple", "judge", "compact")
 	cfg := config.Default()
-	cfg.Skills = filepath.Join(base, "skills")
+	cfg.Agents = filepath.Join(base, "agents")
 	cfg.Providers = map[string]config.Provider{"fake": {BaseURL: llm.URL(), KeyEnv: "WAFFLE_FAKE_KEY"}}
 	cfg.Tiers = map[string]string{"butter": "fake/butter", "caramel": "fake/main", "maple": "fake/maple"}
 	cfg.Guard.Judge, cfg.Guard.Fallback = "", "fake/judge"

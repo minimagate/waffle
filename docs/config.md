@@ -5,14 +5,14 @@
 ## Sources
 
 1. **Defaults** in code: the three tiers on OpenCode Go, Jev on OpenRouter as the judge, caramel as its fallback, butter for compaction and helper calls, Parallel for web search, a short deny list (`sudo *`, `rm -rf ~*`, force pushes).
-2. **Global**: `~/.config/waffle/config.toml` (or `$XDG_CONFIG_HOME/waffle/`). Maps such as `tiers`, `providers`, `models` and `mcp` merge by key. Lists such as `guard.environment`, `guard.block`, `guard.allow_rules` and `hooks` add to the defaults, while `guard.allow` and `guard.deny` replace them.
-3. **Repository**: `<repo>/.waffle/config.toml` may only add `guard.deny` and `guard.block`, so a repository can tighten the guard but never loosen it. Any other key is ignored with a warning.
+2. **Global**: `~/.config/waffle/config.toml` (or `$XDG_CONFIG_HOME/waffle/`). Maps such as `tiers`, `providers`, `models` and `mcp` merge by key. Lists such as `guard.environment`, `guard.block` and `guard.allow_rules` add to the defaults, while `guard.allow` and `guard.deny` replace them.
+3. **Repository**: `<repo>/.agents/waffle.toml` may only add `guard.deny` and `guard.block`, so a repository can tighten the guard but never loosen it. Any other key is ignored with a warning.
 
 ## Sections
 
 | Section | Sets |
 |---|---|
-| `skills` | The skills root, `~/.waffle` by default |
+| `agents` | The global agents folder, `~/.agents` by default ([knowledge](knowledge.md)) |
 | `[tiers]` | Tier name to `provider/model` |
 | `[providers.<name>]` | `base_url`, `key_env`, `key_cmd` |
 | `[models.<id>]` | Overrides for `reasoning_effort`, `context`, `vision`, `price_in`, `price_out` |
@@ -21,7 +21,8 @@
 | `[web]` | `search` (`parallel` or `exa`), `key_env`, `key_cmd` |
 | `[ui]` | `thinking` (lines of reasoning shown, 0 hides it), `recap` (idle minutes, 0 turns it off) |
 | `[mcp.<name>]` | A server ([mcp](mcp.md)) |
-| `[[hooks]]` | A hook ([hooks](hooks.md)) |
+
+Hooks are not settings: they live in `hooks.json` in the agents folder ([hooks](hooks.md)). An old `skills` key or `[[hooks]]` table is ignored with a warning that says where it moved.
 
 ## Keys
 

@@ -334,7 +334,7 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 	res, veto := r.e.execute(ctx, r.env, r.agent, t, c.CallID, c.Args, r.emit)
 	if veto != "" {
 		r.emit(client.Event{Kind: client.CallBlocked, Call: ev, Reason: veto, Result: &client.Result{By: "hook"}})
-		return outcome{block: result("Blocked by the user's before_tool hook:\n"+veto, true)}
+		return outcome{block: result("Blocked by the user's PreToolUse hook:\n"+veto, true)}
 	}
 	r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: d.By}})
 	return outcome{block: result(res.Content, res.IsError), image: res.Image}
@@ -343,14 +343,14 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 const cancelled = "cancelled"
 
 func (e *Engine) execute(ctx context.Context, env *tool.Env, agent string, t tool.Tool, callID string, args json.RawMessage, emit func(client.Event)) (tool.Result, string) {
-	hp := hook.Payload{Session: e.opt.Session.ID, Cwd: env.Cwd(), Agent: agent, Tool: t.Name(), Args: args}
+	hp := hook.Payload{Session: e.opt.Session.ID, Transcript: e.opt.Session.Path(), Cwd: env.Cwd(), Agent: agent, Tool: t.Name(), Args: args}
 	notices := func(errs []string) {
 		for _, err := range errs {
 			emit(client.Event{Kind: client.Notice, Text: err})
 		}
 	}
-	if e.opt.Hooks.Has(hook.BeforeTool) {
-		hp.Event = hook.BeforeTool
+	if e.opt.Hooks.Has(hook.PreToolUse) {
+		hp.Event = hook.PreToolUse
 		out := e.opt.Hooks.Run(ctx, hp)
 		notices(out.Errors)
 		if out.Feedback != "" {
@@ -361,12 +361,12 @@ func (e *Engine) execute(ctx context.Context, env *tool.Env, agent string, t too
 		}
 	}
 	res := t.Run(tool.WithCallID(ctx, callID), env, args)
-	if e.opt.Hooks.Has(hook.AfterTool) && ctx.Err() == nil {
-		hp.Event, hp.Result, hp.Failed = hook.AfterTool, truncate(res.Content, 20000), res.IsError
+	if e.opt.Hooks.Has(hook.PostToolUse) && ctx.Err() == nil {
+		hp.Event, hp.Result, hp.Failed = hook.PostToolUse, truncate(res.Content, 20000), res.IsError
 		out := e.opt.Hooks.Run(ctx, hp)
 		notices(out.Errors)
-		if out.Feedback != "" {
-			res.Content += "\n\n<waffle>The user's after_tool hook says:\n" + out.Feedback + "</waffle>"
+		if said := strings.TrimSpace(out.Feedback + "\n\n" + out.Context); said != "" {
+			res.Content += "\n\n<waffle>The user's PostToolUse hook says:\n" + said + "</waffle>"
 		}
 	}
 	return res, ""
@@ -397,17 +397,17 @@ const silentSteps = 3
 const checkIn = "<waffle>The user has only seen tool calls for a while. Before your next tool call, tell them in a sentence or two what you found so far and what you will do next.</waffle>"
 
 func (r *runner) turnEnd(ctx context.Context, reply string) string {
-	if !r.e.opt.Hooks.Has(hook.TurnEnd) || r.nudges >= maxNudges {
+	if !r.e.opt.Hooks.Has(hook.Stop) || r.nudges >= maxNudges {
 		return ""
 	}
-	out := r.e.opt.Hooks.Run(ctx, hook.Payload{Event: hook.TurnEnd, Session: r.e.opt.Session.ID, Cwd: r.env.Cwd(), Reply: truncate(reply, 20000)})
+	out := r.e.opt.Hooks.Run(ctx, hook.Payload{Event: hook.Stop, Session: r.e.opt.Session.ID, Transcript: r.sess.Path(), Cwd: r.env.Cwd(), Reply: truncate(reply, 20000), Active: r.nudges > 0})
 	r.notices(out.Errors)
 	if out.Feedback == "" || ctx.Err() != nil {
 		return ""
 	}
 	r.nudges++
-	r.emit(client.Event{Kind: client.Notice, Text: "a turn_end hook asked to continue: " + truncate(firstLine(out.Feedback), 120)})
-	return "<waffle>The user's turn_end hook stopped you from finishing:\n" + out.Feedback + "\nAddress it, then finish.</waffle>"
+	r.emit(client.Event{Kind: client.Notice, Text: "a Stop hook asked to continue: " + truncate(firstLine(out.Feedback), 120)})
+	return "<waffle>The user's Stop hook stopped you from finishing:\n" + out.Feedback + "\nAddress it, then finish.</waffle>"
 }
 
 func (r *runner) notices(errs []string) {

@@ -2,83 +2,130 @@ package hook
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/minimagate/waffle/internal/config"
 )
 
 func TestRun(t *testing.T) {
-	h, warn := New([]config.Hook{
-		{Event: "after_tool", Tools: []string{"edit", "write"}, Command: `echo "fmt $WAFFLE_PATH"; exit 2`},
-		{Event: "after_tool", Command: "exit 0"},
-		{Event: "before_tool", Command: "echo broken; exit 1"},
-		{Event: "session_start", Command: `cat | grep -o '"event":"session_start"'`},
-		{Event: "nope", Command: "true"},
+	h, warn := New([]Hook{
+		{Event: PostToolUse, Matcher: "Edit|Write", Command: `echo "fmt $WAFFLE_PATH" >&2; exit 2`},
+		{Event: PostToolUse, Command: "exit 0"},
+		{Event: PreToolUse, Command: "echo broken; exit 1"},
+		{Event: SessionStart, Matcher: "startup", Command: `cat | grep -o '"hook_event_name":"SessionStart"'`},
+		{Event: "UserPromptSubmit", Command: "true"},
+		{Event: PreToolUse, Matcher: "[bad", Command: "true"},
 	})
-	if len(warn) != 1 {
+	if len(warn) != 2 {
 		t.Fatalf("warnings %v", warn)
 	}
 	dir := t.TempDir()
-	out := h.Run(context.Background(), Payload{Event: AfterTool, Cwd: dir, Tool: "edit", Args: []byte(`{"path":"a.go"}`)})
+	out := h.Run(context.Background(), Payload{Event: PostToolUse, Cwd: dir, Tool: "edit", Args: []byte(`{"path":"a.go"}`)})
 	if out.Feedback != "fmt a.go" || len(out.Errors) != 0 {
-		t.Fatalf("after_tool %+v", out)
+		t.Fatalf("PostToolUse %+v", out)
 	}
-	if out := h.Run(context.Background(), Payload{Event: AfterTool, Cwd: dir, Tool: "read"}); out.Feedback != "" {
+	if out := h.Run(context.Background(), Payload{Event: PostToolUse, Cwd: dir, Tool: "read"}); out.Feedback != "" {
 		t.Fatalf("matched read: %+v", out)
 	}
-	out = h.Run(context.Background(), Payload{Event: BeforeTool, Cwd: dir, Tool: "bash"})
+	out = h.Run(context.Background(), Payload{Event: PreToolUse, Cwd: dir, Tool: "bash"})
 	if out.Feedback != "" || len(out.Errors) != 1 || !strings.Contains(out.Errors[0], "exited 1: broken") {
-		t.Fatalf("before_tool %+v", out)
+		t.Fatalf("PreToolUse %+v", out)
 	}
-	if out := h.Run(context.Background(), Payload{Event: SessionStart, Cwd: dir}); out.Context != `"event":"session_start"` {
-		t.Fatalf("session_start %+v", out)
+	if out := h.Run(context.Background(), Payload{Event: SessionStart, Cwd: dir, Source: "startup"}); out.Context != `"hook_event_name":"SessionStart"` {
+		t.Fatalf("SessionStart %+v", out)
 	}
-	if h.Has(TurnEnd) || !h.Has(BeforeTool) {
+	if out := h.Run(context.Background(), Payload{Event: SessionStart, Cwd: dir, Source: "resume"}); out.Context != "" {
+		t.Fatalf("startup matcher ran on resume: %+v", out)
+	}
+	if h.Has(Stop) || !h.Has(PreToolUse) {
 		t.Fatal("Has is wrong")
 	}
 	var none *Hooks
-	if none.Has(BeforeTool) || none.Run(context.Background(), Payload{Event: BeforeTool}).Feedback != "" {
+	if none.Has(PreToolUse) || none.Run(context.Background(), Payload{Event: PreToolUse}).Feedback != "" {
 		t.Fatal("nil hooks must be inert")
 	}
 }
 
+func TestStandardFileAndJSONReplies(t *testing.T) {
+	root := t.TempDir()
+	file := `{"hooks":{
+		"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo '{\"hookSpecificOutput\":{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"no shell\"}}'"}]}],
+		"Stop":[{"hooks":[{"type":"command","command":"echo '{\"decision\":\"block\",\"reason\":\"run the tests\"}'"},{"type":"prompt","prompt":"judge it"}]}],
+		"SessionStart":[{"hooks":[{"type":"command","command":"echo '{\"hookSpecificOutput\":{\"additionalContext\":\"peers: none\"}}'"}]}]
+	}}`
+	_ = os.WriteFile(filepath.Join(root, File), []byte(file), 0o644)
+	h, warn := Load(root)
+	if len(warn) != 1 || !strings.Contains(warn[0], `not "prompt"`) {
+		t.Fatalf("warnings %v", warn)
+	}
+	dir := t.TempDir()
+	if out := h.Run(context.Background(), Payload{Event: PreToolUse, Cwd: dir, Tool: "bash"}); out.Feedback != "no shell" {
+		t.Fatalf("deny %+v", out)
+	}
+	if out := h.Run(context.Background(), Payload{Event: PreToolUse, Cwd: dir, Tool: "read"}); out.Feedback != "" {
+		t.Fatalf("Bash matched read: %+v", out)
+	}
+	if out := h.Run(context.Background(), Payload{Event: Stop, Cwd: dir}); out.Feedback != "run the tests" {
+		t.Fatalf("block %+v", out)
+	}
+	if out := h.Run(context.Background(), Payload{Event: SessionStart, Cwd: dir}); out.Context != "peers: none" {
+		t.Fatalf("context %+v", out)
+	}
+	if none, warn := Load(t.TempDir()); len(warn) != 0 || none.Has(Stop) {
+		t.Fatalf("missing file: %v", warn)
+	}
+}
+
+func TestAddKeepsTheFileStandard(t *testing.T) {
+	root := t.TempDir()
+	_ = os.WriteFile(filepath.Join(root, File), []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"peers"}]}]}}`), 0o644)
+	if added, err := Add(root, SessionStart, "rex brief", 0); !added || err != nil {
+		t.Fatalf("add: %v %v", added, err)
+	}
+	if added, err := Add(root, SessionStart, "rex brief", 0); added || err != nil {
+		t.Fatalf("second add: %v %v", added, err)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, File))
+	var f fileFormat
+	if err := json.Unmarshal(b, &f); err != nil || len(f.Hooks["SessionStart"]) != 2 || f.Hooks["SessionStart"][1].Hooks[0].Command != "rex brief" {
+		t.Fatalf("file %s: %v", b, err)
+	}
+}
+
 func TestStuckHooksStop(t *testing.T) {
-	h, _ := New([]config.Hook{{Event: "turn_end", Command: "sleep 6; echo late", Timeout: 1}})
+	h, _ := New([]Hook{{Event: Stop, Command: "sleep 6; echo late", Timeout: 1}})
 	dir := t.TempDir()
 	start := time.Now()
-	out := h.Run(context.Background(), Payload{Event: TurnEnd, Cwd: dir})
+	out := h.Run(context.Background(), Payload{Event: Stop, Cwd: dir})
 	if took := time.Since(start); took > 3*time.Second || len(out.Errors) != 1 || !strings.Contains(out.Errors[0], "timed out after 1s") {
 		t.Fatalf("timeout took %s: %+v", took, out)
 	}
-	h, _ = New([]config.Hook{{Event: "turn_end", Command: "sleep 6; echo late"}})
+	h, _ = New([]Hook{{Event: Stop, Command: "sleep 6; echo late"}})
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	start = time.Now()
-	out = h.Run(ctx, Payload{Event: TurnEnd, Cwd: dir})
+	out = h.Run(ctx, Payload{Event: Stop, Cwd: dir})
 	if took := time.Since(start); took > 3*time.Second || len(out.Errors) != 1 || strings.Contains(out.Errors[0], "timed out") {
 		t.Fatalf("cancel took %s: %+v", took, out)
 	}
 }
 
-func TestHookGlobWarningAndCancelStopsChain(t *testing.T) {
-	h, warn := New([]config.Hook{
-		{Event: "before_tool", Tools: []string{"[bad"}, Command: "true"},
-		{Event: "after_tool", Command: "echo one; sleep 2"},
-		{Event: "after_tool", Command: "echo two"},
+func TestCancelStopsChainAndOutputIsCapped(t *testing.T) {
+	h, _ := New([]Hook{
+		{Event: PostToolUse, Command: "echo one; sleep 2"},
+		{Event: PostToolUse, Command: "echo two"},
 	})
-	if len(warn) != 1 || !strings.Contains(warn[0], "invalid tool pattern") {
-		t.Fatalf("warnings %v", warn)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	out := h.Run(ctx, Payload{Event: AfterTool, Cwd: t.TempDir()})
+	out := h.Run(ctx, Payload{Event: PostToolUse, Cwd: t.TempDir()})
 	if strings.Contains(out.Context, "two") {
 		t.Fatalf("second hook ran after cancel: %+v", out)
 	}
-	h2, _ := New([]config.Hook{{Event: "after_tool", Command: "yes 1234567890 | head -c 500000; exit 2"}})
-	out2 := h2.Run(context.Background(), Payload{Event: AfterTool, Cwd: t.TempDir()})
+	h2, _ := New([]Hook{{Event: PostToolUse, Command: "yes 1234567890 | head -c 500000 >&2; exit 2"}})
+	out2 := h2.Run(context.Background(), Payload{Event: PostToolUse, Cwd: t.TempDir()})
 	if len([]rune(out2.Feedback)) > maxOutput {
 		t.Fatalf("hook output exceeded maxOutput: %d", len([]rune(out2.Feedback)))
 	}

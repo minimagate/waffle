@@ -3,7 +3,6 @@ package knowledge
 import (
 	"bufio"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,7 +22,6 @@ type Skill struct {
 	Dir         string
 	File        string
 	Scope       string
-	Listed      bool
 }
 
 type Repo struct {
@@ -67,33 +65,42 @@ func RepoDir(root, repoRoot string) string {
 	if repoRoot == "" {
 		return ""
 	}
-	dir := filepath.Join(repoRoot, ".waffle")
-	a, errA := os.Stat(dir)
-	b, errB := os.Stat(root)
-	if errA == nil && errB == nil && os.SameFile(a, b) {
+	dir := filepath.Join(repoRoot, ".agents")
+	if root != "" && sameDir(dir, root) {
 		return ""
 	}
 	return dir
 }
 
 func (k *Knowledge) RepoInstructions() string {
-	var sb strings.Builder
-	for _, d := range k.RepoDocs {
-		if d.Text != "" {
-			fmt.Fprintf(&sb, "\n<instructions scope=\"repository\" file=%q>\n%s\n</instructions>\n", d.File, d.Text)
-		}
+	if k.RepoDoc.Text == "" {
+		return ""
 	}
-	return sb.String()
+	return fmt.Sprintf("\n<instructions scope=\"repository\" file=%q>\n%s\n</instructions>\n", k.RepoDoc.File, k.RepoDoc.Text)
 }
 
 type Knowledge struct {
 	Root     string
 	Repo     Repo
-	Global   string
-	RepoDocs []Doc
+	Global   Doc
+	RepoDoc  Doc
 	skills   map[string]Skill
 	commands map[string]Command
 	Warnings []string
+}
+
+var Instructions = []string{"WAFFLE.md", "AGENTS.md", "CLAUDE.md"}
+
+func readDoc(dir string, names []string) Doc {
+	if dir == "" {
+		return Doc{}
+	}
+	for _, name := range names {
+		if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+			return Doc{File: name, Text: strings.TrimSpace(string(b))}
+		}
+	}
+	return Doc{}
 }
 
 func Frontmatter(text string) (map[string]string, string) {
@@ -185,7 +192,7 @@ func unquote(v string) string {
 	return v
 }
 
-func readSkill(file, scope string, listed bool) (Skill, bool) {
+func readSkill(file, scope string) (Skill, bool) {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return Skill{}, false
@@ -195,84 +202,40 @@ func readSkill(file, scope string, listed bool) (Skill, bool) {
 	if name == "" {
 		name = filepath.Base(filepath.Dir(file))
 	}
-	return Skill{Name: name, Description: meta["description"], Dir: filepath.Dir(file), File: file, Scope: scope, Listed: listed}, true
+	return Skill{Name: name, Description: meta["description"], Dir: filepath.Dir(file), File: file, Scope: scope}, true
 }
 
-func scan(dir, scope string, listed bool, out *[]Skill) {
-	walk(dir, scope, listed, out, map[string]bool{})
-}
-
-func walk(dir, scope string, listed bool, out *[]Skill, seen map[string]bool) {
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil || seen[real] {
+func scan(dir, scope string, out *[]Skill) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
 		return
 	}
-	seen[real] = true
-	_ = filepath.WalkDir(real, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
 		}
-		if d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules") {
-			return filepath.SkipDir
+		file := filepath.Join(dir, e.Name(), "SKILL.md")
+		if info, err := os.Stat(file); err != nil || info.IsDir() {
+			continue
 		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			if info, err := os.Stat(p); err == nil && info.IsDir() {
-				walk(p, scope, listed, out, seen)
-				return nil
-			}
+		if s, ok := readSkill(file, scope); ok {
+			*out = append(*out, s)
 		}
-		if !d.IsDir() && d.Name() == "SKILL.md" {
-			if s, ok := readSkill(p, scope, listed); ok {
-				*out = append(*out, s)
-			}
-		}
-		return nil
-	})
+	}
 }
-
-var rank = map[string]int{"project": 0, "repo": 1, "core": 2, "category": 3}
 
 func Load(root string, repo Repo) *Knowledge {
 	k := &Knowledge{Root: root, Repo: repo, skills: map[string]Skill{}, commands: loadCommands(root, repo.Root)}
-	if root != "" {
-		if b, err := os.ReadFile(filepath.Join(root, "WAFFLE.md")); err == nil {
-			k.Global = strings.TrimSpace(string(b))
-		}
-	}
-	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
-		if b, err := os.ReadFile(filepath.Join(repo.Root, name)); err == nil {
-			k.RepoDocs = append(k.RepoDocs, Doc{File: name, Text: strings.TrimSpace(string(b))})
-			break
-		}
-	}
-	if b, err := os.ReadFile(filepath.Join(repo.Root, "WAFFLE.md")); err == nil {
-		k.RepoDocs = append(k.RepoDocs, Doc{File: "WAFFLE.md", Text: strings.TrimSpace(string(b))})
+	k.Global = readDoc(root, Instructions[:2])
+	if repo.Root != "" && (root == "" || !sameDir(repo.Root, root)) {
+		k.RepoDoc = readDoc(repo.Root, Instructions)
 	}
 	var found []Skill
 	if root != "" {
-		if ents, err := os.ReadDir(root); err == nil {
-			for _, e := range ents {
-				if strings.HasPrefix(e.Name(), ".") {
-					continue
-				}
-				info, err := os.Stat(filepath.Join(root, e.Name()))
-				if err != nil || !info.IsDir() {
-					continue
-				}
-				switch e.Name() {
-				case "core", "skills":
-					scan(filepath.Join(root, e.Name()), "core", true, &found)
-				case "projects":
-					scan(filepath.Join(root, "projects", repo.Name), "project", true, &found)
-				case "agents", "commands":
-				default:
-					scan(filepath.Join(root, e.Name()), "category", false, &found)
-				}
-			}
-		}
+		scan(filepath.Join(root, "skills"), "global", &found)
 	}
 	if dir := RepoDir(root, repo.Root); dir != "" {
-		scan(filepath.Join(dir, "skills"), "repo", true, &found)
+		scan(filepath.Join(dir, "skills"), "repo", &found)
 	}
 	for _, s := range found {
 		prev, ok := k.skills[s.Name]
@@ -281,7 +244,7 @@ func Load(root string, repo Repo) *Knowledge {
 			continue
 		}
 		winner, loser := prev, s
-		if rank[s.Scope] < rank[prev.Scope] {
+		if s.Scope == "repo" && prev.Scope != "repo" {
 			winner, loser = s, prev
 		}
 		k.skills[s.Name] = winner
@@ -290,17 +253,18 @@ func Load(root string, repo Repo) *Knowledge {
 	return k
 }
 
+func sameDir(a, b string) bool {
+	x, errA := os.Stat(a)
+	y, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(x, y)
+}
+
 func (k *Knowledge) Skills() []Skill {
 	var out []Skill
 	for _, s := range k.skills {
 		out = append(out, s)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Listed != out[j].Listed {
-			return out[i].Listed
-		}
-		return out[i].Name < out[j].Name
-	})
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
@@ -368,33 +332,15 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 	if st.Scratch != "" {
 		sb.WriteString("\n" + prompt.Scratchpad + "\n")
 	}
-	if k.Global != "" {
-		sb.WriteString("\n<instructions scope=\"global\">\n" + k.Global + "\n</instructions>\n")
+	if k.Global.Text != "" {
+		sb.WriteString("\n<instructions scope=\"global\">\n" + k.Global.Text + "\n</instructions>\n")
 	}
-	var listed []Skill
-	var others []string
-	for _, s := range k.Skills() {
-		if s.Listed {
-			listed = append(listed, s)
-		} else {
-			others = append(others, s.Name)
-		}
-	}
-	if len(listed) > 0 {
+	if listed := k.Skills(); len(listed) > 0 {
 		sb.WriteString("\n<skills>\nBefore work that matches a skill's description, load it with skill_load and follow it; look again when the work changes.\n")
 		for _, s := range listed {
 			fmt.Fprintf(&sb, "- %s: %s\n", s.Name, s.Description)
 		}
 		sb.WriteString("</skills>\n")
-	}
-	if len(others) > 0 {
-		names := others
-		more := ""
-		if len(names) > 60 {
-			more = fmt.Sprintf(" and %d more", len(names)-60)
-			names = names[:60]
-		}
-		fmt.Fprintf(&sb, "\nMore skills, not described here: %s%s. When a task matches one by name, or is not plain coding, load it with skill_load (skill_list shows descriptions) before you start.\n", strings.Join(names, ", "), more)
 	}
 	if len(agents) > 0 {
 		first, _, _ := strings.Cut(agents[0], ":")

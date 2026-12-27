@@ -22,7 +22,7 @@ type SkillListTool struct{}
 func (SkillListTool) Name() string   { return "skill_list" }
 func (SkillListTool) Effect() Effect { return Read }
 func (SkillListTool) Description() string {
-	return "List every skill, including on-demand ones not in the prompt, with its description. Optional query filters by words in the name or description."
+	return "List every skill with its description. Optional query filters by words in the name or description."
 }
 func (SkillListTool) Schema() json.RawMessage {
 	return schema(`"query":{"type":"string"}`)

@@ -36,8 +36,8 @@ config  prompt             settings and every prompt text
 1. The client parses the line into an `Input` (`client.Parse`) and calls `Engine.Submit`.
 2. The engine appends the user message to the session and starts a `runner` loop.
 3. The runner sends the system prompt, the session's messages and the tool schemas to the model, and streams text and reasoning out as events.
-4. If the reply has tool calls, each one passes the guard, then the `before_tool` hook, runs, then the `after_tool` hook. Read and agent calls run in parallel.
-5. The results go back into the session and the loop repeats. When a reply has no calls, the `turn_end` hook may ask for more; otherwise the turn ends with a `TurnEnd` event.
+4. If the reply has tool calls, each one passes the guard, then the `PreToolUse` hooks, runs, then the `PostToolUse` hooks. Read and agent calls run in parallel.
+5. The results go back into the session and the loop repeats. When a reply has no calls, the `Stop` hooks may ask for more; otherwise the turn ends with a `TurnEnd` event.
 6. When the session ends, a detached `waffle -reflect` updates memory.
 
 ## Where things live
@@ -45,8 +45,8 @@ config  prompt             settings and every prompt text
 | Path | What |
 |---|---|
 | `~/.config/waffle/config.toml` | Settings ([config](config.md)) |
-| `<repo>/.waffle/` | The repo's config, agents, commands and skills |
-| `~/.waffle/` | Global instructions, skills, agents and commands |
+| `<repo>/.agents/` | The repo's guard rules (`waffle.toml`), agents, commands and skills |
+| `~/.agents/` | Global instructions, skills, agents, commands and hooks ([knowledge](knowledge.md)) |
 | `~/.local/share/waffle/sessions/<id>.jsonl` | A session log ([session](session.md)) |
 | `~/.local/share/waffle/sessions/<id>/` | Its scratchpad, file snapshots and background logs |
 | `~/.local/share/waffle/memory/` | Notes and journals ([memory](memory.md)) |

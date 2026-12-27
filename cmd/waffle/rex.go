@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/hook"
 )
 
 const rexRule = `-- Written by "waffle -setup rex". Waffle reports "waffle -r <session>" with the
@@ -29,18 +30,14 @@ If the command fails, the installed Rex version predates the guide. Start with
 ` + "`rex whoami --json`" + `, then use ` + "`rex --help`" + ` and ` + "`rex COMMAND --help`" + `.
 `
 
-const rexHook = `
-[[hooks]]
-event = "session_start"
-command = "[ -z \"$REX_BLOCK\" ] || rex __internal session-start --agent waffle --feature-session-naming=false 2>/dev/null || true"
-`
+const rexHook = "[ -z \"$REX_BLOCK\" ] || rex __internal session-start --agent waffle --feature-session-naming=false 2>/dev/null || true"
 
 func setUp(name string, cfg config.Config) int {
 	if name != "rex" {
 		fmt.Fprintf(os.Stderr, "waffle: no integration %q; there is rex\n", name)
 		return 2
 	}
-	done, err := setUpRex(rexConfigDir(), config.Expand(cfg.Skills), config.GlobalPath())
+	done, err := setUpRex(rexConfigDir(), config.Expand(cfg.Agents))
 	for _, d := range done {
 		fmt.Println("waffle:", d)
 	}
@@ -69,7 +66,7 @@ func rexConfigDir() string {
 	return filepath.Join(config.Home(), ".config", "rex")
 }
 
-func setUpRex(rexDir, skills, configPath string) ([]string, error) {
+func setUpRex(rexDir, agents string) ([]string, error) {
 	var done []string
 	rule := filepath.Join(rexDir, "waffle.lua")
 	if !fileHas(rule, "resume.trust.waffle") {
@@ -85,18 +82,19 @@ func setUpRex(rexDir, skills, configPath string) ([]string, error) {
 		}
 		done = append(done, "loaded it from "+init)
 	}
-	skill := filepath.Join(skills, "core", "rex", "SKILL.md")
+	skill := filepath.Join(agents, "skills", "rex", "SKILL.md")
 	if _, err := os.Stat(skill); os.IsNotExist(err) {
 		if err := writeFile(skill, rexSkill); err != nil {
 			return done, err
 		}
 		done = append(done, "added the rex skill at "+skill)
 	}
-	if !fileHas(configPath, "rex __internal session-start") {
-		if err := appendFile(configPath, rexHook); err != nil {
-			return done, err
-		}
-		done = append(done, "added a session_start hook that briefs Waffle on its Rex pane to "+configPath)
+	added, err := hook.Add(agents, hook.SessionStart, rexHook, 0)
+	if err != nil {
+		return done, err
+	}
+	if added {
+		done = append(done, "added a SessionStart hook that briefs Waffle on its Rex pane to "+filepath.Join(agents, hook.File))
 	}
 	return done, nil
 }

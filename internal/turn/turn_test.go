@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/minimagate/waffle/internal/client"
-	"github.com/minimagate/waffle/internal/config"
 	"github.com/minimagate/waffle/internal/fake"
 	"github.com/minimagate/waffle/internal/guard"
 	"github.com/minimagate/waffle/internal/model"
@@ -368,10 +367,8 @@ func TestCheckInAfterSilentSteps(t *testing.T) {
 	}
 }
 
-func TestTurnEndHookContinues(t *testing.T) {
-	r := newRig(t, setup{config: func(c *config.Config) {
-		c.Hooks = []config.Hook{{Event: "turn_end", Command: `grep -q TODO "$PWD/state" 2>/dev/null && { echo "tests still red"; exit 2; }; exit 0`}}
-	}})
+func TestStopHookContinues(t *testing.T) {
+	r := newRig(t, setup{hooks: `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"grep -q TODO \"$PWD/state\" 2>/dev/null && { echo 'tests still red' >&2; exit 2; }; exit 0"}]}]}}`})
 	_ = os.WriteFile(r.path("state"), []byte("TODO"), 0o644)
 	r.llm.Handle("judge", fake.Allow)
 	r.llm.Script("main", fake.Text("all done"), fake.Tool("bash", map[string]any{"command": "echo DONE > state"}), fake.Text("now really done"))
@@ -382,10 +379,8 @@ func TestTurnEndHookContinues(t *testing.T) {
 	}
 }
 
-func TestBeforeToolHookBlocks(t *testing.T) {
-	r := newRig(t, setup{config: func(c *config.Config) {
-		c.Hooks = []config.Hook{{Event: "before_tool", Tools: []string{"write"}, Command: `echo "no writes on fridays"; exit 2`}}
-	}})
+func TestPreToolUseHookBlocks(t *testing.T) {
+	r := newRig(t, setup{hooks: `{"hooks":{"PreToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"grep -q '\"file_path\":\"a.txt\"' && echo 'no writes on fridays' >&2 && exit 2"}]}]}}`})
 	r.llm.Script("main", fake.Tool("write", map[string]any{"path": "a.txt", "content": "x"}), fake.Text("ok"))
 	r.turn("go")
 	if _, err := os.Stat(r.path("a.txt")); err == nil {

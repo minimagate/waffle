@@ -292,6 +292,27 @@ func Builtin(agents ...string) []Tool {
 	}
 }
 
+var standardNames = map[string]string{"read": "Read", "grep": "Grep", "glob": "Glob", "bash": "Bash", "edit": "Edit", "write": "Write", "web_fetch": "WebFetch", "web_search": "WebSearch", "agent": "Agent", "todo": "TodoWrite"}
+
+func Standard(name string) string {
+	if s, ok := standardNames[name]; ok {
+		return s
+	}
+	return name
+}
+
+func FromStandard(name string) string {
+	if name == "Task" {
+		return "agent"
+	}
+	for waffle, std := range standardNames {
+		if std == name {
+			return waffle
+		}
+	}
+	return name
+}
+
 type callKey struct{}
 
 func WithCallID(ctx context.Context, id string) context.Context {

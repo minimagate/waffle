@@ -10,6 +10,7 @@ import (
 	"github.com/minimagate/waffle/internal/config"
 	"github.com/minimagate/waffle/internal/knowledge"
 	"github.com/minimagate/waffle/internal/prompt"
+	"github.com/minimagate/waffle/internal/tool"
 )
 
 type Definition struct {
@@ -52,15 +53,10 @@ func parseList(v string) []string {
 
 var modelAliases = map[string]string{"opus": "maple", "sonnet": "caramel", "haiku": "butter", "inherit": ""}
 
-var toolAliases = map[string]string{"Read": "read", "Grep": "grep", "Glob": "glob", "Bash": "bash", "Edit": "edit", "Write": "write", "WebFetch": "web_fetch", "WebSearch": "web_search", "Agent": "agent", "Task": "agent", "TodoWrite": "todo"}
-
 func normalizeTools(xs []string) []string {
 	var out []string
 	for _, x := range xs {
-		if a, ok := toolAliases[x]; ok {
-			x = a
-		}
-		out = append(out, x)
+		out = append(out, tool.FromStandard(x))
 	}
 	return out
 }

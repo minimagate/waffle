@@ -4,7 +4,7 @@
 
 ## Opening
 
-`turn.Open(ctx, turn.Setup{...})` wires one engine for one session: the model registry, knowledge, memory, the agent catalog, the guard and its judge, hooks and the MCP hub. It runs the `session_start` hooks, builds the main prompt once, restores usage from the session, and collects every warning for the client to show.
+`turn.Open(ctx, turn.Setup{...})` wires one engine for one session: the model registry, knowledge, memory, the agent catalog, the guard and its judge, hooks and the MCP hub. It runs the `SessionStart` hooks, builds the main prompt once, restores usage from the session, and collects every warning for the client to show.
 
 | File | Holds |
 |---|---|
@@ -33,7 +33,7 @@
 1. Compact if the last request passed the budget (below).
 2. Send the system prompt, the session's messages with reasoning dropped from earlier turns, and the tool schemas. In plan mode a note says so.
 3. Stream the reply, emitting text and reasoning deltas, and append it to the session.
-4. No tool calls: take any steering and go on, or ask the `turn_end` hooks (three nudges at most), or end.
+4. No tool calls: take any steering and go on, or ask the `Stop` hooks (three nudges at most), or end.
 5. Tool calls: run them, append the results with any steering, and go on.
 
 Consecutive read and agent calls run in parallel; the rest run in order. Each call goes through `guard.Quick` (reads except `web_fetch`, and agents), else `guard.Check`. A blocked call returns its reason to the model and is kept, so the user can allow it once (ctrl+y) or always (ctrl+t); `Override` then runs it and delivers the result. Three blocks in a row, or twenty in a session, stop the turn and hand over to the user. After three tool steps with no text, a note asks the model to tell the user where it is.
