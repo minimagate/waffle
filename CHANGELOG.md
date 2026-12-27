@@ -2,6 +2,13 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 2.0.1
+
+- With the judge off, shell commands that reach Waffle's settings, credentials or trust by a relative path from inside `~/.waffle`, such as `../../../sett*` from the scratchpad, are denied; each path is resolved against the folder the command runs in.
+- Fewer false denials: a protected name in a path elsewhere (`Projects/app/settings.toml` from home), `cd src` before a `$(...)`, and globs under `~/.waffle/skills` now run or reach the judge.
+- `&path` attachments check Waffle's own files without reading the whole file first.
+- A `worktree.copy` entry that is a symlink is copied as the symlink again.
+
 ## 2.0.0
 
 Waffle is a clean slate on any provider. The binary is the engine (the loop, tools, guard, sessions, memory, compaction, worktrees and the terminal UI) with a warm, collaborative character; your workflow lives in files you own, and none ships by default.

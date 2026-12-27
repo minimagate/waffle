@@ -146,9 +146,17 @@ func Protected() []string {
 }
 
 func ReadOwn(path, repoRoot string) ([]byte, error) {
-	real, err := filepath.EvalSymlinks(path)
+	real, err := Own(path, repoRoot)
 	if err != nil {
 		return nil, err
+	}
+	return os.ReadFile(real)
+}
+
+func Own(path, repoRoot string) (string, error) {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
 	}
 	if repoRoot != "" && within(repoRoot, path) {
 		root := repoRoot
@@ -156,22 +164,22 @@ func ReadOwn(path, repoRoot string) ([]byte, error) {
 			root = r
 		}
 		if !within(root, real) {
-			return nil, fmt.Errorf("%s points outside the repository; not read", path)
+			return "", fmt.Errorf("%s points outside the repository; not read", path)
 		}
 	}
 	st, err := os.Stat(real)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	for _, p := range Protected() {
 		if pr, err := filepath.EvalSymlinks(p); err == nil && within(pr, real) {
-			return nil, fmt.Errorf("%s is waffle's own configuration; not read", path)
+			return "", fmt.Errorf("%s is waffle's own configuration; not read", path)
 		}
 		if pst, err := os.Stat(p); err == nil && os.SameFile(st, pst) {
-			return nil, fmt.Errorf("%s is waffle's own configuration; not read", path)
+			return "", fmt.Errorf("%s is waffle's own configuration; not read", path)
 		}
 	}
-	return os.ReadFile(real)
+	return real, nil
 }
 
 func within(root, path string) bool {

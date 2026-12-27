@@ -185,3 +185,15 @@ func TestCopyStaysInsideBothTrees(t *testing.T) {
 		t.Fatal("wrote outside the worktree")
 	}
 }
+
+func TestCopyKeepsATopLevelLink(t *testing.T) {
+	from, to, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	_ = os.WriteFile(filepath.Join(outside, "proj.env"), []byte("A=1"), 0o600)
+	_ = os.Symlink(filepath.Join(outside, "proj.env"), filepath.Join(from, ".env"))
+	if _, err := copyInto(from, to, ".env"); err != nil {
+		t.Fatal(err)
+	}
+	if link, err := os.Readlink(filepath.Join(to, ".env")); err != nil || link != filepath.Join(outside, "proj.env") {
+		t.Fatalf("link not kept: %q %v", link, err)
+	}
+}

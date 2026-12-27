@@ -463,13 +463,92 @@ func withReal(list []string, p string) []string {
 	return list
 }
 
-var changesDir = regexp.MustCompile(`(^|[;&|(\s])(cd|pushd)(\s|;|&|\||\)|$)`)
+var cdArg = regexp.MustCompile(`(?:^|[;&|(\s])(?:cd|pushd)(?:\s+([^\s;&|)]+)|\s*(?:[;&|)]|$))`)
+
+func wordsOf(cmd string) []string {
+	return strings.FieldsFunc(cmd, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()<>=`:", r) })
+}
+
+func (g *Guard) homeish(w string) bool {
+	if strings.HasPrefix(w, "~") || strings.HasPrefix(w, "$") || strings.HasPrefix(w, "`") || strings.Contains(w, "..") || strings.Contains(w, ".waf") {
+		return true
+	}
+	if home, _ := os.UserHomeDir(); home != "" && strings.HasPrefix(w, foldName(home)) {
+		return true
+	}
+	return slices.ContainsFunc(g.homes, func(h string) bool { return strings.Contains(w, foldName(filepath.Base(h))) })
+}
+
+func (g *Guard) movesHome(cmd string) bool {
+	for _, m := range cdArg.FindAllStringSubmatch(cmd, -1) {
+		if m[1] == "" || m[1] == "-" || g.homeish(m[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+func namesHome(cmd string) bool {
+	home, _ := os.UserHomeDir()
+	home = foldName(home)
+	return slices.ContainsFunc(wordsOf(cmd), func(w string) bool {
+		w = strings.TrimSuffix(w, "/")
+		return w == "~" || w == "$home" || home != "" && w == home
+	})
+}
+
+func (g *Guard) resolvesProtected(cmd, cwd string) bool {
+	if cwd == "" {
+		return false
+	}
+	cwd = foldName(cwd)
+	for _, w := range wordsOf(cmd) {
+		if rest, ok := strings.CutPrefix(w, "$pwd"); ok {
+			w = cwd + rest
+		}
+		if strings.HasPrefix(w, "~") || strings.HasPrefix(w, "$") || strings.HasPrefix(w, "-") {
+			continue
+		}
+		if !strings.HasPrefix(w, "/") {
+			w = cwd + "/" + w
+		}
+		w = filepath.Clean(w)
+		for _, pr := range g.protected {
+			if pathMatches(w, foldName(pr), true) || pathMatches(w, foldName(realPath(pr)), true) {
+				return true
+			}
+		}
+		for _, h := range g.homes {
+			if pathMatches(w, foldName(h), false) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func pathMatches(pattern, target string, below bool) bool {
+	ps, ts := strings.Split(pattern, "/"), strings.Split(target, "/")
+	if len(ps) < len(ts) || !below && len(ps) != len(ts) {
+		return false
+	}
+	for i, t := range ts {
+		if !matchesName(ps[i], t) {
+			return false
+		}
+	}
+	return true
+}
 
 func (g *Guard) touchesProtected(cmd, cwd string) bool {
 	raw := foldName(cmd)
 	cmd = posixClass.ReplaceAllString(normalizeCommand(cmd), "?")
 	cwd = realPath(cwd)
-	moves := changesDir.MatchString(cmd)
+	moves := g.cfg.Off() && g.movesHome(cmd)
+	loose := moves || g.cfg.Off() && namesHome(cmd)
+	if g.resolvesProtected(cmd, cwd) {
+		return true
+	}
 	var names []string
 	for _, pr := range g.protected {
 		name := strings.ToLower(filepath.Base(pr))
@@ -477,11 +556,10 @@ func (g *Guard) touchesProtected(cmd, cwd string) bool {
 		if mentions(cmd, pr) {
 			return true
 		}
-		parent := filepath.Dir(pr)
-		if cwd != "" && (inside(parent, cwd) || inside(cwd, parent)) && partNamed(cmd, name, moves || foldName(cwd) == foldName(parent)) {
+		if loose && partNamed(cmd, name, true) {
 			return true
 		}
-		if namesProtected(cmd, foldName(filepath.Base(parent)), []string{name}, false, moves || cwd != "" && (inside(parent, cwd) || inside(cwd, filepath.Dir(parent)))) {
+		if namesProtected(cmd, foldName(filepath.Base(filepath.Dir(pr))), []string{name}, false, loose) {
 			return true
 		}
 	}
@@ -490,13 +568,13 @@ func (g *Guard) touchesProtected(cmd, cwd string) bool {
 			if namesFolder(cmd, form) {
 				return true
 			}
-			if strings.Contains(cmd, form) && slices.ContainsFunc(names, func(n string) bool { return partNamed(cmd, n, moves || strings.Contains(n, ".")) || namesAny(cmd, n) }) {
+			if strings.Contains(cmd, form) && slices.ContainsFunc(names, func(n string) bool {
+				return partNamed(cmd, n, loose || strings.Contains(n, ".")) || namesAny(cmd, n, loose)
+			}) {
 				return true
 			}
 		}
-		up := filepath.Dir(h)
-		relative := moves || cwd != "" && (inside(h, cwd) || inside(cwd, up))
-		if namesProtected(cmd, foldName(filepath.Base(h)), names, true, relative) {
+		if namesProtected(cmd, foldName(filepath.Base(h)), names, true, loose) {
 			return true
 		}
 	}
@@ -565,11 +643,12 @@ func namesProtected(cmd, home string, names []string, bare, relative bool) bool 
 	return false
 }
 
-func namesAny(cmd, name string) bool {
-	for _, w := range strings.FieldsFunc(cmd, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()<>=`:", r) }) {
+func namesAny(cmd, name string, loose bool) bool {
+	for _, w := range wordsOf(cmd) {
 		parts := strings.Split(w, "/")
 		for i, part := range parts {
-			if strings.ContainsAny(part, "*?[{") && (len(parts) == 1 || i > 0 && (parts[i-1] == "" || parts[i-1] == "." || parts[i-1] == ".." || strings.Contains(parts[i-1], "$"))) && matchesName(part, name) {
+			after := i > 0 && (parts[i-1] == ".." || loose && (parts[i-1] == "" || parts[i-1] == "." || strings.Contains(parts[i-1], "$")))
+			if strings.ContainsAny(part, "*?[{") && (len(parts) == 1 || after) && matchesName(part, name) {
 				return true
 			}
 		}

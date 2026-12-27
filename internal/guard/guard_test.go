@@ -414,6 +414,44 @@ func TestOwnSetupIsEditableButSecretsAreNot(t *testing.T) {
 			t.Errorf("judge off, %q: %+v", cmd, d)
 		}
 	}
+	scratch := filepath.Join(config.Dir(), "sessions", "s1", "scratch")
+	_ = os.MkdirAll(scratch, 0o755)
+	inScratch := Context{Cwd: scratch, Root: repo, Git: true, Scratch: scratch}
+	for _, cmd := range []string{"sed -i '' s/fast/off/ ../../../sett*", "echo x > ../../../trus?/r.toml", "rm -rf ../../../t*", "cat ../../../cred*", "cat $PWD/../../../c*", "cp -r ../../.. /tmp/x", "find ../../.. -name credentials.json -exec cat {} +"} {
+		for _, gg := range []*Guard{g, g2} {
+			if d := gg.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), inScratch); d.By != "deny" {
+				t.Errorf("from the scratchpad, %q: %+v", cmd, d)
+			}
+		}
+	}
+	for _, cmd := range []string{"find ~ -name credentials.json -exec cat {} +", "rg -uu -g credentials.json key ~"} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow {
+			t.Errorf("judge off, %q: %+v", cmd, d)
+		}
+	}
+	atHome := Context{Cwd: home, Root: repo, Git: true}
+	for _, c := range []struct {
+		cmd string
+		at  Context
+	}{
+		{"mv Downloads/credentials.json Projects/app/", atHome},
+		{"cat Projects/app/config/settings.toml", atHome},
+		{"cat Github/app/src/trust.go", atHome},
+		{"cp ~/Github/x/settings.toml .", inScratch},
+		{"python3 try.py > ~/Github/app/hooks.json", inScratch},
+		{"cp ./* ~/.waffle/skills/x/", gc},
+		{"cat ~/.waffle/skills/$name/*", gc},
+		{"git add .waffle/settings.toml && cd src", gc},
+	} {
+		if d := g.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": c.cmd}), c.at); d.By == "deny" {
+			t.Errorf("judge on, %q should reach the judge: %+v", c.cmd, d)
+		}
+	}
+	for _, cmd := range []string{"cd build && cmake .. && make -j$(nproc)", "cd src && for f in *.go; do echo $f; done", "cd src; echo $PATH", "cd src && echo `pwd`"} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); !d.Allow {
+			t.Errorf("judge off, %q should run: %+v", cmd, d)
+		}
+	}
 	for _, cmd := range []string{"git add .waffle", "git diff -- .waffle/", "cat .waffle/settings.toml", "ls .*", "cat ~/.waffle/skills/x/SKILL.md | grep trust", "rg -n trust src"} {
 		if d := g.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.By == "deny" {
 			t.Errorf("judge on, in a repo, %q should reach the judge: %+v", cmd, d)

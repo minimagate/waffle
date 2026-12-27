@@ -211,11 +211,22 @@ func copyInto(from, to, rel string) (bool, error) {
 	}
 	defer dst.Close()
 	rel = filepath.Clean(rel)
-	if _, err := src.Lstat(rel); errors.Is(err, os.ErrNotExist) {
+	top, err := src.Lstat(rel)
+	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
 	if _, err := dst.Lstat(rel); err == nil {
 		return false, nil
+	}
+	if err == nil && top.Mode()&os.ModeSymlink != 0 {
+		link, err := src.Readlink(rel)
+		if err != nil {
+			return true, err
+		}
+		if err := dst.MkdirAll(filepath.Dir(rel), 0o755); err != nil {
+			return true, err
+		}
+		return true, dst.Symlink(link, rel)
 	}
 	return true, fs.WalkDir(src.FS(), filepath.ToSlash(rel), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

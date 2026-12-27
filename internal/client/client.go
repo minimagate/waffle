@@ -167,7 +167,7 @@ func ParseMessage(text, cwd string) Input {
 				continue
 			}
 		}
-		if _, err := config.ReadOwn(abs, ""); err != nil {
+		if _, err := config.Own(abs, ""); err != nil {
 			continue
 		}
 		if mt := model.ImageType(abs); mt != "" {
