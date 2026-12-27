@@ -50,6 +50,7 @@ type Engine struct {
 	opt          deps
 	events       chan client.Event
 	prompt       string
+	context      string
 	env          *tool.Env
 	scratch      string
 	warnings     []string
@@ -120,9 +121,10 @@ func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 	}
 	start := opt.Hooks.Run(ctx, hook.Payload{Event: hook.SessionStart, Session: opt.Session.ID, Transcript: opt.Session.Path(), Cwd: opt.Cwd, Source: source})
 	e.warnings = append(e.warnings, start.Errors...)
-	e.prompt = opt.Knowledge.MainPrompt(knowledge.Setting{
+	st := knowledge.Setting{
 		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Memory: opt.Memory.Prompt(), Hooks: start.Context, Sessions: e.sessionsBrief(ctx),
-	})
+	}
+	e.prompt, e.context = opt.Knowledge.MainPrompt(st), knowledge.SessionContext(st)
 	e.usage.ContextMax = e.threshold(m)
 	e.restoreUsage()
 	return e, nil
@@ -157,7 +159,7 @@ func (e *Engine) Events() <-chan client.Event { return e.events }
 
 func (e *Engine) Session() *session.Session { return e.opt.Session }
 
-func (e *Engine) Prompt() string { return e.prompt }
+func (e *Engine) Prompt() string { return e.prompt + "\n" + e.context }
 
 func (e *Engine) emit(ev client.Event) {
 	e.emitMu.RLock()
@@ -396,6 +398,8 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 		env:      e.env,
 		tools:    e.toolSet(),
 		system:   e.prompt,
+		context:  e.context,
+		route:    e.opt.Session.ID,
 		getModel: e.Model,
 		main:     true,
 		used:     e.Usage().Context,

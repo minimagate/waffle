@@ -65,7 +65,7 @@ func (r *runner) maybeCompact(ctx context.Context, m *model.Model) {
 	if budget <= 0 || r.used == 0 || r.used < budget {
 		return
 	}
-	used, err := r.e.compact(ctx, r.emit, r.sess, r.system, r.used, budget, false)
+	used, err := r.e.compact(ctx, r.emit, r.sess, r.system+r.context, r.used, budget, false)
 	if err != nil {
 		if ctx.Err() == nil {
 			r.emit(client.Event{Kind: client.Notice, Text: "compaction failed: " + err.Error()})
@@ -87,7 +87,7 @@ func (e *Engine) Compact(ctx context.Context) error {
 	e.mu.Lock()
 	used := e.usage.Context
 	e.mu.Unlock()
-	used, err := e.compact(ctx, e.emit, e.opt.Session, e.prompt, used, e.threshold(e.Model()), true)
+	used, err := e.compact(ctx, e.emit, e.opt.Session, e.prompt+e.context, used, e.threshold(e.Model()), true)
 	if err != nil {
 		return err
 	}

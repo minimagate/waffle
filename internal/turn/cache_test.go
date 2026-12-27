@@ -70,6 +70,9 @@ func TestForkSendsTheParentsPrefix(t *testing.T) {
 		t.Fatalf("%d main requests", len(reqs))
 	}
 	parent, fork := reqs[1], reqs[2]
+	if parent.Route != r.sess.ID || fork.Route != r.sess.ID {
+		t.Errorf("the fork routes as %q, the parent as %q; both should route as the session %s", fork.Route, parent.Route, r.sess.ID)
+	}
 	if !bytes.Equal(parent.Raw.Messages[0], fork.Raw.Messages[0]) {
 		t.Errorf("the fork's system prompt differs from the parent's")
 	}
@@ -90,15 +93,42 @@ func firstValue(m map[string]string) string {
 	return ""
 }
 
-func TestSessionsInOneRepoShareThePromptPrefix(t *testing.T) {
-	r := newRig(t, setup{live: true, files: map[string]string{"WAFFLE.md": "# Acme\n\nRun make test.\n"}})
+func TestSessionsAndAgentsShareTheirSystemPromptAndTools(t *testing.T) {
+	r := newRig(t, setup{live: true, headless: true, files: map[string]string{
+		"WAFFLE.md":                "# Acme\n\nRun make test.\n",
+		".waffle/agents/helper.md": "---\nname: helper\ndescription: helps\nmodel: maple\n---\nDo it.\n",
+	}})
+	r.llm.Script("maple", fake.Text("one"), fake.Text("two"))
+	r.llm.Script("main",
+		fake.Tool("agent", map[string]any{"name": "helper", "description": "d", "task": "first"}),
+		fake.Text("done"),
+	)
+	r.turn("hello")
 	p := r.peer()
-	a, b := r.eng.Prompt(), p.eng.Prompt()
-	n := 0
-	for n < len(a) && n < len(b) && a[n] == b[n] {
-		n++
+	r.llm.Script("main",
+		fake.Tool("agent", map[string]any{"name": "helper", "description": "d", "task": "second"}),
+		fake.Text("done"),
+	)
+	p.turn("hello")
+	same := func(who string, a, b fake.Request) {
+		t.Helper()
+		if !bytes.Equal(a.Raw.Messages[0], b.Raw.Messages[0]) {
+			t.Errorf("%s: the system prompts differ:\n%s\n%s", who, a.Raw.Messages[0], b.Raw.Messages[0])
+		}
+		if !bytes.Equal(a.Raw.Tools, b.Raw.Tools) {
+			t.Errorf("%s: the tools differ", who)
+		}
 	}
-	if end := strings.Index(a, "</instructions>"); end < 0 || n < end {
-		t.Errorf("two sessions' prompts part at byte %d, before the repository's instructions end at %d:\n%s", n, end, a[n:min(len(a), n+200)])
+	mains, agents := r.llm.Requests("main"), r.llm.Requests("maple")
+	same("sessions", mains[0], mains[2])
+	same("agents", agents[0], agents[1])
+	if agents[0].Route != r.sess.ID+"-helper" || mains[2].Route != p.sess.ID {
+		t.Errorf("routes: agent %q, peer %q", agents[0].Route, mains[2].Route)
+	}
+	if first := mains[2].Messages[1].Text(); !strings.Contains(first, "<scratchpad>") || !strings.Contains(first, r.sess.ID) || !strings.HasSuffix(first, "hello") {
+		t.Errorf("the second session's first message does not carry its context: %s", first)
+	}
+	if task := agents[1].Messages[1].Text(); !strings.Contains(task, "Working directory:") || !strings.HasSuffix(task, "second") {
+		t.Errorf("the agent's task does not carry its context: %s", task)
 	}
 }

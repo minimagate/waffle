@@ -27,6 +27,8 @@ type agentRun struct {
 	tools   *tool.Set
 	offered *tool.Set
 	system  string
+	context string
+	route   string
 	model   *model.Model
 
 	turn    sync.Mutex
@@ -203,10 +205,12 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 	if len(def.Disallowed) > 0 {
 		tools = tools.Without(def.Disallowed...)
 	}
-	system := def.Prompt(e.opt.Knowledge, e.env.Cwd(), e.scratch)
+	system, lead := def.Prompt(e.opt.Knowledge), agent.Context(e.opt.Knowledge, e.env.Cwd(), e.scratch)
 	var offered *tool.Set
+	route := parent.ID + "-" + def.Name
 	if fork {
-		system, offered = e.prompt, e.toolSet()
+		route = parent.ID
+		system, lead, offered = e.prompt, e.context, e.toolSet()
 		stripped := map[string]bool{}
 		for _, msg := range e.opt.Session.Messages() {
 			if msg.Role == model.Assistant && slices.ContainsFunc(msg.Blocks, func(b model.Block) bool { return b.CallID == callID }) {
@@ -238,7 +242,7 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 			_, _ = child.AppendMessage(msg)
 		}
 	}
-	a := &agentRun{def: def, title: title, task: task, child: child, tools: tools, offered: offered, system: system, model: m}
+	a := &agentRun{def: def, title: title, task: task, child: child, tools: tools, offered: offered, system: system, context: lead, route: route, model: m}
 	a.id = e.jobs.Add(def.Name+"-", tool.Job{Kind: tool.JobAgent, Label: def.Name + ": " + title}, a.stop, func(ctx context.Context, text string) tool.Result {
 		return e.sendAgent(ctx, a, text)
 	})
@@ -308,7 +312,7 @@ func (e *Engine) drive(ctx context.Context, a *agentRun, text, callID string) (s
 	}
 	call := &client.Call{ID: callID, Name: a.def.Name}
 	e.emit(client.Event{Kind: client.AgentStart, Agent: a.def.Name, Title: a.title, Text: text, Child: a.child.ID, Call: call})
-	r := &runner{e: e, sess: a.child, env: a.env, tools: a.tools, offered: a.offered, system: a.system, getModel: func() *model.Model { return a.model }, effort: a.def.Effort, agent: a.def.Name, task: a.task, steer: a.take}
+	r := &runner{e: e, sess: a.child, env: a.env, tools: a.tools, offered: a.offered, system: a.system, context: a.context, route: a.route, getModel: func() *model.Model { return a.model }, effort: a.def.Effort, agent: a.def.Name, task: a.task, steer: a.take}
 	end, err := r.loop(ctx)
 	a.mu.Lock()
 	a.active, a.cancel, a.inbox = false, nil, nil

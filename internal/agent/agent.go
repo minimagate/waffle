@@ -186,7 +186,7 @@ func (d Definition) ModelName() string {
 	return d.Model
 }
 
-func (d Definition) Prompt(k *knowledge.Knowledge, cwd, scratch string) string {
+func (d Definition) Prompt(k *knowledge.Knowledge) string {
 	var sb strings.Builder
 	sb.WriteString(d.Body)
 	for _, s := range d.Skills {
@@ -198,11 +198,17 @@ func (d Definition) Prompt(k *knowledge.Knowledge, cwd, scratch string) string {
 		sb.WriteString("\n" + strings.TrimRight(r, "\n"))
 	}
 	sb.WriteString("\n\n" + prompt.Subagent)
-	fmt.Fprintf(&sb, "\n\nWorking directory: %s, in the repository at %s. Use paths relative to it or absolute paths.\n%s\n", cwd, k.Repo.Root, knowledge.Today())
+	return sb.String()
+}
+
+func Context(k *knowledge.Knowledge, cwd, scratch string) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "<waffle>\nWorking directory: %s, in the repository at %s. Use paths relative to it or absolute paths.\n%s\n", cwd, k.Repo.Root, knowledge.Today())
 	if scratch != "" {
 		fmt.Fprintf(&sb, "Scratchpad: %s, shared with the main agent. Write there freely to try code or keep long output, instead of /tmp or the repository.\n", scratch)
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	sb.WriteString("</waffle>")
+	return sb.String()
 }
 
 func ForkTask(task string) string {

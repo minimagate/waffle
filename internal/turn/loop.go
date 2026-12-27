@@ -29,6 +29,8 @@ type runner struct {
 	tools    *tool.Set
 	offered  *tool.Set
 	system   string
+	context  string
+	route    string
 	getModel func() *model.Model
 	effort   string
 	main     bool
@@ -46,6 +48,19 @@ func (r *runner) steering(final bool) []model.Block {
 		return nil
 	}
 	return r.steer(final)
+}
+
+func withContext(context string, msgs []model.Message) []model.Message {
+	if context == "" || len(msgs) == 0 {
+		return msgs
+	}
+	note := model.Block{Type: model.Text, Text: context}
+	if msgs[0].Role != model.User {
+		return append([]model.Message{{Role: model.User, Blocks: []model.Block{note}}}, msgs...)
+	}
+	out := slices.Clone(msgs)
+	out[0].Blocks = append([]model.Block{note}, msgs[0].Blocks...)
+	return out
 }
 
 func (r *runner) schemas() []model.ToolSchema {
@@ -72,10 +87,10 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 		r.maybeCompact(ctx, m)
 		req := model.Request{
 			System:   r.system,
-			Messages: r.sess.Messages(),
+			Messages: withContext(r.context, r.sess.Messages()),
 			Tools:    r.schemas(),
 			Effort:   r.effort,
-			Session:  r.sess.ID,
+			Session:  r.route,
 		}
 		if r.main && r.e.Mode() == guard.Plan {
 			req.Messages = append(req.Messages, model.UserText("<waffle>Plan mode is on: investigate with read-only tools and propose a plan. Edits and commands that change anything are blocked until the user switches to auto.</waffle>"))

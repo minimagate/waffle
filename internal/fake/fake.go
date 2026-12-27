@@ -76,8 +76,9 @@ type Request struct {
 			Name string `json:"name"`
 		} `json:"function"`
 	} `json:"tools"`
-	MaxTokens int  `json:"max_tokens"`
-	Raw       Wire `json:"-"`
+	MaxTokens int    `json:"max_tokens"`
+	Raw       Wire   `json:"-"`
+	Route     string `json:"-"`
 }
 
 type Wire struct {
@@ -228,6 +229,7 @@ func (p *Provider) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.Unmarshal(body, &req.Raw)
+	req.Route = r.Header.Get("x-opencode-session")
 	rep, ok := p.next(req)
 	if !ok {
 		p.t.Errorf("fake: no scripted reply for model %q; last message: %.200s", req.Model, req.Last().Text())

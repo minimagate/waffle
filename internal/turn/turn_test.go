@@ -26,7 +26,7 @@ func TestPlainReply(t *testing.T) {
 		t.Fatalf("messages %+v", msgs)
 	}
 	req := r.llm.Requests("main")[0]
-	if !strings.Contains(req.System(), r.dir) || req.LastUser() != "hi" {
+	if !strings.Contains(req.System(), r.dir) || !strings.HasSuffix(req.LastUser(), "</waffle>\n\nhi") {
 		t.Errorf("request: system mentions cwd=%v last=%q", strings.Contains(req.System(), r.dir), req.LastUser())
 	}
 	if u := r.eng.Usage(); u.In != 100 || u.Out != 10 || u.Cost <= 0 {

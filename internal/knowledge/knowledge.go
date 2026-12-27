@@ -339,6 +339,11 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 		sb.WriteString("</agents>\n")
 	}
 	sb.WriteString(k.RepoInstructions())
+	return sb.String()
+}
+
+func SessionContext(st Setting) string {
+	var sb strings.Builder
 	if st.Scratch != "" {
 		fmt.Fprintf(&sb, "\n<scratchpad>\n%s\n%s\n</scratchpad>\n", st.Scratch, prompt.Scratchpad)
 	}
@@ -349,7 +354,10 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 	if st.Hooks != "" {
 		sb.WriteString("\n<hook_context>\nFrom the user's SessionStart hooks:\n" + st.Hooks + "\n</hook_context>\n")
 	}
-	return sb.String()
+	if sb.Len() == 0 {
+		return ""
+	}
+	return "<waffle>\n" + prompt.SessionContext + "\n" + sb.String() + "</waffle>"
 }
 
 func displayAgent(name string) string {
