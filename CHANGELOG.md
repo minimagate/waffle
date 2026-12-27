@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.2.2
+
+`/waffle` no longer leads the agent to call `.waffle/` off limits in `WAFFLE.md`: the guide now presents it as the place for the repository's skills, agents, commands and guard rules.
+
 ## 1.2.1
 
 A repository's folder is `.waffle/`, the same layout as `~/.waffle`: `config.toml` for its guard rules, and `skills/`, `agents/` and `commands/`. `.agents/` in a repository is no longer read.
