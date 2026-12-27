@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.4.3
+
+Simple lookups use a plain search again. `web_search` told the model to add keyword phrasings in `queries` every time, and every search with them runs Exa's `deep-lite`, which costs $0.012 instead of $0.007 and takes about twice as long: 23 of 27 searches in the 1.4.2 test runs went that way, simple ones included. The description now keeps `query` alone for a simple lookup and asks for `queries` only when a question is broad or a search came back thin. On three simple and two broad questions, 3 of 8 searches used `deep-lite`, and every answer matched the earlier runs.
+
 ## 1.4.2
 
 Web search and research go further for the same money, and Waffle searches with Exa only. Parallel is gone: `[web]` keeps `key_env` and `key_cmd`, the key is `EXA_API_KEY` by default, and a leftover `search` line is reported as an unknown key.

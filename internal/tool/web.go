@@ -26,11 +26,11 @@ type WebSearchTool struct{}
 func (WebSearchTool) Name() string   { return "web_search" }
 func (WebSearchTool) Effect() Effect { return Read }
 func (WebSearchTool) Description() string {
-	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Put the goal in query as a sentence, and add 2 or 3 short keyword phrasings in queries to cover more ground in one call. Narrow with domains, exclude_domains and after; set fresh for news, prices and releases, and deep for hard or obscure questions. Make independent searches together in one reply, and cite the URLs you use."
+	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Put the goal in query as a sentence. For a simple lookup, that is all. Add 2 or 3 short keyword phrasings in queries only when the question is broad or a search came back thin: they run a slower search that costs more. Narrow with domains, exclude_domains and after; set fresh for news, prices and releases, and deep for hard or obscure questions. Make independent searches together in one reply, and cite the URLs you use."
 }
 func (WebSearchTool) Schema() json.RawMessage {
 	return schema(`"query":{"type":"string","description":"The goal, as a natural-language sentence"},`+
-		`"queries":{"type":"array","items":{"type":"string"},"description":"2 or 3 short keyword searches run alongside query"},`+
+		`"queries":{"type":"array","items":{"type":"string"},"description":"Only for broad questions or thin results: 2 or 3 short keyword searches run alongside query"},`+
 		`"domains":{"type":"array","items":{"type":"string"},"description":"Only these sites, such as docs.python.org or github.com/owner/repo"},`+
 		`"exclude_domains":{"type":"array","items":{"type":"string"}},`+
 		`"after":{"type":"string","description":"Only pages published on or after this date, YYYY-MM-DD"},`+
