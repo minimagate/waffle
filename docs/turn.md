@@ -44,6 +44,7 @@ Providers cache the longest prefix a request shares with an earlier one, and on 
 
 - Reasoning stays in the history, since dropping an earlier turn's reasoning would rewrite every message after it. It is cleared only with the old tool outputs a prune clears, where the cache breaks anyway.
 - The system prompt and the tools are the same for every session in a checkout and for every spawn of one agent. What is particular to a session (scratchpad, other sessions, memory, `SessionStart` output) or to an agent's run (working directory, date, scratchpad) is an app note at the top of the first message.
+- Nothing before the messages changes with time. The system prompt and the session's note are built once when the session starts, and a tool set reads each tool's description and schema once when it is built, so a date or a count in a description cannot reach a later request. `schema_test.go` holds both: a set reads a description once, and no built-in tool carries a date or a time.
 - OpenCode keeps a cache per `x-opencode-session` value. The main agent routes as its session, a fork as its parent's session, and every spawn of one agent as the session and the agent's name, so a fork continues on its parent's cache and later spawns reuse the first one's prompt.
 
 Compaction and pruning are the only steps that rewrite earlier messages. Both start only when the context passes its budget, and a prune clears it to 60% of the budget at most, so the cache breaks rarely.

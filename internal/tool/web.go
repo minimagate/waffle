@@ -161,7 +161,7 @@ type WebSearchTool struct{}
 func (WebSearchTool) Name() string   { return "web_search" }
 func (WebSearchTool) Effect() Effect { return Read }
 func (WebSearchTool) Description() string {
-	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Cite the URLs you use. Today's date is " + time.Now().Format("2006-01-02") + "."
+	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Cite the URLs you use."
 }
 func (WebSearchTool) Schema() json.RawMessage {
 	return schema(`"query":{"type":"string","description":"What you want to find, in natural language"},"max_results":{"type":"integer"}`, "query")

@@ -234,8 +234,9 @@ func Source(t Tool) string {
 }
 
 type Set struct {
-	list   []Tool
-	byName map[string]Tool
+	list    []Tool
+	byName  map[string]Tool
+	schemas []model.ToolSchema
 }
 
 func NewSet(tools ...Tool) *Set {
@@ -243,6 +244,7 @@ func NewSet(tools ...Tool) *Set {
 	for _, t := range tools {
 		s.list = append(s.list, t)
 		s.byName[t.Name()] = t
+		s.schemas = append(s.schemas, model.ToolSchema{Name: t.Name(), Description: t.Description(), Parameters: t.Schema()})
 	}
 	return s
 }
@@ -280,13 +282,7 @@ func (s *Set) Without(names ...string) *Set {
 	return NewSet(keep...)
 }
 
-func (s *Set) Schemas() []model.ToolSchema {
-	var out []model.ToolSchema
-	for _, t := range s.list {
-		out = append(out, model.ToolSchema{Name: t.Name(), Description: t.Description(), Parameters: t.Schema()})
-	}
-	return out
-}
+func (s *Set) Schemas() []model.ToolSchema { return s.schemas }
 
 func Builtin(agents ...string) []Tool {
 	return []Tool{
