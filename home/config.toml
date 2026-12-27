@@ -1,0 +1,57 @@
+# Waffle's settings. Waffle wrote this file with its defaults: change anything here.
+# A key you delete falls back to the same default. A repository's .waffle/config.toml may only add guard.deny and guard.block, and set worktree.copy.
+
+# The three tiers, as provider/model. caramel runs the main agent and any agent without a model,
+# butter answers the small side calls (titles, recaps, compaction, page questions, memory),
+# maple is the strong one, for agents that ask for it.
+[tiers]
+butter = "go/hy4-flash"
+caramel = "go/deepseek-v4.1-flash"
+maple = "go/kimi-k3.2-flash"
+
+# OpenAI-compatible endpoints. key_cmd runs first; key_env is the fallback.
+[providers.go]
+base_url = "https://opencode.ai/inference/go/openai/v1"
+key_env = "OPENCODE_API_KEY"
+key_cmd = "security find-generic-password -s opencode-go -w"
+
+[providers.openrouter]
+base_url = "https://openrouter.ai/api/v1"
+key_env = "OPENROUTER_API_KEY"
+
+# Overrides for one model: reasoning_effort, context, vision, price_in, price_out.
+# [models."go/deepseek-v4.1-flash"]
+# reasoning_effort = "high"
+
+# Every shell command and every outside tool goes to the judge. Without its key, or when it fails, the fallback tier judges.
+[guard]
+judge = "openrouter/typesafe/jev-1.16"
+fallback = "caramel"
+# Commands that never run, checked before the judge.
+deny = ["rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"]
+# Outside tools that skip the judge, such as "github_*".
+allow = []
+# What the judge must block, in plain words, and what it may allow.
+block = []
+allow_rules = []
+# Facts about your machine the judge should know.
+environment = []
+
+# Compaction: the tier that summarises, and the context size in tokens that starts it.
+[compact]
+model = "butter"
+threshold = 400000
+
+# Web search, on Exa.
+[web]
+key_env = "EXA_API_KEY"
+
+[ui]
+thinking = 2   # first lines of reasoning printed when it ends; 0 hides it
+recap = 5      # minutes idle before Waffle recaps where you are; 0 turns it off
+
+# MCP servers. Their tools appear as <name>_<tool>.
+# [mcp.github]
+# command = ["github-mcp-server", "stdio"]
+# env = { GITHUB_TOKEN = "$GITHUB_TOKEN" }
+# read = ["get_*", "list_*", "search_*"]

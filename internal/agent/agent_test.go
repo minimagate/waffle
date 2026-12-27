@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/minimagate/waffle/internal/config"
 )
 
 func TestGetForgivesTheDisplayName(t *testing.T) {
@@ -46,5 +48,31 @@ func TestWaffleBanAndAliases(t *testing.T) {
 	h, ok := c.Get("helper")
 	if !ok || h.Model != "maple" || h.Tools[0] != "agent" || h.Tools[1] != "todo" || h.Tools[2] != "read" {
 		t.Fatalf("helper %+v %v", h, ok)
+	}
+}
+
+func TestTheShippedAgentsLoad(t *testing.T) {
+	home := t.TempDir()
+	if _, err := config.InstallHome(home); err != nil {
+		t.Fatal(err)
+	}
+	c := Load(home, "", map[string]string{"butter": "p/b", "caramel": "p/c", "maple": "p/m"})
+	if len(c.Warnings) > 0 {
+		t.Fatal(c.Warnings)
+	}
+	want := map[string]string{"advisor": "maple", "reviewer": "maple", "scout": "butter", "researcher": ""}
+	if got := c.Names(); len(got) != len(want) {
+		t.Fatalf("agents %v", got)
+	}
+	for name, tier := range want {
+		if d, ok := c.Get(name); !ok || d.Model != tier || d.Body == "" {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+}
+
+func TestNoAgentWithoutAFile(t *testing.T) {
+	if names := Load(t.TempDir(), "", nil).Names(); len(names) > 0 {
+		t.Fatalf("agents without files: %v", names)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+	"github.com/minimagate/waffle"
 )
 
 type Provider struct {
@@ -94,33 +95,18 @@ const (
 )
 
 func Default() Config {
-	return Config{
-		Tiers: map[string]string{
-			"butter":  "go/hy4-flash",
-			"caramel": "go/deepseek-v4.1-flash",
-			"maple":   "go/kimi-k3.2-flash",
-		},
-		Providers: map[string]Provider{
-			"openrouter": {BaseURL: "https://openrouter.ai/api/v1", KeyEnv: "OPENROUTER_API_KEY"},
-			"go": {
-				BaseURL: "https://opencode.ai/inference/go/openai/v1",
-				KeyEnv:  "OPENCODE_API_KEY",
-				KeyCmd:  "security find-generic-password -s opencode-go -w",
-			},
-		},
-		Models: map[string]ModelOverride{},
-		Guard: Guard{
-			Judge:    "openrouter/typesafe/jev-1.16",
-			Fallback: DefaultTier,
-			Deny:     []string{"rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"},
-		},
-		Compact: Compact{Model: HelperTier, Threshold: 400000},
-		UI:      UI{Thinking: ptr(2), Recap: ptr(5)},
-		MCP:     map[string]MCP{},
+	cfg := Config{Tiers: map[string]string{}, Providers: map[string]Provider{}, Models: map[string]ModelOverride{}, MCP: map[string]MCP{}}
+	b, err := waffle.Home.ReadFile("home/config.toml")
+	if err != nil {
+		panic(err)
 	}
+	var base rawConfig
+	if _, err := toml.Decode(string(b), &base); err != nil {
+		panic(fmt.Sprintf("home/config.toml: %v", err))
+	}
+	mergeGlobal(&cfg, base)
+	return cfg
 }
-
-func ptr[T any](v T) *T { return &v }
 
 func (u UI) RecapAfter() time.Duration {
 	if u.Recap == nil || *u.Recap <= 0 {

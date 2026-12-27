@@ -181,7 +181,7 @@ func TestRestoreUsageKeepsContext(t *testing.T) {
 
 func TestSteeringPreservesAgentInstruction(t *testing.T) {
 	r := newRig(t, setup{files: map[string]string{
-		".waffle/agents/scout.md": "---\nname: scout\ndescription: scouts\nmodel: maple\n---\nGo.\n",
+		".waffle/agents/finder.md": "---\nname: finder\ndescription: finders\nmodel: maple\n---\nGo.\n",
 	}})
 	r.llm.Script("main",
 		fake.Reply{Calls: []fake.Call{{Name: "bash", Args: map[string]any{"command": "sleep 0.3"}}}},
@@ -190,10 +190,10 @@ func TestSteeringPreservesAgentInstruction(t *testing.T) {
 	r.llm.Handle("judge", fake.Allow)
 	r.send("start")
 	r.waitFor(client.ToolStart, 1)
-	r.eng.Submit(client.Parse("@scout check it", r.dir))
+	r.eng.Submit(client.Parse("@finder check it", r.dir))
 	r.end()
 	reqs := r.llm.Requests("main")
-	if len(reqs) < 2 || !strings.Contains(reqs[1].Last().Text(), "The user addressed @scout") {
-		t.Fatalf("steering dropped @scout instruction: %+v", reqs)
+	if len(reqs) < 2 || !strings.Contains(reqs[1].Last().Text(), "The user addressed @finder") {
+		t.Fatalf("steering dropped @finder instruction: %+v", reqs)
 	}
 }

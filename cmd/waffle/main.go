@@ -36,7 +36,7 @@ func run() int {
 		plan       = flag.Bool("plan", false, "start in plan mode")
 		verbose    = flag.Bool("v", false, "headless: print tool calls to stderr")
 		jsonOut    = flag.Bool("json", false, "headless: print every event as a JSON line, then a result line")
-		setup      = flag.String("setup", "", "set up an integration and exit: \"rex\" teaches Rex to show, resume and brief Waffle")
+		setup      = flag.String("setup", "", "set up and exit: \"defaults\" adds the default files missing from ~/.waffle, \"rex\" teaches Rex to show, resume and brief Waffle")
 		version    = flag.Bool("version", false, "print the version")
 		upgrade    = flag.Bool("update", false, "replace this binary with the newest release and exit")
 		showPrompt = flag.Bool("print-prompt", false, "print the main agent's system prompt and exit")
@@ -59,6 +59,12 @@ func run() int {
 	}
 	if *setup != "" {
 		return setUp(*setup)
+	}
+	if config.NeedsHome() {
+		if err := installHome(); err != nil {
+			fmt.Fprintln(os.Stderr, "waffle:", err)
+			return 2
+		}
 	}
 	if *prompt == "" && flag.NArg() > 0 {
 		*prompt = strings.Join(flag.Args(), " ")

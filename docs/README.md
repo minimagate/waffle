@@ -47,7 +47,7 @@ Everything Waffle keeps is in `~/.waffle`, which `WAFFLE_HOME` moves; a reposito
 | Path | What |
 |---|---|
 | `~/.waffle/config.toml` | Settings ([config](config.md)) |
-| `~/.waffle/AGENTS.md`, `skills/`, `agents/`, `commands/` | Global instructions, skills, agents and commands ([knowledge](knowledge.md)) |
+| `~/.waffle/WAFFLE.md`, `skills/`, `agents/`, `commands/` | Global instructions, skills, agents and commands, first written from [home/](../home) ([knowledge](knowledge.md#the-default-setup)) |
 | `~/.waffle/hooks.json` | Hooks ([hooks](hooks.md)) |
 | `~/.waffle/sessions/<id>.jsonl` | A session log ([session](session.md)) |
 | `~/.waffle/sessions/<id>/` | Its scratchpad, file snapshots and background logs |

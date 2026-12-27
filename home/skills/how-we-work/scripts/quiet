@@ -1,0 +1,21 @@
+#!/bin/sh
+# quiet: run a noisy command, keep the full log on disk, print only what matters.
+# usage: quiet [-n LINES] command [args...]
+# Prints error/failure lines (if the log is longer than LINES), the last LINES lines,
+# the exit code and the log path. Exits with the command's own exit code.
+n=40
+if [ "$1" = "-n" ]; then n=$2; shift 2; fi
+[ $# -eq 0 ] && { echo "usage: quiet [-n LINES] command [args...]" >&2; exit 2; }
+dir="${TMPDIR:-/tmp}/quiet-logs"; mkdir -p "$dir"
+log="$dir/$(date +%Y%m%d-%H%M%S)-$(basename "$1" | tr -c 'A-Za-z0-9._\n-' _).log"
+"$@" >"$log" 2>&1
+rc=$?
+total=$(wc -l <"$log" | tr -d ' ')
+if [ "$total" -gt "$n" ]; then
+  hits=$(head -n $((total - n)) "$log" | grep -nE '(FAIL|Failure:|Error:|ERROR|[Ee]rror:|Traceback|panic:|✗|Exception)' | head -n 20)
+  [ -n "$hits" ] && { echo "--- error lines above the tail (line:text) ---"; echo "$hits"; }
+  echo "--- last $n of $total lines ---"
+fi
+tail -n "$n" "$log"
+echo "--- exit $rc · full log: $log"
+exit $rc

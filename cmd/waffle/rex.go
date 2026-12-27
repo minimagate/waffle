@@ -33,8 +33,15 @@ If the command fails, the installed Rex version predates the guide. Start with
 const rexHook = "[ -z \"$REX_BLOCK\" ] || rex __internal session-start --agent waffle --feature-session-naming=false 2>/dev/null || true"
 
 func setUp(name string) int {
+	if name == "defaults" {
+		if err := installHome(); err != nil {
+			fmt.Fprintln(os.Stderr, "waffle:", err)
+			return 1
+		}
+		return 0
+	}
 	if name != "rex" {
-		fmt.Fprintf(os.Stderr, "waffle: no integration %q; there is rex\n", name)
+		fmt.Fprintf(os.Stderr, "waffle: nothing to set up called %q; there is defaults and rex\n", name)
 		return 2
 	}
 	done, err := setUpRex(rexConfigDir(), config.Dir(), config.HooksPath())

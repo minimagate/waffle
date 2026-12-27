@@ -52,6 +52,9 @@ func newRig(t *testing.T, s setup) *rig {
 	}
 	t.Setenv("WAFFLE_HOME", filepath.Join(base, "waffle"))
 	t.Setenv("WAFFLE_FAKE_KEY", "test-key")
+	if _, err := config.InstallHome(config.Dir()); err != nil {
+		t.Fatal(err)
+	}
 	git(t, dir, "init", "-q", "-b", "main")
 	for name, body := range s.files {
 		p := filepath.Join(dir, name)

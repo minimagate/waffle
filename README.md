@@ -16,7 +16,7 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 | Model | A tier (butter, caramel, maple) pointing at an OpenAI-compatible endpoint | `internal/model` |
 | Agent | Instructions, a tier and a tool list; the main agent and every subagent | `internal/agent` |
 | Knowledge | What Waffle knows: instructions, skills, commands | `internal/knowledge` |
-| Prompt | The main prompt and the prompts for agents, recaps, session titles, memory, compaction, pages and repo setup, in one place; the judge's prompt stays with the guard | `internal/prompt` |
+| Prompt | The main prompt, the subagent and fork wrappers, and the prompts for recaps, session titles, memory, compaction, pages and repo setup, in one place; the judge's prompt stays with the guard | `internal/prompt` |
 | Memory | Notes, the journal and the reflection that keeps them current | `internal/memory` |
 | Tool | A named action with a schema and an effect: built in, or from an MCP server | `internal/tool`, `internal/mcp` |
 | Session | The append-only JSONL tree of what happened, with snapshots and a scratchpad | `internal/session` |
@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/minimagate/waffle/main/install.sh |
 go install github.com/minimagate/waffle/cmd/waffle@latest
 ```
 
-The script puts the binary in `~/.local/bin` (`WAFFLE_INSTALL_DIR` changes it, `WAFFLE_VERSION` pins one) after checking it against the release's `SHA256SUMS`. `waffle -update` replaces the binary with the newest release the same way; Homebrew installs update with `brew upgrade waffle`. `waffle -version` prints the version, and [CHANGELOG.md](CHANGELOG.md) lists what changed. In Rex, run `waffle -setup rex` once: see [the terminal](docs/clients.md#the-terminal).
+The script puts the binary in `~/.local/bin` (`WAFFLE_INSTALL_DIR` changes it, `WAFFLE_VERSION` pins one) after checking it against the release's `SHA256SUMS`. `waffle -update` replaces the binary with the newest release the same way; Homebrew installs update with `brew upgrade waffle`. `waffle -version` prints the version, and [CHANGELOG.md](CHANGELOG.md) lists what changed. In Rex, run `waffle -setup rex` once: see [the terminal](docs/clients.md#the-terminal). The first run writes Waffle's default setup into `~/.waffle`: see [where everything lives](#where-everything-lives).
 
 Building needs Go 1.27.5 or later: `go install ./cmd/waffle` from a checkout. `scripts/release` vets and tests the tree, then builds tarballs for macOS and Linux on arm64 and amd64 into `dist/<version>/` with their `SHA256SUMS`; `scripts/publish` pushes the tagged release to GitHub with them and updates the Homebrew tap, `minimagate/homebrew-waffle`, with the formula `scripts/formula` prints.
 
@@ -63,14 +63,18 @@ The defaults read three keys from the environment:
 
 ## Where everything lives
 
-Like Claude Code in `~/.claude` and Codex in `~/.codex`, Waffle keeps everything in one folder, `~/.waffle` (`WAFFLE_HOME` moves it), and inside it uses the formats other harnesses share, so the same instructions, skills, agents and hooks can be linked into all of them.
+Like Claude Code in `~/.claude` and Codex in `~/.codex`, Waffle keeps everything in one folder, `~/.waffle` (`WAFFLE_HOME` moves it), in the formats other harnesses share.
+
+The binary is the agent: its engine, tools, guard and every internal prompt. What it works with lives in `~/.waffle`, and all of that is yours to change: an agent is a Markdown file, a skill is a folder, the three tiers are lines in `config.toml`. On its first run, when `~/.waffle/config.toml` does not exist yet, Waffle writes its default setup there, the one it is built and tested with; it never overwrites a file after that, and `waffle -setup defaults` adds back any default you are missing. The defaults live in [home/](home) in this repository, file for file.
 
 ```
 ~/.waffle/
-  config.toml                  settings
-  AGENTS.md                    global instructions; a WAFFLE.md here is read instead
-  skills/<name>/SKILL.md       skills, each listed in the prompt with its description
-  agents/<name>.md             agents, in Claude Code's frontmatter
+  config.toml                  settings, with every default written out
+  WAFFLE.md                    your instructions to the agent; without it AGENTS.md
+  skills/<name>/SKILL.md       skills, each listed in the prompt with its description:
+                               how-we-work, deliver, design, stack, tools, edit-skills
+  agents/<name>.md             agents, in Claude Code's frontmatter:
+                               advisor, reviewer, scout, researcher
   commands/<name>.md           prompts that become /name
   hooks.json                   hooks, in the format Claude Code and Codex use
   sessions/  memory/  trust/  history.jsonl  cache/
@@ -88,7 +92,7 @@ A repo's `.waffle/` mirrors `~/.waffle`, and its skill, agent or command wins ov
 
 ## Config
 
-`~/.waffle/config.toml`. Everything is optional. A repo's `.waffle/config.toml` may only add `guard.deny` and `guard.block`, and set `worktree.copy`.
+`~/.waffle/config.toml`, written with every default on the first run. A key you delete falls back to the same default. A repo's `.waffle/config.toml` may only add `guard.deny` and `guard.block`, and set `worktree.copy`.
 
 ```toml
 [tiers]

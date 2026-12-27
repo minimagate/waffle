@@ -2,6 +2,14 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.5.0
+
+Waffle ships its setup as files. The binary is the agent: the engine, the tools, the guard and every internal prompt. Everything it works with lives in `~/.waffle` and is yours to change, so changing an agent is editing a Markdown file and changing a tier is one line in `config.toml`.
+
+On its first run, when `~/.waffle/config.toml` does not exist, Waffle writes its default setup, the one it is built and tested with: `config.toml` with every setting spelled out and commented, `WAFFLE.md` with how the agent works with you, the agents `advisor`, `reviewer`, `scout` and `researcher`, and the skills `how-we-work`, `deliver`, `design`, `stack`, `tools` and `edit-skills`. It never overwrites a file, and leaves a skill folder you already have whole. `waffle -setup defaults` adds back any default you are missing; run it once after upgrading to get the new agents and skills.
+
+No agent is built in any more: `advisor` and `researcher` were Go definitions and are now files like any other, so deleting one removes it. The researcher is the agent for any research or deep research. `config.Default()` parses the same embedded `config.toml` the first run writes, so the defaults on disk and in the binary never disagree. The defaults live in `home/` in the repository.
+
 ## 1.4.5
 
 A cohesive palette, highlighted code in replies and tidier text. Success and added lines share a blue-teal (`#034352` behind added lines, `#36d1e2` for their text, `#12a2be` for success), failure and removed lines share the 0.9.0 wine and pink with a raspberry `#d8326f` for failure, and warnings such as blocked calls and plan mode are a burnt orange `#e5782d`; the light theme follows with `#c2ebf5`, `#046f80`, `#00778c` and `#b8520f`. Changed diff lines are drawn whole in their colour instead of syntax colours, so a change stands out from the highlighted lines around it.

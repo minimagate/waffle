@@ -1,10 +1,10 @@
 # Config
 
-`internal/config` loads settings and knows where Waffle keeps its files. Everything is optional: `config.Default()` is a working setup.
+`internal/config` loads settings, knows where Waffle keeps its files, and installs the default setup.
 
 ## Sources
 
-1. **Defaults** in code: the three tiers on OpenCode Go, Jev on OpenRouter as the judge, caramel as its fallback, butter for compaction and helper calls, Exa for web search, a short deny list (`sudo *`, `rm -rf ~*`, force pushes).
+1. **Defaults**: [home/config.toml](../home/config.toml), embedded in the binary, is what `config.Default()` parses: the three tiers on OpenCode Go, Jev on OpenRouter as the judge, caramel as its fallback, butter for compaction and helper calls, Exa for web search, a short deny list (`sudo *`, `rm -rf ~*`, force pushes). The same file is the `config.toml` a first run writes, so the file on disk and the fallback never disagree.
 2. **Global**: `~/.waffle/config.toml` (`config.Path`; `WAFFLE_HOME` moves the folder). Maps such as `tiers`, `providers`, `models` and `mcp` merge by key. Lists such as `guard.environment`, `guard.block` and `guard.allow_rules` add to the defaults, while `guard.allow` and `guard.deny` replace them.
 3. **Repository**: `<repo>/.waffle/config.toml` may only add `guard.deny` and `guard.block`, so a repository can tighten the guard but never loosen it, and set `worktree.copy`. Any other key is ignored with a warning.
 

@@ -26,25 +26,6 @@ type Definition struct {
 	File        string
 }
 
-var builtin = []Definition{
-	{
-		Name:        "advisor",
-		Description: "Second opinion on hard problems, plans and reviews. Reads the code, never changes it.",
-		Model:       "maple",
-		Effort:      "high",
-		Tools:       []string{"read", "glob", "grep", "web_search", "web_fetch", "skill_list", "skill_load"},
-		Context:     "fresh",
-		Body:        prompt.Advisor,
-	},
-	{
-		Name:        "researcher",
-		Description: "Researches a question on the web in depth and returns a cited answer. Only when the user asks for research, or a hard question is still open after a few searches of your own.",
-		Tools:       []string{"web_search", "web_fetch", "read", "glob", "grep"},
-		Context:     "fresh",
-		Body:        prompt.Researcher,
-	},
-}
-
 func parseList(v string) []string {
 	v = strings.TrimSpace(v)
 	v = strings.TrimPrefix(strings.TrimSuffix(v, "]"), "[")
@@ -108,9 +89,6 @@ type Catalog struct {
 
 func Load(home, repoRoot string, tiers map[string]string) *Catalog {
 	c := &Catalog{defs: map[string]Definition{}}
-	for _, d := range builtin {
-		c.defs[strings.ToLower(d.Name)] = d
-	}
 	from := map[string]string{}
 	dirs := []string{filepath.Join(home, "agents")}
 	if dir := config.RepoDir(repoRoot); dir != "" {
