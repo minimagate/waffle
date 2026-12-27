@@ -4,7 +4,7 @@
 
 ## Sources
 
-1. **Defaults** in code: the three tiers on OpenCode Go, Jev on OpenRouter as the judge, caramel as its fallback, butter for compaction and helper calls, Parallel for web search, a short deny list (`sudo *`, `rm -rf ~*`, force pushes).
+1. **Defaults** in code: the three tiers on OpenCode Go, Jev on OpenRouter as the judge, caramel as its fallback, butter for compaction and helper calls, Exa for web search, a short deny list (`sudo *`, `rm -rf ~*`, force pushes).
 2. **Global**: `~/.waffle/config.toml` (`config.Path`; `WAFFLE_HOME` moves the folder). Maps such as `tiers`, `providers`, `models` and `mcp` merge by key. Lists such as `guard.environment`, `guard.block` and `guard.allow_rules` add to the defaults, while `guard.allow` and `guard.deny` replace them.
 3. **Repository**: `<repo>/.waffle/config.toml` may only add `guard.deny` and `guard.block`, so a repository can tighten the guard but never loosen it, and set `worktree.copy`. Any other key is ignored with a warning.
 
@@ -17,7 +17,7 @@
 | `[models.<id>]` | Overrides for `reasoning_effort`, `context`, `vision`, `price_in`, `price_out` |
 | `[guard]` | `judge`, `fallback`, `allow`, `deny`, `environment`, `block`, `allow_rules` ([guard](guard.md)) |
 | `[compact]` | `model` and `threshold` in tokens ([turn](turn.md#compaction)) |
-| `[web]` | `search` (`parallel` or `exa`), `key_env`, `key_cmd`; the key defaults to `PARALLEL_API_KEY` or `EXA_API_KEY` to match `search` |
+| `[web]` | `key_env`, `key_cmd`: the Exa key, `EXA_API_KEY` by default |
 | `[ui]` | `thinking` (lines of reasoning shown, 0 hides it), `recap` (idle minutes, 0 turns it off) |
 | `[mcp.<name>]` | A server ([mcp](mcp.md)) |
 | `[worktree]` | Repository only: `copy`, the paths a new worktree copies from the main checkout ([sessions and worktrees](worktrees.md)) |

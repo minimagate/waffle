@@ -41,16 +41,11 @@ type Searcher interface {
 	Extract(ctx context.Context, url string) (string, error)
 }
 
-func NewSearcher(backend, key string) Searcher {
+func NewSearcher(key string) Searcher {
 	if key == "" {
 		return nil
 	}
-	switch backend {
-	case "exa":
-		return exa{key: key, base: "https://api.exa.ai"}
-	default:
-		return parallel{key: key, base: "https://api.parallel.ai"}
-	}
+	return exa{key: key, base: "https://api.exa.ai"}
 }
 
 const excerptChars = 1500
@@ -170,80 +165,4 @@ func (e exa) Extract(ctx context.Context, u string) (string, error) {
 		return "", errors.New("no content")
 	}
 	return out.Results[0].Text, nil
-}
-
-type parallel struct{ key, base string }
-
-func (p parallel) headers() map[string]string { return map[string]string{"x-api-key": p.key} }
-
-func (p parallel) Search(ctx context.Context, q Query) (Found, error) {
-	body := map[string]any{"max_chars_total": excerptChars * q.N}
-	if len(q.Queries) > 0 {
-		body["objective"] = q.Objective
-		body["search_queries"] = q.Queries
-	} else {
-		body["search_queries"] = []string{q.Objective}
-	}
-	if q.Deep {
-		body["mode"] = "advanced"
-	}
-	settings := map[string]any{"max_results": q.N}
-	policy := map[string]any{}
-	if len(q.Domains) > 0 {
-		policy["include_domains"] = q.Domains
-	}
-	if len(q.Exclude) > 0 {
-		policy["exclude_domains"] = q.Exclude
-	}
-	if q.After != "" {
-		policy["after_date"] = q.After
-	}
-	if len(policy) > 0 {
-		settings["source_policy"] = policy
-	}
-	if q.Fresh {
-		settings["fetch_policy"] = map[string]any{"max_age_seconds": 86400}
-	}
-	body["advanced_settings"] = settings
-	var out struct {
-		Results []struct {
-			URL         string   `json:"url"`
-			Title       string   `json:"title"`
-			PublishDate string   `json:"publish_date"`
-			Excerpts    []string `json:"excerpts"`
-		} `json:"results"`
-	}
-	if err := postJSON(ctx, p.base+"/v1/search", p.headers(), body, &out); err != nil {
-		return Found{}, err
-	}
-	var f Found
-	for _, r := range out.Results {
-		f.Results = append(f.Results, SearchResult{Title: r.Title, URL: r.URL, Date: r.PublishDate, Excerpts: r.Excerpts})
-	}
-	return f, nil
-}
-
-func (p parallel) Extract(ctx context.Context, u string) (string, error) {
-	var out struct {
-		Results []struct {
-			FullContent string `json:"full_content"`
-		} `json:"results"`
-		Errors []struct {
-			ErrorType      string `json:"error_type"`
-			HTTPStatusCode *int   `json:"http_status_code"`
-		} `json:"errors"`
-	}
-	err := postJSON(ctx, p.base+"/v1/extract", p.headers(), map[string]any{
-		"urls": []string{u}, "advanced_settings": map[string]any{"full_content": true},
-	}, &out)
-	if err != nil {
-		return "", err
-	}
-	if len(out.Results) == 0 || out.Results[0].FullContent == "" {
-		if len(out.Errors) > 0 {
-			return "", errors.New(out.Errors[0].ErrorType)
-		}
-		return "", errors.New("no content")
-	}
-	return out.Results[0].FullContent, nil
 }

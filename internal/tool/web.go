@@ -64,7 +64,7 @@ func (WebSearchTool) Run(ctx context.Context, env *Env, input json.RawMessage) R
 		return Errorf("%v", err)
 	}
 	if env.Search == nil {
-		return Errorf("web search has no key: set PARALLEL_API_KEY, or EXA_API_KEY with search = \"exa\" under [web] in the config")
+		return Errorf("web search has no key: set EXA_API_KEY, or key_env or key_cmd under [web] in the config")
 	}
 	q := Query{Objective: strings.TrimSpace(in.Query), Queries: cleanList(in.Queries), Domains: cleanList(in.Domains), Exclude: cleanList(in.Exclude), After: strings.TrimSpace(in.After), Fresh: in.Fresh, Deep: in.Deep, N: in.Max}
 	if q.Objective == "" {

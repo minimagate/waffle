@@ -43,7 +43,6 @@ type Compact struct {
 }
 
 type Web struct {
-	Search string `toml:"search"`
 	KeyEnv string `toml:"key_env"`
 	KeyCmd string `toml:"key_cmd"`
 }
@@ -52,10 +51,7 @@ func (w Web) KeySource() (env, cmd string) {
 	if w.KeyEnv != "" || w.KeyCmd != "" {
 		return w.KeyEnv, w.KeyCmd
 	}
-	if w.Search == "exa" {
-		return "EXA_API_KEY", ""
-	}
-	return "PARALLEL_API_KEY", ""
+	return "EXA_API_KEY", ""
 }
 
 type UI struct {
@@ -119,7 +115,6 @@ func Default() Config {
 			Deny:     []string{"rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"},
 		},
 		Compact: Compact{Model: HelperTier, Threshold: 400000},
-		Web:     Web{Search: "parallel"},
 		UI:      UI{Thinking: ptr(2), Recap: ptr(5)},
 		MCP:     map[string]MCP{},
 	}
@@ -261,9 +256,6 @@ func mergeGlobal(cfg *Config, g rawConfig) {
 	}
 	if g.Compact.Threshold > 0 {
 		cfg.Compact.Threshold = g.Compact.Threshold
-	}
-	if g.Web.Search != "" {
-		cfg.Web.Search = g.Web.Search
 	}
 	if g.Web.KeyEnv != "" || g.Web.KeyCmd != "" {
 		cfg.Web.KeyEnv, cfg.Web.KeyCmd = g.Web.KeyEnv, g.Web.KeyCmd

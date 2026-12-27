@@ -49,7 +49,7 @@ The defaults read three keys from the environment:
 
 - `OPENCODE_API_KEY` for the butter, caramel and maple tiers on OpenCode Go. On macOS the Keychain item `opencode-go` is tried first.
 - `OPENROUTER_API_KEY` for Jev, the judge. Without it the fallback tier judges.
-- `PARALLEL_API_KEY` for web search.
+- `EXA_API_KEY` for web search.
 
 ## Using it
 

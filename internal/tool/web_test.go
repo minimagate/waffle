@@ -123,27 +123,6 @@ func TestExaExtractReportsStatusError(t *testing.T) {
 	}
 }
 
-func TestParallelSearchBody(t *testing.T) {
-	base, got := backend(t, func(string, map[string]any) any {
-		return map[string]any{"results": []map[string]any{{"url": "https://a.com", "title": "A", "excerpts": []string{"e"}}}}
-	})
-	p := parallel{key: "k", base: base}
-	if _, err := p.Search(context.Background(), Query{Objective: "goal", Queries: []string{"kw"}, N: 4, Exclude: []string{"spam.com"}, After: "2025-01-01"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Search(context.Background(), Query{Objective: "only", N: 4}); err != nil {
-		t.Fatal(err)
-	}
-	first, second := (*got)[0], (*got)[1]
-	policy := first.body["advanced_settings"].(map[string]any)["source_policy"].(map[string]any)
-	if first.path != "/v1/search" || first.body["objective"] != "goal" || first.body["search_queries"].([]any)[0] != "kw" || policy["after_date"] != "2025-01-01" || policy["exclude_domains"].([]any)[0] != "spam.com" {
-		t.Fatalf("body %v", first.body)
-	}
-	if _, has := second.body["objective"]; has || second.body["search_queries"].([]any)[0] != "only" {
-		t.Fatalf("lone query should not repeat as objective: %v", second.body)
-	}
-}
-
 type fixedSearch struct {
 	got Query
 }
