@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.2.3
+
+Diffs and failures get their 0.9.0 colours back: deep teal and wine backgrounds for added and removed lines, and the 0.9.0 red for removed lines and failed commands. Everything else in the palette stays as it is.
+
 ## 1.2.2
 
 `/waffle` no longer leads the agent to call `.waffle/` off limits in `WAFFLE.md`: the guide now presents it as the place for the repository's skills, agents, commands and guard rules.
