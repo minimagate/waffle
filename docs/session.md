@@ -12,7 +12,7 @@ A session is `sessions/<id>.jsonl`, one JSON entry per line, only ever appended.
 | `snapshot` | A file's content before the agent changed it |
 | `compaction` | A summary that replaces everything before `keptFrom` |
 | `prune` | Old tool outputs before an entry are cleared |
-| `marker` | A fact about the session, by type: `start` (the meta), `title`, `model`, `mode`, `usage`, `agent`, `rewind`, `branch`, `fork` |
+| `marker` | A fact about the session, by type: `start` (the meta), `title`, `model`, `mode`, `usage`, `agent`, `rewind`, `branch`, `fork`, `worktree` |
 
 `LastMarker(kind, fallback)` reads the latest marker of a type. That is how `-c` restores the tier and plan mode, and how usage survives a restart.
 

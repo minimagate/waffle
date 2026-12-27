@@ -291,6 +291,9 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if mode == Plan {
 			return Decision{Allow: false, By: "plan", Reason: "plan mode: no edits. Investigate and propose; the user switches to auto (shift+tab) to build."}
 		}
+		if call.Tool == "worktree" && gc.Git {
+			return Decision{Allow: true, By: "worktree"}
+		}
 		if !isASCII(path) {
 			return g.judgeCall(ctx, call, gc, "the path has non-ASCII characters, which the file system can fold onto another name, such as waffle's own configuration")
 		}

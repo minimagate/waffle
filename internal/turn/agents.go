@@ -184,7 +184,7 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 	}
 	_, _ = parent.Append(session.Marker, session.MarkerData{Type: session.MarkAgent, Text: def.Name, Child: child.ID})
 	e.loadExternal(ctx)
-	tools := e.toolSet().Without("agent", "memory", "recall")
+	tools := e.toolSet().Without("agent", "memory", "recall", "worktree")
 	if len(def.Tools) > 0 {
 		tools = tools.Only(def.Tools)
 	}
@@ -230,7 +230,7 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 		return e.sendAgent(ctx, a, text)
 	})
 	env := e.newEnv(child)
-	env.Snapshot = e.opt.Session.SaveSnapshot
+	env.Snapshot = e.snapshot
 	env.SetCwd(e.env.Cwd())
 	env.Owner = a.id
 	env.OnBgDone = func(bd tool.BackgroundDone) {

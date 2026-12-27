@@ -58,6 +58,7 @@ The defaults read three keys from the environment:
 - `!cmd` runs a command yourself, `&path` attaches a file, `@agent task` sends an agent, `/jobs` lists agents and background commands, `/stop [id]` stops them, `/help` lists commands.
 - The transcript prints into the terminal's scrollback and stays: replies stream paragraph by paragraph, thinking prints as a short faint note once it ends (ctrl+o shows it all), edits show a syntax-highlighted diff. Waffle checks in with you while it works instead of chaining silent tool calls.
 - In a terminal that supports it, such as Rex, the tab shows a short name for the session and whether Waffle is working, done, waiting on your answer or blocked, what it and each subagent are doing; after a restart the terminal can bring the session back. See [docs/clients.md](docs/clients.md#the-terminal).
+- Several sessions can work in one repo at once. Each sees where the others work, on which branch and which files they edited, and one that would get in another's way moves into its own worktree in `.waffle/worktrees/`, as Claude Code does with `.claude/worktrees/`. See [docs/worktrees.md](docs/worktrees.md).
 - `/waffle` sets a repo up: it creates `.waffle/` (`config.toml`, `skills/`, `agents/`, `commands/`) and has the agent explore the code, run the commands it lists, and write a complete `WAFFLE.md`: overview, layout, commands, architecture, conventions, environment and pitfalls.
 
 ## Where everything lives
@@ -77,15 +78,17 @@ Like Claude Code in `~/.claude` and Codex in `~/.codex`, Waffle keeps everything
 <repo>/
   WAFFLE.md                    the repo's instructions; without it AGENTS.md, then CLAUDE.md
   .waffle/
-    config.toml                the repo's guard rules
+    config.toml                the repo's guard rules, and what a new worktree copies
     skills/  agents/  commands/
+    active/                    the sessions working here now, kept out of git
+    worktrees/<name>/          worktrees the agent works in, kept out of git
 ```
 
 A repo's `.waffle/` mirrors `~/.waffle`, and its skill, agent or command wins over a global one with the same name. Outside git only `~/.waffle` is read.
 
 ## Config
 
-`~/.waffle/config.toml`. Everything is optional. A repo's `.waffle/config.toml` may only add `guard.deny` and `guard.block`.
+`~/.waffle/config.toml`. Everything is optional. A repo's `.waffle/config.toml` may only add `guard.deny` and `guard.block`, and set `worktree.copy`.
 
 ```toml
 [tiers]

@@ -336,6 +336,9 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 		r.emit(client.Event{Kind: client.CallBlocked, Call: ev, Reason: veto, Result: &client.Result{By: "hook"}})
 		return outcome{block: result("Blocked by the user's PreToolUse hook:\n"+veto, true)}
 	}
+	if !res.IsError {
+		res.Content += r.e.overlap(t, r.env, c.Args)
+	}
 	r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: d.By}})
 	return outcome{block: result(res.Content, res.IsError), image: res.Image}
 }
@@ -360,7 +363,9 @@ func (e *Engine) execute(ctx context.Context, env *tool.Env, agent string, t too
 			return tool.Result{Content: cancelled, IsError: true}, ""
 		}
 	}
+	e.startedTool(t.Name(), args)
 	res := t.Run(tool.WithCallID(ctx, callID), env, args)
+	e.followCheckout(env, t.Name())
 	if e.opt.Hooks.Has(hook.PostToolUse) && ctx.Err() == nil {
 		hp.Event, hp.Result, hp.Failed = hook.PostToolUse, truncate(res.Content, 20000), res.IsError
 		out := e.opt.Hooks.Run(ctx, hp)

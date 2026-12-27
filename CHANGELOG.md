@@ -2,6 +2,14 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.3.0
+
+Several Waffle sessions can work in one repository at once and know about each other. Each running session keeps a record in the main checkout's `.waffle/active/`: the checkout and branch it works in, whether it is working, what it is doing and the files it edited. A lock held while it runs shows it is alive, so a crashed session drops out by itself. The `sessions` tool shows the others, the checkout's uncommitted changes with who made each, and the repository's worktrees. The prompt lists them at the start, and an edit to a file another live session edited comes back with a note naming it.
+
+Before its first edit the agent checks, and when another session works in the same checkout, or the checkout has changes it did not make, it moves into a worktree, as Claude Code does. The `worktree` tool creates one in `.waffle/worktrees/<name>` on a new branch from the freshly fetched default branch, copies the files a repository lists in `worktree.copy` of its `.waffle/config.toml` (such as `.env`), and moves the session into it: the guard treats the worktree as the repository, commands and relative paths start there, and a resumed session returns to it. `worktree exit` goes back, and with `remove` deletes a clean worktree. A starting session removes worktrees that are merged, clean, unused and over an hour old. `.waffle/active/` and `.waffle/worktrees/` go in `.git/info/exclude`, so the repository's tracked files do not change.
+
+Outside a git repository, records are kept in `~/.waffle/active/`. Rex is not needed for any of this, and the Rex panes hook is no longer how Waffle learns about other sessions.
+
 ## 1.2.3
 
 Diffs and failures get their 0.9.0 colours back: deep teal and wine backgrounds for added and removed lines, and the 0.9.0 red for removed lines and failed commands. Everything else in the palette stays as it is.

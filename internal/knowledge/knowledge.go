@@ -15,6 +15,7 @@ import (
 	"github.com/minimagate/waffle/internal/config"
 	"github.com/minimagate/waffle/internal/prompt"
 	"github.com/minimagate/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/worktree"
 )
 
 type Skill struct {
@@ -28,6 +29,7 @@ type Skill struct {
 type Repo struct {
 	Name   string
 	Root   string
+	Main   string
 	Git    bool
 	Branch string
 	Remote string
@@ -35,22 +37,12 @@ type Repo struct {
 
 func DetectRepo(cwd string) Repo {
 	r := Repo{Name: filepath.Base(cwd), Root: cwd}
-	top, err := exec.Command("git", "-C", cwd, "rev-parse", "--show-toplevel").Output()
-	if err != nil {
+	c, ok := worktree.Locate(cwd)
+	if !ok {
 		return r
 	}
-	r.Git = true
-	r.Root = strings.TrimSpace(string(top))
-	r.Name = filepath.Base(r.Root)
-	if common, err := exec.Command("git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").Output(); err == nil {
-		c := strings.TrimSpace(string(common))
-		if filepath.Base(c) == ".git" {
-			r.Name = filepath.Base(filepath.Dir(c))
-		}
-	}
-	if b, err := exec.Command("git", "-C", cwd, "branch", "--show-current").Output(); err == nil {
-		r.Branch = strings.TrimSpace(string(b))
-	}
+	r.Git, r.Root, r.Main, r.Branch = true, c.Root, c.Main, c.Branch
+	r.Name = filepath.Base(c.Main)
 	if u, err := exec.Command("git", "-C", cwd, "remote", "get-url", "origin").Output(); err == nil {
 		r.Remote = strings.TrimSpace(string(u))
 	}
@@ -58,10 +50,21 @@ func DetectRepo(cwd string) Repo {
 }
 
 func (r Repo) Checkout() string {
-	if !r.Git || filepath.Clean(config.RepoDir(r.Root)) == filepath.Clean(config.Dir()) {
+	if !r.Git || holdsWaffle(r.Root) {
 		return ""
 	}
 	return r.Root
+}
+
+func (r Repo) MainCheckout() string {
+	if !r.Git || holdsWaffle(r.Main) {
+		return ""
+	}
+	return r.Main
+}
+
+func holdsWaffle(root string) bool {
+	return filepath.Clean(config.RepoDir(root)) == filepath.Clean(config.Dir())
 }
 
 type Doc struct {
@@ -294,11 +297,12 @@ func (k *Knowledge) Body(name string) string {
 }
 
 type Setting struct {
-	Cwd     string
-	Scratch string
-	Agents  []string
-	Memory  string
-	Hooks   string
+	Cwd      string
+	Scratch  string
+	Agents   []string
+	Memory   string
+	Hooks    string
+	Sessions string
 }
 
 func (k *Knowledge) MainPrompt(st Setting) string {
@@ -319,6 +323,9 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 	sb.WriteString("</environment>\n")
 	if st.Scratch != "" {
 		sb.WriteString("\n" + prompt.Scratchpad + "\n")
+	}
+	if st.Sessions != "" {
+		sb.WriteString("\n<sessions>\n" + prompt.Sessions + "\n\nWhen you started:\n" + st.Sessions + "\n</sessions>\n")
 	}
 	if k.Global.Text != "" {
 		sb.WriteString("\n<instructions scope=\"global\">\n" + k.Global.Text + "\n</instructions>\n")

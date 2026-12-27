@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/minimagate/waffle/internal/live"
 	"github.com/minimagate/waffle/internal/model"
 )
 
@@ -56,6 +57,8 @@ type Env struct {
 	Search     Searcher
 	Jobs       *Jobs
 	Owner      string
+	Live       *live.Entry
+	Worktrees  *Worktrees
 }
 
 func NewEnv(cwd, sessionDir string) *Env {
@@ -288,7 +291,7 @@ func (s *Set) Schemas() []model.ToolSchema {
 func Builtin(agents ...string) []Tool {
 	return []Tool{
 		ReadTool{}, GlobTool{}, GrepTool{}, WriteTool{}, EditTool{}, BashTool{},
-		SkillListTool{}, SkillLoadTool{}, WebSearchTool{}, WebFetchTool{}, TodoTool{}, MemoryTool{}, RecallTool{}, AgentTool{Names: agents}, JobsTool{},
+		SkillListTool{}, SkillLoadTool{}, WebSearchTool{}, WebFetchTool{}, TodoTool{}, MemoryTool{}, RecallTool{}, AgentTool{Names: agents}, JobsTool{}, SessionsTool{}, WorktreeTool{},
 	}
 }
 

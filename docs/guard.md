@@ -11,10 +11,11 @@
 **Write**:
 1. Blocked on `~/.waffle/config.toml`, `~/.waffle/hooks.json` and the trust lists in `~/.waffle/trust/`: the agent never edits its own permissions.
 2. Blocked in plan mode.
-3. Judged when the path has non-ASCII characters, which a file system can fold onto another name.
-4. Allowed in the session's scratchpad, except `.git` and `.waffle` inside it.
-5. Allowed inside the git repository, unless the repository holds the home folder, and never in `.git` or `.waffle`. Symlinks are resolved to their target first.
-6. Allowed when trusted; otherwise judged.
+3. The `worktree` tool is allowed in a git repository ([sessions and worktrees](worktrees.md)).
+4. Judged when the path has non-ASCII characters, which a file system can fold onto another name.
+5. Allowed in the session's scratchpad, except `.git` and `.waffle` inside it.
+6. Allowed inside the git repository, unless the repository holds the home folder, and never in `.git` or `.waffle`. The repository is the checkout the session works in now, when that is the one it started in or one of its worktrees. Symlinks are resolved to their target first.
+7. Allowed when trusted; otherwise judged.
 
 **Exec**:
 - Non-bash exec tools (MCP tools and `memory`) are judged in plan mode; in auto mode they are allowed when trusted or listed in `guard.allow`, otherwise judged.

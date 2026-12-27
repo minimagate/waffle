@@ -57,6 +57,7 @@ Everything Waffle keeps is in `~/.waffle`, which `WAFFLE_HOME` moves; a reposito
 | `~/.waffle/cache/models-<provider>.json` | Model facts, refreshed daily |
 | `<repo>/WAFFLE.md` (or `AGENTS.md`, `CLAUDE.md`) | The repo's instructions |
 | `<repo>/.waffle/` | The repo's guard rules (`config.toml`), skills, agents and commands |
+| `<repo>/.waffle/active/`, `worktrees/` | Live sessions and worktrees, kept out of git ([sessions and worktrees](worktrees.md)) |
 
 ## The parts
 
@@ -64,6 +65,7 @@ Everything Waffle keeps is in `~/.waffle`, which `WAFFLE_HOME` moves; a reposito
 - [Session](session.md): the log, the tree, snapshots, rewind and fork
 - [Turn](turn.md): the engine, the loop, steering, subagents, compaction
 - [Tools](tools.md): the built-in tools and their environment
+- [Sessions and worktrees](worktrees.md): who works where, and worktrees in `.waffle/worktrees`
 - [Guard](guard.md): rules, trust and the judge
 - [Knowledge and agents](knowledge.md): instructions, skills, commands, agents, prompts
 - [Memory](memory.md): notes, the journal, reflection

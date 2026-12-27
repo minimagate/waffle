@@ -54,15 +54,16 @@ type PruneData struct {
 type MarkerType string
 
 const (
-	MarkStart  MarkerType = "start"
-	MarkRewind MarkerType = "rewind"
-	MarkBranch MarkerType = "branch"
-	MarkFork   MarkerType = "fork"
-	MarkAgent  MarkerType = "agent"
-	MarkMode   MarkerType = "mode"
-	MarkModel  MarkerType = "model"
-	MarkUsage  MarkerType = "usage"
-	MarkTitle  MarkerType = "title"
+	MarkStart    MarkerType = "start"
+	MarkRewind   MarkerType = "rewind"
+	MarkBranch   MarkerType = "branch"
+	MarkFork     MarkerType = "fork"
+	MarkAgent    MarkerType = "agent"
+	MarkMode     MarkerType = "mode"
+	MarkModel    MarkerType = "model"
+	MarkUsage    MarkerType = "usage"
+	MarkTitle    MarkerType = "title"
+	MarkWorktree MarkerType = "worktree"
 )
 
 type MarkerData struct {

@@ -37,6 +37,8 @@ type setup struct {
 	files    map[string]string
 	config   func(*config.Config)
 	hooks    string
+	live     bool
+	commit   bool
 }
 
 func newRig(t *testing.T, s setup) *rig {
@@ -59,6 +61,10 @@ func newRig(t *testing.T, s setup) *rig {
 		}
 	}
 
+	if s.commit {
+		git(t, dir, "add", ".")
+		git(t, dir, "commit", "-q", "--allow-empty", "-m", "first")
+	}
 	if s.hooks != "" {
 		if err := os.WriteFile(config.HooksPath(), []byte(s.hooks), 0o644); err != nil {
 			t.Fatal(err)
@@ -79,7 +85,12 @@ func newRig(t *testing.T, s setup) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng, err := turn.Open(context.Background(), turn.Setup{Config: cfg, Repo: repo, Cwd: dir, Session: sess, Tier: "caramel", Headless: s.headless})
+	return openRig(t, s, llm, cfg, dir, sess)
+}
+
+func openRig(t *testing.T, s setup, llm *fake.Provider, cfg config.Config, dir string, sess *session.Session) *rig {
+	t.Helper()
+	eng, err := turn.Open(context.Background(), turn.Setup{Config: cfg, Repo: knowledge.DetectRepo(dir), Cwd: dir, Session: sess, Tier: "caramel", Headless: s.headless, Live: s.live})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +106,15 @@ func newRig(t *testing.T, s setup) *rig {
 		sess.Close()
 	})
 	return r
+}
+
+func (r *rig) peer() *rig {
+	r.t.Helper()
+	sess, err := session.Create(config.Dir(), session.Meta{Cwd: r.dir, Repo: r.eng.Repo().Name, Agent: "waffle", Tier: "caramel"})
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return openRig(r.t, setup{live: true}, r.llm, r.cfg, r.dir, sess)
 }
 
 func git(t *testing.T, dir string, args ...string) string {

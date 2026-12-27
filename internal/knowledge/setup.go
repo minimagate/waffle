@@ -10,7 +10,7 @@ import (
 )
 
 const repoConfig = `# Waffle settings for this repository, shared with everyone who works on it.
-# A repository can only tighten the guard; everything else lives in ~/.waffle/config.toml.
+# A repository can tighten the guard and prepare worktrees; everything else lives in ~/.waffle/config.toml.
 
 [guard]
 # Commands that never run here, as patterns, such as "bin/deploy*".
@@ -18,6 +18,11 @@ deny = []
 # What the guard's judge must block here, in plain words.
 block = []
 
+[worktree]
+# Files and folders a new worktree in .waffle/worktrees/ copies from this checkout, such as ".env".
+copy = []
+
+# Waffle keeps its live sessions in active/ and its worktrees in worktrees/, both left out of git.
 # Beside this file, as in ~/.waffle:
 #   skills/<name>/SKILL.md    skills for this repository
 #   agents/<name>.md          agents for this repository, called with @name

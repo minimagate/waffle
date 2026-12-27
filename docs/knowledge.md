@@ -31,7 +31,7 @@ Each command file becomes `/name`. `Expand` swaps the line for the file's body, 
 
 ## The main prompt
 
-`Knowledge.MainPrompt` builds it once per session, in this order: Waffle's character (`prompt.Waffle`), the environment (folder, repo, git, platform, date, scratchpad), global instructions, the skills, the agents, repository instructions, memory, and the output of `SessionStart` hooks. `waffle -print-prompt` prints it.
+`Knowledge.MainPrompt` builds it once per session, in this order: Waffle's character (`prompt.Waffle`), the environment (folder, repo, git, platform, date, scratchpad), the other live sessions ([sessions and worktrees](worktrees.md)), global instructions, the skills, the agents, repository instructions, memory, and the output of `SessionStart` hooks. `waffle -print-prompt` prints it.
 
 ## Agents
 

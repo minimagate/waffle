@@ -2,6 +2,7 @@ package turn
 
 import (
 	"context"
+	"github.com/minimagate/waffle/internal/live"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -68,6 +69,7 @@ func (e *Engine) Title(ctx context.Context) (string, error) {
 	title = strings.TrimSpace(strings.Trim(title, "\"'`."))
 	if title != "" {
 		_, err = e.opt.Session.Append(session.Marker, session.MarkerData{Type: session.MarkTitle, Text: title})
+		e.setLive(func(r *live.Record) { r.Title = title })
 	}
 	return title, err
 }

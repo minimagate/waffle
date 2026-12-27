@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/minimagate/waffle/internal/model"
+	"github.com/minimagate/waffle/internal/worktree"
 )
 
 type ReadTool struct{}
@@ -312,7 +313,7 @@ type GlobTool struct{}
 func (GlobTool) Name() string   { return "glob" }
 func (GlobTool) Effect() Effect { return Read }
 func (GlobTool) Description() string {
-	return "Find files by glob pattern, such as **/*.go or src/**/*_test.ts. Newest first. Skips .git and node_modules."
+	return "Find files by glob pattern, such as **/*.go or src/**/*_test.ts. Newest first. Skips .git, node_modules and .waffle/worktrees."
 }
 func (GlobTool) Schema() json.RawMessage {
 	return schema(`"pattern":{"type":"string"},"path":{"type":"string","description":"Directory to search, default the working directory"}`, "pattern")
@@ -353,7 +354,7 @@ func (GlobTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		if err != nil {
 			return nil
 		}
-		if d.IsDir() && p != root && skipDirs[d.Name()] {
+		if d.IsDir() && p != root && (skipDirs[d.Name()] || p == worktree.Folder(filepath.Dir(filepath.Dir(p)))) {
 			return filepath.SkipDir
 		}
 		if d.IsDir() {

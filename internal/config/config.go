@@ -64,6 +64,10 @@ type MCP struct {
 	Read    []string          `toml:"read"`
 }
 
+type Worktree struct {
+	Copy []string `toml:"copy"`
+}
+
 type Config struct {
 	Tiers     map[string]string        `toml:"tiers"`
 	Providers map[string]Provider      `toml:"providers"`
@@ -73,6 +77,7 @@ type Config struct {
 	Web       Web                      `toml:"web"`
 	UI        UI                       `toml:"ui"`
 	MCP       map[string]MCP           `toml:"mcp"`
+	Worktree  Worktree                 `toml:"worktree"`
 
 	Warnings []string `toml:"-"`
 }
@@ -267,12 +272,13 @@ func mergeGlobal(cfg *Config, g rawConfig) {
 func mergeRepo(cfg *Config, r Config, md toml.MetaData) {
 	cfg.Guard.Deny = append(cfg.Guard.Deny, r.Guard.Deny...)
 	cfg.Guard.Block = append(cfg.Guard.Block, r.Guard.Block...)
+	cfg.Worktree.Copy = r.Worktree.Copy
 	for _, k := range md.Keys() {
-		key := k.String()
-		if key == "guard" || key == "guard.deny" || key == "guard.block" {
+		switch k.String() {
+		case "guard", "guard.deny", "guard.block", "worktree", "worktree.copy":
 			continue
 		}
-		cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("repo config: %q ignored; a repo can only add guard.deny and guard.block", key))
+		cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("repo config: %q ignored; a repo can only add guard.deny, guard.block and worktree.copy", k.String()))
 	}
 }
 

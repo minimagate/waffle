@@ -14,11 +14,13 @@ import (
 	"github.com/minimagate/waffle/internal/guard"
 	"github.com/minimagate/waffle/internal/hook"
 	"github.com/minimagate/waffle/internal/knowledge"
+	"github.com/minimagate/waffle/internal/live"
 	"github.com/minimagate/waffle/internal/mcp"
 	"github.com/minimagate/waffle/internal/memory"
 	"github.com/minimagate/waffle/internal/model"
 	"github.com/minimagate/waffle/internal/session"
 	"github.com/minimagate/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/worktree"
 )
 
 const (
@@ -36,6 +38,8 @@ type deps struct {
 	Hooks     *hook.Hooks
 	MCP       *mcp.Hub
 	Session   *session.Session
+	Live      *live.Entry
+	Worktrees *tool.Worktrees
 	Cwd       string
 	Tier      string
 	Headless  bool
@@ -76,6 +80,7 @@ type Engine struct {
 	agents       sync.WaitGroup
 	jobs         *tool.Jobs
 	children     []*session.Session
+	worktree     string
 }
 
 func newEngine(ctx context.Context, opt deps) (*Engine, error) {
@@ -98,6 +103,12 @@ func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 	}
 	e.env = e.newEnv(opt.Session)
 	e.env.Agent = e.spawn
+	e.env.Snapshot = e.snapshot
+	if main := opt.Knowledge.Repo.MainCheckout(); main != "" {
+		if c, ok := worktree.Locate(opt.Cwd); ok && c.Main == main && worktree.Name(main, c.Root) != "" {
+			e.worktree = c.Root
+		}
+	}
 	e.tools = tool.NewSet(tool.Builtin(opt.Agents.Names()...)...)
 	var agents []string
 	for _, d := range opt.Agents.List() {
@@ -110,7 +121,7 @@ func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 	start := opt.Hooks.Run(ctx, hook.Payload{Event: hook.SessionStart, Session: opt.Session.ID, Transcript: opt.Session.Path(), Cwd: opt.Cwd, Source: source})
 	e.warnings = append(e.warnings, start.Errors...)
 	e.prompt = opt.Knowledge.MainPrompt(knowledge.Setting{
-		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Memory: opt.Memory.Prompt(), Hooks: start.Context,
+		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Memory: opt.Memory.Prompt(), Hooks: start.Context, Sessions: e.sessionsBrief(ctx),
 	})
 	e.usage.ContextMax = e.threshold(m)
 	e.restoreUsage()
@@ -131,6 +142,8 @@ func (e *Engine) newEnv(s *session.Session) *tool.Env {
 	}
 	env.OnBgDone = e.backgroundDone
 	env.Jobs = e.jobs
+	env.Live = e.opt.Live
+	env.Worktrees = e.opt.Worktrees
 	return env
 }
 
@@ -317,6 +330,9 @@ func (e *Engine) Close() {
 		if e.opt.MCP != nil {
 			e.opt.MCP.Close()
 		}
+		if e.opt.Live != nil {
+			e.opt.Live.Leave()
+		}
 		e.emitMu.Lock()
 		e.eventsClosed = true
 		close(e.events)
@@ -371,6 +387,8 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 		return client.EndError, err
 	}
 	e.emit(client.Event{Kind: client.TurnStart, Text: in.Text})
+	e.setLive(func(r *live.Record) { r.State, r.Doing = live.Working, "" })
+	defer e.setLive(func(r *live.Record) { r.State, r.Doing = live.Idle, "" })
 	e.loadExternal(ctx)
 	r := &runner{
 		e:        e,

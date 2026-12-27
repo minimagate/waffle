@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
-	"strings"
 
 	"github.com/minimagate/waffle/internal/client"
 	"github.com/minimagate/waffle/internal/guard"
 	"github.com/minimagate/waffle/internal/model"
 	"github.com/minimagate/waffle/internal/session"
 	"github.com/minimagate/waffle/internal/tool"
+	"github.com/minimagate/waffle/internal/worktree"
 )
 
 func (e *Engine) userMessages() []string {
@@ -33,17 +32,20 @@ func (e *Engine) guardContext(env *tool.Env, extra []string) guard.Context {
 	e.mu.Lock()
 	acts := append(append([]string(nil), e.actions...), extra...)
 	e.mu.Unlock()
-	branch := repo.Branch
+	root, branch := repo.Root, repo.Branch
 	if repo.Git {
-		if b, err := exec.Command("git", "-C", env.Cwd(), "branch", "--show-current").Output(); err == nil {
-			branch = strings.TrimSpace(string(b))
+		if c, ok := worktree.Locate(env.Cwd()); ok {
+			branch = c.Branch
+			if c.Main == repo.Main {
+				root = c.Root
+			}
 		}
 	}
 	return guard.Context{
 		UserMessages: e.userMessages(),
 		Actions:      acts,
 		Cwd:          env.Cwd(),
-		Root:         repo.Root,
+		Root:         root,
 		Git:          repo.Git,
 		Remote:       repo.Remote,
 		Branch:       branch,
