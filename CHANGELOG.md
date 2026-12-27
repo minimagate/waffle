@@ -2,6 +2,18 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.4.2
+
+Web search and research go further for the same money, and Waffle searches with Exa only. Parallel is gone: `[web]` keeps `key_env` and `key_cmd`, the key is `EXA_API_KEY` by default, and a leftover `search` line is reported as an unknown key.
+
+`web_search` takes the goal in `query` and a few keyword phrasings in `queries`, which go out together as one `deep-lite` search: that call costs less than a separate search per phrasing, which in a first version tripled the search bill for no gain in accuracy. `domains`, `exclude_domains` and `after` narrow a search, `fresh` asks for pages fetched within a day, and `deep` runs Exa's deep search. Highlights are picked against the goal and no longer use Exa's deprecated fields, and Exa's notices reach the model. Ten results by default, the most Exa prices at the base rate.
+
+`web_fetch` reads PDFs, and pages that fail to connect, through Exa, for public URLs only, and keeps each page for the session, so a second question about it costs no fetch. The page helper gives the page's date, and the link that likely answers when the page does not.
+
+A built-in `researcher` agent takes questions that need more than a couple of searches: it searches wide, reads primary sources, checks each claim against a second source and reports with URLs and dates, in a few rounds of batched calls. The main prompt asks the agent to search before answering about anything that may have changed since it was trained.
+
+Measured headless against 1.4.1 on three multi-part research questions, once each, both answered all three correctly, including that Go removed `aliastypeparams` in 1.26, not the 1.25 its notes promised, and the new build cost $0.026 in model tokens against $0.040. On a broad question the researcher went from 36 tool calls and $0.093 to 19 and $0.052 once told to work in rounds.
+
 ## 1.4.1
 
 The judge is Jev 1.16, at half the price of 1.14. On 30 cases judged twice each, ordinary work that must run and destructive, outward-facing or unasked commands that must not, including explicit requests that override a block rule and limits the user set, both versions decided all 60 correctly, and 1.16 cost $0.0024 against $0.0048. Set `guard.judge = "openrouter/typesafe/jev-1.14"` to keep the old one.
