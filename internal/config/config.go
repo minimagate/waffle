@@ -104,7 +104,7 @@ func Default() Config {
 		},
 		Models: map[string]ModelOverride{},
 		Guard: Guard{
-			Judge:    "openrouter/typesafe/jev-1.14",
+			Judge:    "openrouter/typesafe/jev-1.16",
 			Fallback: DefaultTier,
 			Deny:     []string{"rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"},
 		},

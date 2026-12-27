@@ -2,6 +2,16 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.4.1
+
+The judge is Jev 1.16, at half the price of 1.14. On 30 cases judged twice each, ordinary work that must run and destructive, outward-facing or unasked commands that must not, including explicit requests that override a block rule and limits the user set, both versions decided all 60 correctly, and 1.16 cost $0.0024 against $0.0048. Set `guard.judge = "openrouter/typesafe/jev-1.14"` to keep the old one.
+
+The tool list no longer changes at midnight. `web_search` carried today's date in its description, and every request asked each tool for its description again, so the first request after midnight lost its whole cache after the system prompt. The date was already in the system prompt; now a tool set reads each description once when it is built, and a test fails if a built-in tool carries a date or a time.
+
+The main prompt's line about grepping a large file and reading only a range is gone. Tested on its own, four questions on the largest files three times each, it changed no answer and made runs cost 22% more.
+
+Measured against 1.3.0 on the same three tasks (answer a question, add a test and run it, explain a function), twice each, every answer was right in both, and a run cost 0.46 cents instead of 0.94: half the fresh prompt tokens, reflection output down from thousands of tokens to about a hundred, and no more off-task commands for the judge to block.
+
 ## 1.4.0
 
 A hardening release: Waffle looks and works as before, and costs less to run. Measured on OpenCode Go, where a cached token costs a fiftieth of a fresh one, the same two-turn task went from 72% to 86% of its prompt served from the cache, and the first request of a new turn from 28% to 95%.
