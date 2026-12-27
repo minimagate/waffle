@@ -12,8 +12,8 @@
 1. Blocked on `~/.waffle/config.toml`, `~/.waffle/hooks.json` and the trust lists in `~/.waffle/trust/`: the agent never edits its own permissions.
 2. Blocked in plan mode.
 3. Judged when the path has non-ASCII characters, which a file system can fold onto another name.
-4. Allowed in the session's scratchpad, except `.git`, `.agents` and `.waffle` inside it.
-5. Allowed inside the git repository, unless the repository holds the home folder, and never in `.git`, `.agents` or `.waffle`. Symlinks are resolved to their target first.
+4. Allowed in the session's scratchpad, except `.git` and `.waffle` inside it.
+5. Allowed inside the git repository, unless the repository holds the home folder, and never in `.git` or `.waffle`. Symlinks are resolved to their target first.
 6. Allowed when trusted; otherwise judged.
 
 **Exec**:

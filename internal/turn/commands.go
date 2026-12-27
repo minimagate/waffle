@@ -9,8 +9,12 @@ import (
 
 func (e *Engine) Commands() []knowledge.Command { return e.opt.Knowledge.Commands() }
 
-func (e *Engine) SetUpRepo() client.Input {
-	return client.Parse(e.opt.Knowledge.SetupPrompt(), e.opt.Cwd)
+func (e *Engine) SetUpRepo() (client.Input, []string, error) {
+	made, text, err := e.opt.Knowledge.SetUp()
+	if err != nil {
+		return client.Input{}, made, err
+	}
+	return client.Parse(text, e.opt.Cwd), made, nil
 }
 
 func (e *Engine) Expand(text string) (string, bool) {

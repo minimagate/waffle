@@ -157,7 +157,14 @@ func run() int {
 		text, _ := eng.Expand(*prompt)
 		in := client.Parse(text, cwd)
 		if in.Kind == client.Command && in.Command == "/waffle" {
-			in = eng.SetUpRepo()
+			var made []string
+			if in, made, err = eng.SetUpRepo(); err != nil {
+				fmt.Fprintln(os.Stderr, "waffle:", err)
+				return 1
+			}
+			if len(made) > 0 {
+				fmt.Fprintln(os.Stderr, "waffle: created "+strings.Join(made, ", "))
+			}
 		}
 		if in.Kind != client.Message {
 			fmt.Fprintln(os.Stderr, "waffle: -p takes a message, not a command")

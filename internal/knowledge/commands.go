@@ -1,6 +1,8 @@
 package knowledge
 
 import (
+	"github.com/minimagate/waffle/internal/config"
+
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,7 +22,7 @@ func loadCommands(root, repoRoot string) map[string]Command {
 	if root != "" {
 		dirs = append(dirs, filepath.Join(root, "commands"))
 	}
-	if dir := RepoDir(repoRoot); dir != "" {
+	if dir := config.RepoDir(repoRoot); dir != "" {
 		dirs = append(dirs, filepath.Join(dir, "commands"))
 	}
 	for _, dir := range dirs {

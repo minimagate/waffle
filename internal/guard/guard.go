@@ -338,7 +338,7 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 func protectedInRepo(root, path string) bool {
 	rel, _ := relInside(root, path)
 	parts := strings.Split(filepath.ToSlash(rel), "/")
-	if strings.EqualFold(parts[0], ".waffle") || strings.EqualFold(parts[0], ".agents") {
+	if strings.EqualFold(parts[0], ".waffle") {
 		return true
 	}
 	for _, p := range parts {

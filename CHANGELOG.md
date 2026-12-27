@@ -2,6 +2,12 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.2.1
+
+A repository's folder is `.waffle/`, the same layout as `~/.waffle`: `config.toml` for its guard rules, and `skills/`, `agents/` and `commands/`. `.agents/` in a repository is no longer read.
+
+`/waffle` sets that folder up again, then has the agent write a complete `WAFFLE.md`: it reads the instructions already there, maps the code, learns the conventions from git log, runs the quick and safe commands, and writes an overview, the layout, the commands it verified, the architecture, conventions, environment and pitfalls, so Waffle needs nothing else to work in the repository. A git repository at your home folder is never read as a repository, since its `.waffle/` is Waffle's own.
+
 ## 1.2.0
 
 Waffle keeps everything in one folder, `~/.waffle`, the way Claude Code keeps `~/.claude` and Codex `~/.codex`: `config.toml`, the global `AGENTS.md` (or `WAFFLE.md`), `skills/`, `agents/`, `commands/`, `hooks.json`, and the sessions, memory, trust lists, prompt history and model cache. `WAFFLE_HOME` moves it. Inside, the files keep the formats other harnesses share, so a skills repository can link the same instructions, skills, agents and hooks into every one of them.

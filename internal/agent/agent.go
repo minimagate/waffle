@@ -106,7 +106,7 @@ func Load(home, repoRoot string, tiers map[string]string) *Catalog {
 	}
 	from := map[string]string{}
 	dirs := []string{filepath.Join(home, "agents")}
-	if dir := knowledge.RepoDir(repoRoot); dir != "" {
+	if dir := config.RepoDir(repoRoot); dir != "" {
 		dirs = append(dirs, filepath.Join(dir, "agents"))
 	}
 	for _, dir := range dirs {

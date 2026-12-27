@@ -1,24 +1,49 @@
 package prompt
 
-func Setup(existing string) string {
-	target, readers, portable := "AGENTS.md", "every coding agent", " and nothing that only one harness understands"
-	if existing == "WAFFLE.md" {
-		target, readers, portable = existing, "Waffle", ""
+import (
+	"slices"
+	"strings"
+)
+
+func Setup(made, docs []string) string {
+	var sb strings.Builder
+	sb.WriteString("Set this repository up for Waffle. ")
+	if len(made) > 0 {
+		sb.WriteString("Waffle created " + strings.Join(made, ", ") + "; leave .waffle/ as it is. ")
 	}
-	s := "Set this repository up for " + readers + ". Your part is " + target + " at the repository root: the instructions every session here reads first.\n\n"
-	s += "1. Explore before you write: the README, build and package files, the folder layout, how to build, test, lint and run, and the recent git history for conventions. Run the commands you will list if they are quick and safe, so they are verified.\n"
-	switch existing {
-	case "WAFFLE.md":
-		s += "2. WAFFLE.md exists and Waffle reads it instead of AGENTS.md: improve it in place, keep what is still true, and fix what is not.\n"
-	case "AGENTS.md":
-		s += "2. AGENTS.md exists: improve it in place, keep what is still true, and fix what is not.\n"
-	case "CLAUDE.md":
-		s += "2. Only CLAUDE.md exists, and AGENTS.md will replace it for Waffle: read it, and carry over into AGENTS.md everything that is still true. Leave CLAUDE.md as it is.\n"
-	default:
-		s += "2. Create AGENTS.md.\n"
+	sb.WriteString("Your part is WAFFLE.md at the repository root: the complete guide every Waffle session here reads first. Waffle reads it instead of AGENTS.md and CLAUDE.md, so it must stand on its own: a new session with only WAFFLE.md should know where everything is and how to build, test and ship a change.\n\n")
+
+	sb.WriteString("Explore before you write, and use agents to map a large codebase when one fits.\n")
+	sb.WriteString("1. Read what is written: ")
+	var others []string
+	for _, d := range docs {
+		if d != "WAFFLE.md" {
+			others = append(others, d)
+		}
 	}
-	s += "3. Keep it short, about 60 lines at most: what the project is in two sentences, the exact commands that matter, the layout in a few lines, conventions that are not obvious from the code, and known pitfalls. Facts only, no generic advice" + portable + ".\n"
-	s += "4. If a task that repeats here deserves a skill, an agent or a /command in .agents/, suggest it in one line of your reply, not in " + target + "; do not create it.\n\n"
-	s += "End with what you wrote, in a few lines."
-	return s
+	if len(others) > 0 {
+		sb.WriteString(strings.Join(others, " and ") + " with any files they import, ")
+	}
+	sb.WriteString("the README, CONTRIBUTING and docs/. Everything in them that is still true belongs in WAFFLE.md.\n")
+	sb.WriteString("2. Map the code: build and package files, CI workflows, scripts and bin/, git hooks, Dockerfiles and Procfiles, example env files, the top levels of folders and the entry points.\n")
+	sb.WriteString("3. Learn the conventions from the code and from git log: how a typical feature is laid out, naming, tests, and how commits, branches and pull requests are written.\n")
+	sb.WriteString("4. Run the commands you will list when they are quick and safe: install, build, lint, one test file, the whole suite if it is fast. Note what each needs, such as a database, a service or a key. Never run anything that deploys, changes shared data, sends messages or costs money.\n\n")
+
+	if slices.Contains(docs, "WAFFLE.md") {
+		sb.WriteString("WAFFLE.md exists: rework it in place into the guide below. Keep what is still true, fix what is not, and fill in what is missing.\n\n")
+	} else {
+		sb.WriteString("Write WAFFLE.md as the guide below.\n\n")
+	}
+	sb.WriteString("The guide, in this order, leaving out a section only when the repository has nothing for it:\n")
+	sb.WriteString("- Overview: what the project is and does in two or three sentences, and the stack with versions.\n")
+	sb.WriteString("- Layout: a tree of the main folders and key files, each with a short note on what lives there.\n")
+	sb.WriteString("- Commands: setup, run, test (everything and one file), lint, format, build and anything else used daily, in a code block with a comment on each. Mark the ones you ran.\n")
+	sb.WriteString("- Architecture: the main parts, how a request or a job flows through them, and where to start for the usual kinds of change.\n")
+	sb.WriteString("- Conventions: code style, patterns to follow, how tests are written, and how commits, branches and pull requests are named.\n")
+	sb.WriteString("- Environment: the tools and versions needed, environment variables, services and seed data, never secret values.\n")
+	sb.WriteString("- Pitfalls: what breaks easily, what is slow, and commands never to run without asking.\n\n")
+	sb.WriteString("Facts about this repository only: no generic advice, exact paths and commands, short lines. Make it as long as it must be to be complete and no longer, usually 80 to 200 lines.\n\n")
+	sb.WriteString("If a repeated task deserves a skill, an agent or a /command in .waffle/, or a dangerous command deserves a guard.deny pattern in .waffle/config.toml, suggest it in one line of your reply; do not create it.\n\n")
+	sb.WriteString("End with what you wrote and which commands you verified, in a few lines.")
+	return sb.String()
 }

@@ -23,7 +23,7 @@ func TestGetForgivesTheDisplayName(t *testing.T) {
 
 func TestRepoAgentReplacesGlobal(t *testing.T) {
 	home, repo := t.TempDir(), t.TempDir()
-	for dir, desc := range map[string]string{filepath.Join(home, "agents"): "Global.", filepath.Join(repo, ".agents", "agents"): "Repo."} {
+	for dir, desc := range map[string]string{filepath.Join(home, "agents"): "Global.", filepath.Join(repo, ".waffle", "agents"): "Repo."} {
 		_ = os.MkdirAll(dir, 0o755)
 		_ = os.WriteFile(filepath.Join(dir, "scout.md"), []byte("---\nname: scout\ndescription: "+desc+"\n---\nFind things."), 0o644)
 	}

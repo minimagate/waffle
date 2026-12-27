@@ -102,7 +102,7 @@ var Commands = []Builtin{
 	{"/rewind", "undo the last turn's file changes"},
 	{"/resume", "open an earlier session in this directory"},
 	{"/new", "start a fresh session"},
-	{"/waffle", "write this repo's AGENTS.md from the code"},
+	{"/waffle", "set this repo up: .waffle/ and a complete WAFFLE.md written from the code"},
 	{"/copy", "copy the last reply to the clipboard"},
 	{"/memory", "what Waffle remembers about you and this repo"},
 	{"/jobs", "agents and background commands, running and done"},

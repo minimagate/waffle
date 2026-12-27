@@ -156,8 +156,11 @@ func HooksPath() string { return filepath.Join(Dir(), "hooks.json") }
 
 func CacheDir() string { return filepath.Join(Dir(), "cache") }
 
-func repoPath(repoRoot string) string {
-	return filepath.Join(repoRoot, ".waffle", "config.toml")
+func RepoDir(repoRoot string) string {
+	if repoRoot == "" {
+		return ""
+	}
+	return filepath.Join(repoRoot, ".waffle")
 }
 
 type rawGuard struct {
@@ -193,7 +196,7 @@ func Load(repoRoot string) (Config, error) {
 		}
 	}
 	if repoRoot != "" {
-		path := repoPath(repoRoot)
+		path := filepath.Join(RepoDir(repoRoot), "config.toml")
 		var repo Config
 		md, err := toml.DecodeFile(path, &repo)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {

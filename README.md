@@ -27,7 +27,7 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 
 [docs/](docs/README.md) explains how each part works.
 
-A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (only inside a git repository that is not your home folder, never in `.git`, `.agents` or `.waffle`, and symlinks are followed to their target; anywhere else the judge decides), `exec` goes through rules, trust and the judge, `agent` starts or manages a subagent (`agent`, `jobs`). Two tools are judged even without shell commands: `web_fetch` (a `read`) of a URL you did not give, since a URL can carry data out, and `memory` (an `exec`), so a page cannot plant a note. Every shell command goes to the judge: there is no hand-written list of safe commands to slip past. Only deny rules, Waffle's own files and the length limit are checked in code first, and they can only block. Ctrl+T trusts the exact call for the repo. In plan mode the judge allows only what reads and changes nothing.
+A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (only inside a git repository that is not your home folder, never in `.git` or `.waffle`, and symlinks are followed to their target; anywhere else the judge decides), `exec` goes through rules, trust and the judge, `agent` starts or manages a subagent (`agent`, `jobs`). Two tools are judged even without shell commands: `web_fetch` (a `read`) of a URL you did not give, since a URL can carry data out, and `memory` (an `exec`), so a page cannot plant a note. Every shell command goes to the judge: there is no hand-written list of safe commands to slip past. Only deny rules, Waffle's own files and the length limit are checked in code first, and they can only block. Ctrl+T trusts the exact call for the repo. In plan mode the judge allows only what reads and changes nothing.
 
 The **judge** is Jev, a decision model on OpenRouter (`OPENROUTER_API_KEY`): one call of about 250ms and a few hundredths of a cent, which returns how likely the call is to be fine and, when it is not, the block rule it breaks. That rule is the reason the agent sees. Jev sees your messages, the agent's earlier calls and the call itself, never tool output. Without a key, or when Jev fails, the `fallback` tier judges instead; when both fail, the call is blocked.
 
@@ -58,7 +58,7 @@ The defaults read three keys from the environment:
 - `!cmd` runs a command yourself, `&path` attaches a file, `@agent task` sends an agent, `/jobs` lists agents and background commands, `/stop [id]` stops them, `/help` lists commands.
 - The transcript prints into the terminal's scrollback and stays: replies stream paragraph by paragraph, thinking prints as a short faint note once it ends (ctrl+o shows it all), edits show a syntax-highlighted diff. Waffle checks in with you while it works instead of chaining silent tool calls.
 - In a terminal that supports it, such as Rex, the tab shows a short name for the session and whether Waffle is working, done, waiting on your answer or blocked, what it and each subagent are doing; after a restart the terminal can bring the session back. See [docs/clients.md](docs/clients.md#the-terminal).
-- `/waffle` has the agent write the repo's `AGENTS.md` from the code, or improve the one already there.
+- `/waffle` sets a repo up: it creates `.waffle/` (`config.toml`, `skills/`, `agents/`, `commands/`) and has the agent explore the code, run the commands it lists, and write a complete `WAFFLE.md`: overview, layout, commands, architecture, conventions, environment and pitfalls.
 
 ## Where everything lives
 
@@ -75,12 +75,13 @@ Like Claude Code in `~/.claude` and Codex in `~/.codex`, Waffle keeps everything
   sessions/  memory/  trust/  history.jsonl  cache/
 
 <repo>/
-  AGENTS.md                    the repo's instructions; WAFFLE.md wins, CLAUDE.md is the fallback
-  .agents/                     skills/, agents/ and commands/ for the repo, shared with other harnesses
-  .waffle/config.toml          the repo's guard rules
+  WAFFLE.md                    the repo's instructions; without it AGENTS.md, then CLAUDE.md
+  .waffle/
+    config.toml                the repo's guard rules
+    skills/  agents/  commands/
 ```
 
-A repo's skill, agent or command wins over a global one with the same name.
+A repo's `.waffle/` mirrors `~/.waffle`, and its skill, agent or command wins over a global one with the same name. Outside git only `~/.waffle` is read.
 
 ## Config
 

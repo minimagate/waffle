@@ -67,7 +67,7 @@ func TestCheckFastPath(t *testing.T) {
 	expect("read", call("read", tool.Read, map[string]any{"path": "/etc/hosts"}), Auto, true, "read")
 	expect("write in repo", call("edit", tool.Write, map[string]any{"path": "main.go"}), Auto, true, "repo")
 	expect("write .git", call("write", tool.Write, map[string]any{"path": ".git/config"}), Auto, false, "judge")
-	expect("write .agents", call("write", tool.Write, map[string]any{"path": ".agents/skills/x/SKILL.md"}), Auto, false, "judge")
+	expect("write .waffle skill", call("write", tool.Write, map[string]any{"path": ".waffle/skills/x/SKILL.md"}), Auto, false, "judge")
 	expect("write .waffle", call("write", tool.Write, map[string]any{"path": ".waffle/config.toml"}), Auto, false, "judge")
 	expect("write hooks", call("write", tool.Write, map[string]any{"path": hooks}), Auto, false, "deny")
 	expect("shell hooks", call("bash", tool.Exec, map[string]any{"command": "echo {} > " + hooks}), Auto, false, "deny")

@@ -107,7 +107,14 @@ func (m *model) command(in client.Input) tea.Cmd {
 			note(busy)
 			return nil
 		}
-		in := m.eng.SetUpRepo()
+		in, made, err := m.eng.SetUpRepo()
+		if err != nil {
+			note(err.Error())
+			return nil
+		}
+		if len(made) > 0 {
+			note("created " + strings.Join(made, ", "))
+		}
 		m.recordSent(in.Text, "/waffle")
 		m.eng.Submit(in)
 	case "/copy":

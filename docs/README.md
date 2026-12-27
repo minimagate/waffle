@@ -55,8 +55,8 @@ Everything Waffle keeps is in `~/.waffle`, which `WAFFLE_HOME` moves; a reposito
 | `~/.waffle/trust/<repo>.toml` | Calls the user allowed always ([guard](guard.md)) |
 | `~/.waffle/history.jsonl` | Prompt history |
 | `~/.waffle/cache/models-<provider>.json` | Model facts, refreshed daily |
-| `<repo>/AGENTS.md`, `<repo>/.agents/` | The repo's instructions, skills, agents and commands |
-| `<repo>/.waffle/config.toml` | The repo's guard rules |
+| `<repo>/WAFFLE.md` (or `AGENTS.md`, `CLAUDE.md`) | The repo's instructions |
+| `<repo>/.waffle/` | The repo's guard rules (`config.toml`), skills, agents and commands |
 
 ## The parts
 

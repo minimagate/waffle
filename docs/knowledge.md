@@ -13,13 +13,13 @@ Waffle reads the files other harnesses share, from its own folder and from the r
 | What | Global, in `~/.waffle` | Repository |
 |---|---|---|
 | Instructions | `WAFFLE.md`, else `AGENTS.md` | `WAFFLE.md`, else `AGENTS.md`, else `CLAUDE.md`, at the root |
-| Skills | `skills/<name>/SKILL.md` | `.agents/skills/<name>/SKILL.md`, which win over global ones |
-| Agents | `agents/<name>.md` | `.agents/agents/<name>.md`, which replace global ones |
-| Commands | `commands/<name>.md` | `.agents/commands/<name>.md`, which replace global ones |
+| Skills | `skills/<name>/SKILL.md` | `.waffle/skills/<name>/SKILL.md`, which win over global ones |
+| Agents | `agents/<name>.md` | `.waffle/agents/<name>.md`, which replace global ones |
+| Commands | `commands/<name>.md` | `.waffle/commands/<name>.md`, which replace global ones |
 
-Only one instructions file is read in each place: `WAFFLE.md` is how a folder says something to Waffle alone. A repository's `.agents/` is the folder other harnesses read too, so its skills, agents and commands serve the whole team.
+A repository's `.waffle/` (`config.RepoDir`) mirrors `~/.waffle`. Only one instructions file is read in each place, so `WAFFLE.md` is Waffle's complete guide to a repository, and `AGENTS.md` or `CLAUDE.md` serve when there is none. A git repository at the home folder is never read as a repository, since its `.waffle/` is Waffle's own.
 
-`/waffle` asks the agent to write `AGENTS.md` from the code, or to improve the `WAFFLE.md` or `AGENTS.md` already there (`prompt.Setup`).
+`/waffle` (`Knowledge.SetUp`) creates `.waffle/` with a commented `config.toml` and empty `skills/`, `agents/` and `commands/`, then asks the agent (`prompt.Setup`) to read the instructions already there, map the code, learn the conventions from git log, run the quick and safe commands, and write or rework `WAFFLE.md` as a complete guide: overview, layout, commands, architecture, conventions, environment and pitfalls.
 
 ## Skills
 

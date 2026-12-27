@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/minimagate/waffle/internal/config"
 	"github.com/minimagate/waffle/internal/prompt"
 	"github.com/minimagate/waffle/internal/tool"
 )
@@ -57,22 +58,15 @@ func DetectRepo(cwd string) Repo {
 }
 
 func (r Repo) Checkout() string {
-	if r.Git {
-		return r.Root
+	if !r.Git || filepath.Clean(config.RepoDir(r.Root)) == filepath.Clean(config.Dir()) {
+		return ""
 	}
-	return ""
+	return r.Root
 }
 
 type Doc struct {
 	File string
 	Text string
-}
-
-func RepoDir(repoRoot string) string {
-	if repoRoot == "" {
-		return ""
-	}
-	return filepath.Join(repoRoot, ".agents")
 }
 
 func (k *Knowledge) RepoInstructions() string {
@@ -234,7 +228,7 @@ func Load(root string, repo Repo) *Knowledge {
 	if root != "" {
 		scan(filepath.Join(root, "skills"), "global", &found)
 	}
-	if dir := RepoDir(repo.Checkout()); dir != "" {
+	if dir := config.RepoDir(repo.Checkout()); dir != "" {
 		scan(filepath.Join(dir, "skills"), "repo", &found)
 	}
 	for _, s := range found {
@@ -252,8 +246,6 @@ func Load(root string, repo Repo) *Knowledge {
 	}
 	return k
 }
-
-func (k *Knowledge) SetupPrompt() string { return prompt.Setup(k.RepoDoc.File) }
 
 func (k *Knowledge) Skills() []Skill {
 	var out []Skill

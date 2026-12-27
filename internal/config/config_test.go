@@ -42,7 +42,7 @@ recap = 0
 	}
 
 	repo := filepath.Join(home, "repo")
-	rpath := repoPath(repo)
+	rpath := filepath.Join(RepoDir(repo), "config.toml")
 	if err := os.MkdirAll(filepath.Dir(rpath), 0o755); err != nil {
 		t.Fatal(err)
 	}
