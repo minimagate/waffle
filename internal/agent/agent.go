@@ -38,7 +38,7 @@ var builtin = []Definition{
 	},
 	{
 		Name:        "researcher",
-		Description: "Researches a question on the web in depth and returns a cited answer. Use when it takes more than a couple of searches: libraries, APIs, products, prices, news. Send several for separate parts.",
+		Description: "Researches a question on the web in depth and returns a cited answer. Only when the user asks for research, or a hard question is still open after a few searches of your own.",
 		Tools:       []string{"web_search", "web_fetch", "read", "glob", "grep"},
 		Context:     "fresh",
 		Body:        prompt.Researcher,

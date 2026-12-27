@@ -22,7 +22,6 @@ type SearchResult struct {
 
 type Query struct {
 	Objective string
-	Queries   []string
 	N         int
 	Domains   []string
 	Exclude   []string
@@ -101,10 +100,9 @@ func (e exa) body(q Query) map[string]any {
 	if q.Fresh {
 		contents["maxAgeHours"] = 24
 	}
-	b := map[string]any{"query": q.Objective, "type": "auto", "numResults": q.N, "contents": contents}
-	if len(q.Queries) > 0 {
-		b["type"] = "deep-lite"
-		b["additionalQueries"] = q.Queries[:min(len(q.Queries), 10)]
+	b := map[string]any{"query": q.Objective, "type": "lite", "numResults": q.N, "contents": contents}
+	if q.Fresh {
+		b["type"] = "auto"
 	}
 	if q.Deep {
 		b["type"] = "deep"

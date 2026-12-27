@@ -85,32 +85,31 @@ func TestExaSearchBody(t *testing.T) {
 		return map[string]any{"results": []map[string]any{{"title": "A", "url": "https://a.com", "highlights": []string{"h"}}}, "notices": []map[string]any{{"message": "query too vague"}}}
 	})
 	e := exa{key: "k", base: base}
-	f, err := e.Search(context.Background(), Query{Objective: "goal", N: 8, Domains: []string{"a.com"}, After: "2025-03-01", Fresh: true})
+	f, err := e.Search(context.Background(), Query{Objective: "goal", N: 8, Domains: []string{"a.com"}, After: "2025-03-01"})
 	if err != nil || len(f.Results) != 1 || len(f.Notes) != 1 || f.Notes[0] != "query too vague" {
 		t.Fatalf("found %+v err %v", f, err)
 	}
 	b := (*got)[0].body
 	contents := b["contents"].(map[string]any)
-	if b["type"] != "auto" || b["startPublishedDate"] != "2025-03-01T00:00:00.000Z" || b["includeDomains"].([]any)[0] != "a.com" || contents["maxAgeHours"] != float64(24) || contents["highlights"].(map[string]any)["query"] != "goal" {
+	if b["type"] != "lite" || b["startPublishedDate"] != "2025-03-01T00:00:00.000Z" || b["includeDomains"].([]any)[0] != "a.com" || contents["highlights"].(map[string]any)["query"] != "goal" {
 		t.Fatalf("body %v", b)
+	}
+	if _, has := contents["maxAgeHours"]; has {
+		t.Fatalf("lite rejects maxAgeHours: %v", contents)
 	}
 	for _, c := range []struct {
 		q    Query
 		want string
 	}{
-		{Query{Objective: "goal", Queries: []string{"x", "y"}, N: 5}, "deep-lite"},
-		{Query{Objective: "goal", Queries: []string{"x", "y"}, N: 5, Deep: true}, "deep"},
+		{Query{Objective: "goal", N: 5, Fresh: true}, "auto"},
+		{Query{Objective: "goal", N: 5, Deep: true}, "deep"},
 	} {
 		if _, err := e.Search(context.Background(), c.q); err != nil {
 			t.Fatal(err)
 		}
-		last := (*got)[len(*got)-1].body
-		if last["type"] != c.want || len(last["additionalQueries"].([]any)) != 2 {
+		if last := (*got)[len(*got)-1].body; last["type"] != c.want {
 			t.Fatalf("want %s, body %v", c.want, last)
 		}
-	}
-	if len(*got) != 3 {
-		t.Fatalf("one call per search, got %d", len(*got))
 	}
 }
 
@@ -144,8 +143,11 @@ func TestWebSearchTool(t *testing.T) {
 	if res := run(map[string]any{"query": "q", "after": "last week"}); !res.IsError {
 		t.Fatalf("bad date accepted: %+v", res)
 	}
-	res := run(map[string]any{"query": " ", "queries": []string{"a", " ", "b"}})
-	if res.IsError || fs.got.Objective != "a" || len(fs.got.Queries) != 1 || fs.got.N != 10 {
+	if res := run(map[string]any{"query": " "}); !res.IsError {
+		t.Fatalf("empty query accepted: %+v", res)
+	}
+	res := run(map[string]any{"query": " q ", "domains": []string{" ", "a.com"}})
+	if res.IsError || fs.got.Objective != "q" || len(fs.got.Domains) != 1 || fs.got.N != 8 {
 		t.Fatalf("query %+v res %+v", fs.got, res)
 	}
 	want := "1. T\n   https://a.com (2025-06-02, Ada)\n   > one two\nNote: heads up"

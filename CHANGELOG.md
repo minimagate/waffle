@@ -2,6 +2,12 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.4.4
+
+Research spends as little as it can on Exa. Every search is now Exa's `lite`, at $0.004 instead of `auto`'s $0.007: on six test queries both returned the same top five results. Only `fresh` uses `auto`, since `lite` cannot read pages fetched within the day. `queries` is gone, and with it the `deep-lite` search it triggered; for another angle the agent makes another plain search. `deep`, at three times the price of `lite`, is for one or two searches at most, when the user asks for deep research or plain searches on a hard topic come back thin, and the `researcher` agent runs only when the user asks for research or a hard question is still open after the agent's own searches.
+
+On the five questions used for 1.4.3, three simple and two broad, Exa spend went from $0.071 to $0.039 and model spend from $0.039 to $0.027, with the same answers. Asked to research in depth, the agent ran eight plain searches and fourteen page reads for $0.032 of Exa and answered correctly; before `deep` was capped it ran five deep searches for $0.060.
+
 ## 1.4.3
 
 Simple lookups use a plain search again. `web_search` told the model to add keyword phrasings in `queries` every time, and every search with them runs Exa's `deep-lite`, which costs $0.012 instead of $0.007 and takes about twice as long: 23 of 27 searches in the 1.4.2 test runs went that way, simple ones included. The description now keeps `query` alone for a simple lookup and asks for `queries` only when a question is broad or a search came back thin. On three simple and two broad questions, 3 of 8 searches used `deep-lite`, and every answer matched the earlier runs.

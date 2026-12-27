@@ -26,16 +26,15 @@ type WebSearchTool struct{}
 func (WebSearchTool) Name() string   { return "web_search" }
 func (WebSearchTool) Effect() Effect { return Read }
 func (WebSearchTool) Description() string {
-	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Put the goal in query as a sentence. For a simple lookup, that is all. Add 2 or 3 short keyword phrasings in queries only when the question is broad or a search came back thin: they run a slower search that costs more. Narrow with domains, exclude_domains and after; set fresh for news, prices and releases, and deep for hard or obscure questions. Make independent searches together in one reply, and cite the URLs you use."
+	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Put what you want to find in query as a sentence; for another angle, make another search. Narrow with domains, exclude_domains and after. fresh reads pages fetched within a day, for news, prices and releases, at almost twice the price. deep costs three times a plain search: set it on one or two searches at most, the ones that matter, and only when the user asks for deep research or plain searches on a hard topic came back thin. Make independent searches together in one reply, and cite the URLs you use."
 }
 func (WebSearchTool) Schema() json.RawMessage {
-	return schema(`"query":{"type":"string","description":"The goal, as a natural-language sentence"},`+
-		`"queries":{"type":"array","items":{"type":"string"},"description":"Only for broad questions or thin results: 2 or 3 short keyword searches run alongside query"},`+
+	return schema(`"query":{"type":"string","description":"What you want to find, as a natural-language sentence"},`+
 		`"domains":{"type":"array","items":{"type":"string"},"description":"Only these sites, such as docs.python.org or github.com/owner/repo"},`+
 		`"exclude_domains":{"type":"array","items":{"type":"string"}},`+
 		`"after":{"type":"string","description":"Only pages published on or after this date, YYYY-MM-DD"},`+
-		`"fresh":{"type":"boolean","description":"Read pages fetched within a day instead of older cached copies; slower"},`+
-		`"deep":{"type":"boolean","description":"A slower, more thorough search"},`+
+		`"fresh":{"type":"boolean","description":"Pages fetched within a day instead of cached copies; slower and dearer"},`+
+		`"deep":{"type":"boolean","description":"Exa's deep search, at three times the price: only on request or after thin results on a hard topic"},`+
 		`"max_results":{"type":"integer"}`, "query")
 }
 
@@ -52,7 +51,6 @@ func cleanList(xs []string) []string {
 func (WebSearchTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	var in struct {
 		Query   string   `json:"query"`
-		Queries []string `json:"queries"`
 		Domains []string `json:"domains"`
 		Exclude []string `json:"exclude_domains"`
 		After   string   `json:"after"`
@@ -66,12 +64,9 @@ func (WebSearchTool) Run(ctx context.Context, env *Env, input json.RawMessage) R
 	if env.Search == nil {
 		return Errorf("web search has no key: set EXA_API_KEY, or key_env or key_cmd under [web] in the config")
 	}
-	q := Query{Objective: strings.TrimSpace(in.Query), Queries: cleanList(in.Queries), Domains: cleanList(in.Domains), Exclude: cleanList(in.Exclude), After: strings.TrimSpace(in.After), Fresh: in.Fresh, Deep: in.Deep, N: in.Max}
+	q := Query{Objective: strings.TrimSpace(in.Query), Domains: cleanList(in.Domains), Exclude: cleanList(in.Exclude), After: strings.TrimSpace(in.After), Fresh: in.Fresh, Deep: in.Deep, N: in.Max}
 	if q.Objective == "" {
-		if len(q.Queries) == 0 {
-			return Errorf("query is empty")
-		}
-		q.Objective, q.Queries = q.Queries[0], q.Queries[1:]
+		return Errorf("query is empty")
 	}
 	if q.After != "" {
 		if _, err := time.Parse("2006-01-02", q.After); err != nil {
@@ -80,9 +75,6 @@ func (WebSearchTool) Run(ctx context.Context, env *Env, input json.RawMessage) R
 	}
 	if q.N <= 0 {
 		q.N = 8
-		if len(q.Queries) > 0 {
-			q.N = 10
-		}
 	}
 	q.N = min(q.N, 20)
 	wait := 45 * time.Second
