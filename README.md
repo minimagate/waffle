@@ -72,7 +72,7 @@ The binary is the agent: its engine, tools, guard and every internal prompt. Wha
   config.toml                  settings, with every default written out
   WAFFLE.md                    your instructions to the agent; without it AGENTS.md
   skills/<name>/SKILL.md       skills, each listed in the prompt with its description:
-                               how-we-work, deliver, design, stack, tools, edit-skills
+                               how-we-work, deliver, design, edit-skills
   agents/<name>.md             agents, in Claude Code's frontmatter:
                                advisor, reviewer, scout, researcher
   commands/<name>.md           prompts that become /name

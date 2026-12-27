@@ -2,6 +2,10 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 1.5.1
+
+The default setup is smaller: the skills are `how-we-work`, `deliver`, `design` and `edit-skills`. `stack` and `tools` were the author's choices for particular frameworks and for Linear, so they no longer ship, and the other skills no longer point to them. An install from 1.5.0 keeps its copies; delete `~/.waffle/skills/stack` and `~/.waffle/skills/tools` if you do not use them.
+
 ## 1.5.0
 
 Waffle ships its setup as files. The binary is the agent: the engine, the tools, the guard and every internal prompt. Everything it works with lives in `~/.waffle` and is yours to change, so changing an agent is editing a Markdown file and changing a tier is one line in `config.toml`.

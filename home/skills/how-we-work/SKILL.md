@@ -13,7 +13,6 @@ Think together, then hand off: the problem and the solution are settled with the
 2. **Peers:** call `sessions` and follow its worktree rule. Never take a port, branch or database another session uses.
 3. Load every skill whose row matches in [Skills by context](#skills-by-context). Look again whenever the task or the files you touch change.
 4. Get the context the repository asks for, then open the code. A search hit is not context.
-5. The repository names a Linear team: follow [Linear](../tools/references/linear.md).
 
 "Where are we?": read-only. One line per started or in-review issue, open PR and local branch; end with what to pick next.
 
@@ -27,11 +26,9 @@ From general to specific. Load every row that matches.
 | | "Ship", "open the PR" | [deliver](../deliver/SKILL.md) |
 | | The user asks for a review, or to act on review comments | [reviewer](references/agents.md#reviewer) |
 | **The work** | Anything visible changes | [design](../design/SKILL.md) |
-| | Touching `.rb`, `.erb`, `.astro`, `.css`, Stimulus or page scripts | [stack](../stack/SKILL.md), then its page for each technology touched |
-| **Tools** | A Linear issue to read, file or move | [tools](../tools/SKILL.md), then its page for each tool touched |
-| | "Orchestrate", "with an advisor", an architecture spanning many files and surfaces | [agents](references/agents.md) |
-| | A large codebase, and finding what owns the work would take more than ten files | the [scout](references/agents.md#scout) agent, before reading on your own |
 | | A bug whose cause is not obvious | [debugging](references/debugging.md) |
+| **Agents** | "Orchestrate", "with an advisor", an architecture spanning many files and surfaces | [agents](references/agents.md) |
+| | A large codebase, and finding what owns the work would take more than ten files | the [scout](references/agents.md#scout) agent, before reading on your own |
 | | Research or deep research on the web | the [researcher](references/agents.md#researcher) agent |
 | **The setup** | Changing skills, agents or instructions in `~/.waffle` or a repository's `.waffle/`, or a skill misbehaved | [edit-skills](../edit-skills/SKILL.md) |
 

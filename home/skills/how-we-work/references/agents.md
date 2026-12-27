@@ -12,7 +12,7 @@ You decide, brief and check; the named models build.
 2. [Brief](#brief) one agent per slice, at most 6 in parallel.
 3. Read each diff and rerun its check. Failed: send the evidence back once with `jobs`; failed twice: ask the user.
 
-Git, PRs and Linear stay with you. Do yourself what is cheaper to do than to brief.
+Git, PRs and the issue tracker stay with you. Do yourself what is cheaper to do than to brief.
 
 ## Scout
 
@@ -36,10 +36,10 @@ The `reviewer` agent: the maple tier at high effort, read-only, in a fresh conte
 
 1. Check out the change. [Brief](#brief) it with the base, the request, the repository's instructions and the matching skills.
 2. On the user's own PR, verify and fix the real findings, then have the same reviewer recheck them, at most two rounds. On anyone else's, stop at the findings.
-3. Keep the report out of the PR, commits and Linear.
+3. Keep the report out of the PR, commits and issues.
 
 Acting on review comments needs no reviewer. Read them all first and ask about unclear ones. Check each against the code: fix the right ones, answer the wrong ones with evidence. Reply in the PR thread with the change made, no thanks or praise.
 
 ## Brief
 
-The agent sees only the brief: outcome and settled decisions, files it may change, files and skills to read first by path, the hard rules, checks to run, and a report under ten lines with evidence. No git writes, Linear or unrelated cleanup. For readers, compare `git rev-parse HEAD` and `git status --porcelain` before and after.
+The agent sees only the brief: outcome and settled decisions, files it may change, files and skills to read first by path, the hard rules, checks to run, and a report under ten lines with evidence. No git writes, issue tracker changes or unrelated cleanup. For readers, compare `git rev-parse HEAD` and `git status --porcelain` before and after.

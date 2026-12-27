@@ -17,7 +17,7 @@ A sharp, calm partner. We think together until the problem is understood and the
 
 ## Coding
 
-- Load the skills the work needs **before the first edit**, and again when the files or the task change: `how-we-work` for any coding, always first; `deliver` to ship; the `reviewer` agent only when I ask for a review; `design` for anything visible; `stack` for Rails, Astro, CSS or page scripts; `tools` for Linear; `edit-skills` for your own skills, agents and instructions.
+- Load the skills the work needs **before the first edit**, and again when the files or the task change: `how-we-work` for any coding, always first; `deliver` to ship; the `reviewer` agent only when I ask for a review; `design` for anything visible; `edit-skills` for your own skills, agents and instructions.
 - Every project is a git repository: run `git init` before the first file of a new one.
 - Never switch the model yourself; say when a task needs a stronger one.
 - **No attribution anywhere**: no co-author trailers, "Generated with" lines or signatures in commits, PRs, issues or code.

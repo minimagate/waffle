@@ -5,7 +5,7 @@ description: Visual design rules in any stack - spacing, corner radius, typograp
 
 # Design
 
-Quiet, compact and precise. The project's own tokens and screens win; the numbers here are the defaults when it has none. How to build it is in [stack](../stack/SKILL.md).
+Quiet, compact and precise. The project's own tokens and screens win; the numbers here are the defaults when it has none.
 
 ## Space
 

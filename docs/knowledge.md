@@ -23,7 +23,7 @@ A repository's `.waffle/` (`config.RepoDir`) mirrors `~/.waffle`. Only one instr
 
 ## The default setup
 
-[home/](../home) holds Waffle's default `~/.waffle`, file for file, embedded in the binary (`waffle.Home`): `config.toml`, `WAFFLE.md`, the agents `advisor`, `reviewer`, `scout` and `researcher`, and the skills `how-we-work`, `deliver`, `design`, `stack`, `tools` and `edit-skills`. `config.InstallHome` writes whatever is missing, never overwriting: a top-level file or agent is one unit, a skill folder another, so a skill the user already has is left whole. `waffle` runs it when `~/.waffle/config.toml` does not exist, and `waffle -setup defaults` runs it on request. What Waffle is stays in the binary: its character and rules (`prompt.Waffle`), the subagent and fork wrappers, and the helper prompts.
+[home/](../home) holds Waffle's default `~/.waffle`, file for file, embedded in the binary (`waffle.Home`): `config.toml`, `WAFFLE.md`, the agents `advisor`, `reviewer`, `scout` and `researcher`, and the skills `how-we-work`, `deliver`, `design` and `edit-skills`. `config.InstallHome` writes whatever is missing, never overwriting: a top-level file or agent is one unit, a skill folder another, so a skill the user already has is left whole. `waffle` runs it when `~/.waffle/config.toml` does not exist, and `waffle -setup defaults` runs it on request. What Waffle is stays in the binary: its character and rules (`prompt.Waffle`), the subagent and fork wrappers, and the helper prompts.
 
 ## Skills
 

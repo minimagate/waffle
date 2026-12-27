@@ -17,7 +17,6 @@ Every line is paid for in each session that loads it. The best edit is often a d
 | When a skill loads | Its description (200 characters at most) and the [context table](../how-we-work/SKILL.md#skills-by-context) |
 | What every load needs | `skills/<name>/SKILL.md`, 120 lines at most |
 | What some loads need | `references/` beside it, linked at the step that needs it |
-| Our choices in a technology | One page in `stack/references/` |
 | An agent | `agents/<name>.md`: `name`, `description`, `model` (butter, caramel or maple), `effort`, `tools` or `disallowedTools`, `skills`, `context` |
 | Names | One plain word |
 | Rules for every session, and facts about the user | `~/.waffle/WAFFLE.md` |
