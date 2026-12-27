@@ -176,10 +176,11 @@ func (m *model) submit(followUp bool) tea.Cmd {
 		m.history.add(raw)
 	}
 	exp, custom := m.eng.Expand(text)
+	in := client.Parse(text, m.eng.Session().Meta.Cwd)
 	if custom {
+		in = client.Expanded(text, exp, m.eng.Session().Meta.Cwd)
 		text = exp
 	}
-	in := client.Parse(text, m.eng.Session().Meta.Cwd)
 	if in.Kind == client.Message && !custom && commandLike.MatchString(text) {
 		m.print(m.noteBlock(text + " is not a command · /help lists them"))
 		return nil

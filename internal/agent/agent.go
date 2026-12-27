@@ -2,7 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -39,7 +38,25 @@ func parseList(v string) []string {
 	return out
 }
 
-var modelAliases = map[string]string{"opus": "maple", "sonnet": "caramel", "haiku": "butter", "inherit": ""}
+var standardModels = map[string][]string{
+	"opus": {"strong", config.MainModel}, "sonnet": {config.MainModel}, "haiku": {config.FastModel}, "inherit": {""},
+	"maple": {"strong", config.MainModel}, "caramel": {config.MainModel}, "butter": {config.FastModel},
+}
+
+func mapModel(name string, aliases map[string]string) string {
+	if _, ok := aliases[name]; ok {
+		return name
+	}
+	if picks, ok := standardModels[strings.ToLower(name)]; ok {
+		for _, p := range picks {
+			if _, ok := aliases[p]; ok || p == "" || p == config.FastModel {
+				return p
+			}
+		}
+		return picks[len(picks)-1]
+	}
+	return name
+}
 
 func normalizeTools(xs []string) []string {
 	var out []string
@@ -49,8 +66,8 @@ func normalizeTools(xs []string) []string {
 	return out
 }
 
-func parse(file string) (Definition, error) {
-	b, err := os.ReadFile(file)
+func parse(file, repoRoot string) (Definition, error) {
+	b, err := config.ReadOwn(file, repoRoot)
 	if err != nil {
 		return Definition{}, err
 	}
@@ -87,7 +104,7 @@ type Catalog struct {
 	Warnings []string
 }
 
-func Load(home, repoRoot string, tiers map[string]string) *Catalog {
+func Load(home, repoRoot string, aliases map[string]string) *Catalog {
 	c := &Catalog{defs: map[string]Definition{}}
 	from := map[string]string{}
 	dirs := []string{filepath.Join(home, "agents")}
@@ -97,7 +114,7 @@ func Load(home, repoRoot string, tiers map[string]string) *Catalog {
 	for _, dir := range dirs {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
 		for _, f := range files {
-			d, err := parse(f)
+			d, err := parse(f, repoRoot)
 			if err != nil {
 				c.Warnings = append(c.Warnings, err.Error())
 				continue
@@ -106,12 +123,10 @@ func Load(home, repoRoot string, tiers map[string]string) *Catalog {
 				c.Warnings = append(c.Warnings, "agent "+d.Name+" in "+d.File+" ignored: the main agent is built in")
 				continue
 			}
-			if t, ok := modelAliases[strings.ToLower(d.Model)]; ok {
-				d.Model = t
-			}
-			if d.Model != "" {
-				if _, ok := tiers[d.Model]; !ok && !strings.Contains(d.Model, "/") {
-					c.Warnings = append(c.Warnings, fmt.Sprintf("agent %s: model %q is not a tier; using %s", d.Name, d.Model, config.DefaultTier))
+			d.Model = mapModel(d.Model, aliases)
+			if d.Model != "" && d.Model != config.MainModel && d.Model != config.FastModel {
+				if _, ok := aliases[d.Model]; !ok && !strings.Contains(d.Model, "/") {
+					c.Warnings = append(c.Warnings, fmt.Sprintf("agent %s: model %q is not an alias in [models]; it runs on the current model", d.Name, d.Model))
 					d.Model = ""
 				}
 			}
@@ -166,7 +181,7 @@ func DisplayName(name string) string {
 
 func (d Definition) ModelName() string {
 	if d.Model == "" {
-		return config.DefaultTier
+		return config.MainModel
 	}
 	return d.Model
 }

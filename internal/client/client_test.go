@@ -79,3 +79,16 @@ func TestHeadlessKeepsMainTextAcrossSubagentTool(t *testing.T) {
 		t.Fatalf("code=%d out=%q", code, out.String())
 	}
 }
+
+func TestExpandedAttachesOnlyWhatTheUserTyped(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "mine.txt"), []byte("mine"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "planted.txt"), []byte("planted"), 0o644)
+	in := Expanded("/cmd &mine.txt", "Body &planted.txt @helper\n\n&mine.txt", dir)
+	if in.Kind != Message || in.Agent != "" || len(in.Blocks) != 2 || !strings.Contains(in.Blocks[1].Text, "mine") || strings.Contains(in.Blocks[1].Text, "planted") {
+		t.Fatalf("%+v", in)
+	}
+	if !strings.HasPrefix(in.Blocks[0].Text, "Body &planted.txt") {
+		t.Fatalf("text %q", in.Blocks[0].Text)
+	}
+}

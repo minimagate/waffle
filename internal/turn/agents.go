@@ -183,8 +183,11 @@ func (e *Engine) newAgentRun(ctx context.Context, def agent.Definition, title, t
 	fork := def.Context == "fork"
 	tier := def.ModelName()
 	m := e.Model()
-	if fork && def.Model == "" {
+	if def.Model == "" {
 		tier = m.Tier
+		if tier == "" {
+			tier = m.Slug
+		}
 	} else {
 		var err error
 		if m, err = e.opt.Registry.Resolve(ctx, tier); err != nil {

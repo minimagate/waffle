@@ -55,6 +55,11 @@ func newRig(t *testing.T, s setup) *rig {
 	if _, err := config.InstallHome(config.Dir()); err != nil {
 		t.Fatal(err)
 	}
+	advisor := "---\nname: advisor\ndescription: Fresh-context architect. Returns a draft spec or the answer asked for.\ntools: read, grep, glob\nmodel: maple\neffort: high\n---\n\nYou advise; you never change anything.\n"
+	_ = os.MkdirAll(filepath.Join(config.Dir(), "agents"), 0o755)
+	if err := os.WriteFile(filepath.Join(config.Dir(), "agents", "advisor.md"), []byte(advisor), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	git(t, dir, "init", "-q", "-b", "main")
 	for name, body := range s.files {
 		p := filepath.Join(dir, name)
@@ -75,8 +80,8 @@ func newRig(t *testing.T, s setup) *rig {
 	}
 	llm := fake.New(t, "main", "butter", "maple", "judge", "compact")
 	cfg := config.Default()
-	cfg.Providers = map[string]config.Provider{"fake": {BaseURL: llm.URL(), KeyEnv: "WAFFLE_FAKE_KEY"}}
-	cfg.Tiers = map[string]string{"butter": "fake/butter", "caramel": "fake/main", "maple": "fake/maple"}
+	cfg.Providers = map[string]config.Provider{"fake": {BaseURL: llm.URL(), KeyEnv: "WAFFLE_FAKE_KEY", SessionHeader: "x-opencode-session"}}
+	cfg.Models = map[string]string{"fast": "fake/butter", "main": "fake/main", "maple": "fake/maple"}
 	cfg.Guard.Judge, cfg.Guard.Fallback = "", "fake/judge"
 	cfg.Compact.Model = "fake/compact"
 	if s.config != nil {
@@ -84,7 +89,7 @@ func newRig(t *testing.T, s setup) *rig {
 	}
 
 	repo := knowledge.DetectRepo(dir)
-	sess, err := session.Create(config.Dir(), session.Meta{Cwd: dir, Repo: repo.Name, Agent: "waffle", Tier: "caramel"})
+	sess, err := session.Create(config.Dir(), session.Meta{Cwd: dir, Repo: repo.Name, Agent: "waffle", Tier: "main"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +98,7 @@ func newRig(t *testing.T, s setup) *rig {
 
 func openRig(t *testing.T, s setup, llm *fake.Provider, cfg config.Config, dir string, sess *session.Session) *rig {
 	t.Helper()
-	eng, err := turn.Open(context.Background(), turn.Setup{Config: cfg, Repo: knowledge.DetectRepo(dir), Cwd: dir, Session: sess, Tier: "caramel", Headless: s.headless, Live: s.live})
+	eng, err := turn.Open(context.Background(), turn.Setup{Config: cfg, Repo: knowledge.DetectRepo(dir), Cwd: dir, Session: sess, Tier: "main", Headless: s.headless, Live: s.live})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +123,7 @@ func (r *rig) peer() *rig {
 
 func (r *rig) peerWith(s setup) *rig {
 	r.t.Helper()
-	sess, err := session.Create(config.Dir(), session.Meta{Cwd: r.dir, Repo: r.eng.Repo().Name, Agent: "waffle", Tier: "caramel"})
+	sess, err := session.Create(config.Dir(), session.Meta{Cwd: r.dir, Repo: r.eng.Repo().Name, Agent: "waffle", Tier: "main"})
 	if err != nil {
 		r.t.Fatal(err)
 	}

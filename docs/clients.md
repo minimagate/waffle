@@ -28,7 +28,7 @@ The TUI is a Bubble Tea program in two parts.
 
 **The transcript** is printed into the terminal's own scrollback and stays there. Each finished item is a `block`, a function from width to text: replies, tool calls with their result, diffs, notes. Blocks are rendered once and printed; on resize, the whole transcript is reprinted at the new width after a short pause. Output is wrapped in synchronized-update escapes so redraws do not flicker.
 
-**The live area** at the bottom is redrawn on every frame: the working line, the paragraph being streamed, running agents, the prompt box and the status line with tier, context and cost. Replies are printed paragraph by paragraph as they complete.
+**The live area** at the bottom is redrawn on every frame: the working line, the paragraph being streamed, running agents, the prompt box and the status line with the model, context and cost. Replies are printed paragraph by paragraph as they complete.
 
 | File | Holds |
 |---|---|
@@ -49,13 +49,13 @@ Text starts with a capital: tool names, notes, errors and labels. After a `·`, 
 
 Marks: `◆` is the user, `➜` (dimmed) an agent reply, `⏺` a tool call or event coloured by its outcome, `✻` the end of a turn. Each running subagent takes the first free hue, warm first (gold, orange, bourbon, then blue), for its spinner and name shimmer.
 
-Commands that need a fresh process, `/new`, `/resume` and `/fork`, quit the TUI with new arguments, and `cmd/waffle` re-executes itself with them. After five idle minutes (`ui.recap`) the TUI asks the helper tier for a one-line recap of where things stand.
+Commands that need a fresh process, `/new`, `/resume` and `/fork`, quit the TUI with new arguments, and `cmd/waffle` re-executes itself with them. After five idle minutes (`ui.recap`) the TUI asks the `fast` model for a one-line recap of where things stand.
 
 ## The terminal
 
 Waffle tells the terminal what it is doing, the way other coding agents do, so a terminal like Rex can show it in its tabs and session list.
 
-- **Tab title.** At the first message the helper tier names the session in a few words and saves the name as a `title` marker; until then the title is `Waffle · <repo>`. A resumed session keeps its name, and one from before names was introduced is named on resume. `session.List` shows the name in the `/resume` picker, falling back to the first message.
+- **Tab title.** At the first message the `fast` model names the session (`ui.titles`) in a few words and saves the name as a `title` marker; until then the title is `Waffle · <repo>`. A resumed session keeps its name, and one from before names was introduced is named on resume. `session.List` shows the name in the `/resume` picker, falling back to the first message.
 - **Program status** ([OSC 7501](https://www.superlogical.com/rex/docs/build/program-status)), as `app=waffle`: `working` with what is happening now (the running tool call, else compacting, the active todo, a subagent, writing or thinking), `done` with the first line of the reply once a turn ends, `blocked` (question) with the question when the reply ends by asking one, `error` with the error, and `blocked` (permission) when the guard blocked a call in the last turn. A key press or the pane gaining focus turns `done`, `error` and a question back to `idle`; a cancelled turn is `idle`. Each running subagent has its own child record, `agent/<child session>`, titled with the agent's name and saying what it runs; it is cleared when the agent ends.
 - **Resume** ([OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume)): when the terminal sets `OSC7577_TOKEN`, Waffle reports `waffle -r <session>` in its directory, again after `/new`, `/resume` and `/fork`, and clears it on `/exit`, Ctrl+D or a double Ctrl+C. It takes the token out of its own environment at start, so tools, hooks, MCP servers and memory reflection never see it. Rex resumes only programs it trusts: `rex.set("resume.trust.waffle", { command = { "waffle", "-r", rex.match.name } })` in `init.lua`, which `waffle -setup rex` writes.
 - **Resuming by hand.** A clean exit prints `waffle -r <session>`. `waffle -r` with no id opens the `/resume` picker for the directory, `waffle -c` continues the latest session there, and `waffle -r last` the latest anywhere.

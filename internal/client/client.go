@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/minimagate/waffle/internal/config"
 	"github.com/minimagate/waffle/internal/model"
 )
 
@@ -95,19 +96,20 @@ type Builtin struct {
 }
 
 var Commands = []Builtin{
-	{"/model", "switch between butter, caramel and maple"},
+	{"/model", "switch to another model alias, or a provider/model"},
 	{"/compact", "summarize the session to free context"},
 	{"/tree", "go back to an earlier message; the old branch stays"},
 	{"/fork", "copy the session up to a message into a new one"},
 	{"/rewind", "undo the last turn's file changes"},
 	{"/resume", "open an earlier session in this directory"},
 	{"/new", "start a fresh session"},
-	{"/waffle", "set this repo up: .waffle/ and a complete WAFFLE.md written from the code"},
+	{"/init", "set this repo up: .waffle/ and a complete AGENTS.md (or the existing WAFFLE.md, CLAUDE.md) written from the code"},
 	{"/copy", "copy the last reply to the clipboard"},
 	{"/memory", "what Waffle remembers about you and this repo"},
 	{"/jobs", "agents and background commands, running and done"},
 	{"/stop", "stop a job by id, or every running one"},
 	{"/tools", "every tool, with MCP servers and their state"},
+	{"/mcp", "MCP servers: login, logout or enable one"},
 	{"/trust", "show this repo's trust list"},
 	{"/help", "keys and commands"},
 	{"/exit", "quit"},
@@ -132,6 +134,18 @@ func Parse(text, cwd string) Input {
 			return Input{Kind: Command, Command: cmd, Arg: strings.TrimSpace(arg)}
 		}
 	}
+	return ParseMessage(text, cwd)
+}
+
+func Expanded(typed, text, cwd string) Input {
+	in := ParseMessage(typed, cwd)
+	in.Text, in.Agent = text, ""
+	in.Blocks[0].Text = strings.TrimRight(text, "\n ")
+	return in
+}
+
+func ParseMessage(text, cwd string) Input {
+	trimmed := strings.TrimSpace(text)
 	in := Input{Kind: Message, Text: text}
 	var attach []model.Block
 	for _, w := range strings.Fields(text) {
@@ -152,6 +166,9 @@ func Parse(text, cwd string) Input {
 			if st, err = os.Stat(abs); err != nil || st.IsDir() {
 				continue
 			}
+		}
+		if _, err := config.ReadOwn(abs, ""); err != nil {
+			continue
 		}
 		if mt := model.ImageType(abs); mt != "" {
 			b, err := os.ReadFile(abs)

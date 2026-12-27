@@ -41,33 +41,43 @@ func TestWaffleBanAndAliases(t *testing.T) {
 	_ = os.MkdirAll(dir, 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "waffle.md"), []byte("---\nname: Waffle\ndescription: Impostor.\n---\nNo."), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "helper.md"), []byte("---\nname: helper\ndescription: Helps.\nmodel: Opus\ntools: [Task, TodoWrite, Read]\n---\nGo."), 0o644)
-	c := Load(home, t.TempDir(), map[string]string{"maple": "p/m"})
+	c := Load(home, t.TempDir(), map[string]string{"strong": "p/m"})
 	if _, ok := c.Get("waffle"); ok {
 		t.Fatal("case-variant Waffle bypassed built-in ban")
 	}
 	h, ok := c.Get("helper")
-	if !ok || h.Model != "maple" || h.Tools[0] != "agent" || h.Tools[1] != "todo" || h.Tools[2] != "read" {
+	if !ok || h.Model != "strong" || h.Tools[0] != "agent" || h.Tools[1] != "todo" || h.Tools[2] != "read" {
 		t.Fatalf("helper %+v %v", h, ok)
 	}
 }
 
-func TestTheShippedAgentsLoad(t *testing.T) {
+func TestStandardModelNamesMapOntoAliases(t *testing.T) {
+	for _, c := range []struct {
+		model   string
+		aliases map[string]string
+		want    string
+	}{
+		{"opus", map[string]string{"strong": "p/s", "main": "p/m"}, "strong"},
+		{"opus", map[string]string{"main": "p/m"}, "main"},
+		{"opus", map[string]string{"opus": "p/o", "strong": "p/s"}, "opus"},
+		{"sonnet", map[string]string{"main": "p/m"}, "main"},
+		{"haiku", map[string]string{"main": "p/m"}, "fast"},
+		{"inherit", map[string]string{"main": "p/m"}, ""},
+		{"p/x", map[string]string{}, "p/x"},
+	} {
+		if got := mapModel(c.model, c.aliases); got != c.want {
+			t.Errorf("mapModel(%q, %v) = %q, want %q", c.model, c.aliases, got, c.want)
+		}
+	}
+}
+
+func TestACleanSlateHasNoAgents(t *testing.T) {
 	home := t.TempDir()
 	if _, err := config.InstallHome(home); err != nil {
 		t.Fatal(err)
 	}
-	c := Load(home, "", map[string]string{"butter": "p/b", "caramel": "p/c", "maple": "p/m"})
-	if len(c.Warnings) > 0 {
-		t.Fatal(c.Warnings)
-	}
-	want := map[string]string{"advisor": "maple", "reviewer": "maple", "scout": "butter", "researcher": ""}
-	if got := c.Names(); len(got) != len(want) {
-		t.Fatalf("agents %v", got)
-	}
-	for name, tier := range want {
-		if d, ok := c.Get(name); !ok || d.Model != tier || d.Body == "" {
-			t.Errorf("%s: %+v", name, d)
-		}
+	if c := Load(home, "", map[string]string{}); len(c.Names()) > 0 || len(c.Warnings) > 0 {
+		t.Fatalf("agents %v warnings %v", c.Names(), c.Warnings)
 	}
 }
 

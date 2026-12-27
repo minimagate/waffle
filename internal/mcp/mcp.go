@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/minimagate/waffle/internal/auth"
 	"github.com/minimagate/waffle/internal/config"
 	"github.com/minimagate/waffle/internal/model"
 	"github.com/minimagate/waffle/internal/tool"
@@ -19,12 +21,17 @@ import (
 const connectTimeout = 30 * time.Second
 
 type Status struct {
-	Name  string
-	Tools []string
-	Err   error
+	Name       string
+	Tools      []string
+	Err        error
+	NeedsLogin bool
+	Remote     bool
+	Off        string
 }
 
 type Hub struct {
+	cfgs     map[string]config.MCP
+	dir      string
 	ctx      context.Context
 	cancel   context.CancelFunc
 	done     chan struct{}
@@ -34,6 +41,7 @@ type Hub struct {
 	status   []Status
 	warnings []string
 	closed   bool
+	enabled  func(name string, cfg config.MCP) bool
 }
 
 type server struct {
@@ -41,9 +49,21 @@ type server struct {
 	conn conn
 }
 
-func Start(servers map[string]config.MCP, dir string) *Hub {
+func Start(all map[string]config.MCP, dir string, enabled func(name string, cfg config.MCP) bool) *Hub {
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &Hub{ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	h := &Hub{cfgs: all, dir: dir, ctx: ctx, cancel: cancel, done: make(chan struct{}), enabled: enabled}
+	servers := map[string]config.MCP{}
+	var off []Status
+	for n, c := range all {
+		switch {
+		case c.Disabled:
+			off = append(off, Status{Name: n, Remote: c.URL != "", Off: "disabled in settings"})
+		case c.Origin == "repo" && (enabled == nil || !enabled(n, c)):
+			off = append(off, Status{Name: n, Remote: c.URL != "", Off: "from this repository's .mcp.json: /mcp enable " + n + " to start it"})
+		default:
+			servers[n] = c
+		}
+	}
 	names := make([]string, 0, len(servers))
 	for n := range servers {
 		names = append(names, n)
@@ -66,7 +86,7 @@ func Start(servers map[string]config.MCP, dir string) *Hub {
 			defer scancel()
 			srv, ts, err := connect(sctx, n, cfg, dir)
 			if err != nil {
-				results[i] = Status{Name: n, Err: err}
+				results[i] = Status{Name: n, Err: err, NeedsLogin: errors.Is(err, ErrNeedsLogin), Remote: cfg.URL != ""}
 				return
 			}
 			h.mu.Lock()
@@ -77,7 +97,7 @@ func Start(servers map[string]config.MCP, dir string) *Hub {
 			}
 			h.servers = append(h.servers, srv)
 			h.mu.Unlock()
-			st := Status{Name: n}
+			st := Status{Name: n, Remote: cfg.URL != ""}
 			for _, t := range ts {
 				st.Tools = append(st.Tools, t.Name())
 			}
@@ -88,7 +108,8 @@ func Start(servers map[string]config.MCP, dir string) *Hub {
 	go func() {
 		wg.Wait()
 		h.mu.Lock()
-		h.status = results
+		h.status = append(results, off...)
+		sort.Slice(h.status, func(i, j int) bool { return h.status[i].Name < h.status[j].Name })
 		if !h.closed {
 			h.tools = nil
 			for _, ts := range tools {
@@ -152,6 +173,74 @@ func (h *Hub) Close() {
 	wg.Wait()
 }
 
+func (h *Hub) Config(name string) (config.MCP, bool) {
+	c, ok := h.cfgs[name]
+	return c, ok
+}
+
+func (h *Hub) Allowed(name string) error {
+	cfg, ok := h.cfgs[name]
+	switch {
+	case !ok:
+		return fmt.Errorf("no MCP server named %q", name)
+	case cfg.Disabled:
+		return fmt.Errorf("%s is disabled in the settings", name)
+	case cfg.Origin == "repo" && (h.enabled == nil || !h.enabled(name, cfg)):
+		return fmt.Errorf("%s comes from this repository's .mcp.json: run /mcp enable %s first", name, name)
+	}
+	return nil
+}
+
+func (h *Hub) Reconnect(ctx context.Context, name string) ([]tool.Tool, error) {
+	if err := h.Allowed(name); err != nil {
+		return nil, err
+	}
+	cfg := h.cfgs[name]
+	<-h.done
+	sctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	srv, ts, err := connect(sctx, name, cfg, h.dir)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		if srv != nil {
+			srv.conn.close()
+		}
+		return nil, errors.New("closed")
+	}
+	st := Status{Name: name, Err: err, NeedsLogin: errors.Is(err, ErrNeedsLogin), Remote: cfg.URL != ""}
+	if err == nil {
+		for i, s := range h.servers {
+			if s.name == name {
+				go s.conn.close()
+				h.servers = append(h.servers[:i], h.servers[i+1:]...)
+				break
+			}
+		}
+		h.servers = append(h.servers, srv)
+		var keep []tool.Tool
+		for _, t := range h.tools {
+			if t.(*remoteTool).srv.name != name {
+				keep = append(keep, t)
+			}
+		}
+		h.tools = append(keep, ts...)
+		for _, t := range ts {
+			st.Tools = append(st.Tools, t.Name())
+		}
+	}
+	found := false
+	for i := range h.status {
+		if h.status[i].Name == name {
+			h.status[i], found = st, true
+		}
+	}
+	if !found {
+		h.status = append(h.status, st)
+	}
+	return ts, err
+}
+
 func handshake(ctx context.Context, c conn) error {
 	init := map[string]any{
 		"protocolVersion": protocolVersion,
@@ -170,18 +259,28 @@ func connect(ctx context.Context, name string, cfg config.MCP, dir string) (*ser
 	case cfg.URL != "":
 		headers := map[string]string{}
 		for k, v := range cfg.Headers {
-			headers[k] = v
+			if x, ok := config.ExpandVars(v); ok {
+				headers[k] = x
+			}
 		}
+		u, _ := config.ExpandVars(cfg.URL)
+		hc := dialHTTP(u, headers)
 		if cfg.KeyEnv != "" || cfg.KeyCmd != "" {
-			key, err := config.Key(cfg.KeyEnv, cfg.KeyCmd)
+			key, err := config.Key("", cfg.KeyEnv, cfg.KeyCmd)
 			if err != nil {
 				return nil, nil, err
 			}
 			headers["Authorization"] = "Bearer " + key
+		} else if !hasAuth(headers) && auth.SecureURL(u) == nil {
+			hc.bearer = oauthBearer(name, u)
 		}
-		c = dialHTTP(cfg.URL, headers)
+		c = hc
 	case len(cfg.Command) > 0:
-		s, err := dialStdio(cfg.Command, cfg.Env, dir)
+		command := make([]string, len(cfg.Command))
+		for i, a := range cfg.Command {
+			command[i], _ = config.ExpandVars(a)
+		}
+		s, err := dialStdio(command, cfg.Env, dir)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -348,4 +447,33 @@ func (t *remoteTool) Run(ctx context.Context, env *tool.Env, input json.RawMessa
 		res.Content = "(no output)"
 	}
 	return res
+}
+
+func hasAuth(h map[string]string) bool {
+	for k := range h {
+		if strings.EqualFold(k, "Authorization") {
+			return true
+		}
+	}
+	return false
+}
+
+func oauthBearer(name, server string) func(context.Context, bool) (string, error) {
+	return func(ctx context.Context, refresh bool) (string, error) {
+		t, ok := auth.Stored(name, server)
+		if !ok {
+			return "", nil
+		}
+		if refresh || t.Expired() {
+			nt, err := auth.Refresh(ctx, name, t)
+			if err != nil {
+				if refresh || nt.AccessToken == "" {
+					return "", err
+				}
+				return t.AccessToken, nil
+			}
+			t = nt
+		}
+		return t.AccessToken, nil
+	}
 }

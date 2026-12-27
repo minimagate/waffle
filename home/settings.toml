@@ -1,0 +1,89 @@
+# Waffle's settings, written with every default on the first run. Change anything here.
+# A key you delete falls back to the same default. A repository's .waffle/settings.toml
+# may only add guard.deny and guard.block, and set worktree.copy.
+
+# Models, by alias. main runs the agent and any agent without a model; fast answers the
+# small side calls (titles, recaps, compaction, page questions, memory) and is main when unset.
+# Add any alias you like, such as strong, and use it in an agent's model or with /model.
+# `waffle login` sets these for you.
+[models]
+# main = "anthropic/claude-sonnet-5-6"
+# fast = "anthropic/claude-haiku-5-5"
+# strong = "anthropic/claude-opus-5-6"
+
+# Providers. Waffle knows anthropic, openai, openrouter, gemini, deepseek, groq, mistral, xai,
+# ollama, lmstudio and opencode-go already; a section here changes one or adds your own.
+# api is "openai" (Chat Completions, the default) or "anthropic" (Messages).
+# A key comes from `waffle login`, then key_cmd, then key_env.
+# [providers.mine]
+# api = "openai"
+# base_url = "https://example.com/v1"
+# key_env = "MINE_API_KEY"
+# key_cmd = "security find-generic-password -s mine -w"
+# session_header = "x-session-id"   # sends the session id, for providers that cache by it
+# cache_key = "prompt_cache_key"    # or sends it in this body field
+# headers = { "x-extra" = "value" }
+
+# What Waffle knows about a model, when the provider and the models.dev catalog do not say:
+# context, vision, reasoning_effort, price_in, price_out, price_cache_read, price_cache_write
+# (dollars per million tokens).
+# [model_info."mine/some-model"]
+# context = 200000
+# reasoning_effort = "high"
+
+# The guard: every shell command and outside tool goes to the judge, which blocks what is dangerous.
+# judge is a model alias or provider/model; "off" leaves only the deny rules.
+# judge_api is "chat", or "decisions" for a decision model such as openrouter/typesafe/jev-1.16.
+# fallback judges when the judge fails; when both fail, the call is blocked.
+[guard]
+judge = "fast"
+judge_api = "chat"
+fallback = "main"
+# Commands that never run, checked before the judge.
+deny = ["rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"]
+# Outside tools that skip the judge, such as "github_*".
+allow = []
+# What the judge must block, in plain words, and what it may allow.
+block = []
+allow_rules = []
+# Facts about your machine the judge should know.
+environment = []
+
+# Compaction: the model that summarises, and the context size in tokens that starts it.
+[compact]
+model = "fast"
+threshold = 400000
+
+# Web search: "exa", "brave" or "tavily". Empty picks the first with a key
+# (EXA_API_KEY, BRAVE_API_KEY, TAVILY_API_KEY, or `waffle login exa`). Without one,
+# web_search is off and web_fetch still works.
+[web]
+provider = ""
+
+# Memory: notes about you and each repository, and a journal, kept current after each session.
+[memory]
+enabled = true
+
+# Sessions in the same repository see each other, and one moves into a worktree in
+# .waffle/worktrees/ when another works in its checkout.
+[sessions]
+coordinate = true
+
+# Built-in tools to leave out, by name, such as ["web_search"].
+[tools]
+disabled = []
+
+[ui]
+thinking = 2    # first lines of reasoning printed when it ends; 0 hides it
+recap = 5       # minutes idle before Waffle recaps where you are; 0 turns it off
+titles = true   # name each session at its first message
+
+# MCP servers: here, in ~/.waffle/mcp.json, or in a repository's .mcp.json (those start
+# only after `/mcp enable <name>`). Their tools appear as <name>_<tool>.
+# [mcp.github]
+# command = ["github-mcp-server", "stdio"]
+# env = { GITHUB_TOKEN = "$GITHUB_TOKEN" }
+# read = ["get_*", "list_*", "search_*"]
+#
+# [mcp.linear]
+# url = "https://mcp.linear.app/mcp"   # OAuth: `waffle mcp login linear`, or /mcp login linear

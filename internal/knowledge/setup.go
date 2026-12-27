@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -10,7 +11,7 @@ import (
 )
 
 const repoConfig = `# Waffle settings for this repository, shared with everyone who works on it.
-# A repository can tighten the guard and prepare worktrees; everything else lives in ~/.waffle/config.toml.
+# A repository can tighten the guard and prepare worktrees; everything else lives in ~/.waffle/settings.toml.
 
 [guard]
 # Commands that never run here, as patterns, such as "bin/deploy*".
@@ -32,9 +33,14 @@ copy = []
 func (k *Knowledge) SetUp() ([]string, string, error) {
 	root := k.Repo.Checkout()
 	if root == "" {
-		return nil, "", errors.New("/waffle sets up a git repository; run it inside one")
+		return nil, "", errors.New("/init sets up a git repository; run it inside one")
 	}
 	dir := config.RepoDir(root)
+	for _, p := range []string{dir, filepath.Join(dir, "settings.toml"), filepath.Join(dir, "skills"), filepath.Join(dir, "agents"), filepath.Join(dir, "commands")} {
+		if st, err := os.Lstat(p); err == nil && st.Mode()&os.ModeSymlink != 0 {
+			return nil, "", fmt.Errorf("%s is a symlink; /init writes only inside the repository", p)
+		}
+	}
 	var made []string
 	for _, sub := range []string{"skills", "agents", "commands"} {
 		p := filepath.Join(dir, sub)
@@ -46,12 +52,12 @@ func (k *Knowledge) SetUp() ([]string, string, error) {
 		}
 		made = append(made, ".waffle/"+sub+"/")
 	}
-	cfg := filepath.Join(dir, "config.toml")
+	cfg := filepath.Join(dir, "settings.toml")
 	if _, err := os.Stat(cfg); errors.Is(err, os.ErrNotExist) {
 		if err := os.WriteFile(cfg, []byte(repoConfig), 0o644); err != nil {
 			return made, "", err
 		}
-		made = append(made, ".waffle/config.toml")
+		made = append(made, ".waffle/settings.toml")
 	}
 	var docs []string
 	for _, name := range instructionFiles {

@@ -37,19 +37,20 @@ type Decider struct {
 }
 
 func (r *Registry) Decider(name string) (*Decider, error) {
-	provider, id, ok := strings.Cut(name, "/")
-	if !ok {
-		return nil, fmt.Errorf("%q is not a provider/model slug", name)
+	slug, _, err := r.Slug(name)
+	if err != nil {
+		return nil, err
 	}
+	provider, id, _ := strings.Cut(slug, "/")
 	p, ok := r.cfg.Providers[provider]
 	if !ok {
-		return nil, fmt.Errorf("unknown provider %q in %q", provider, name)
+		return nil, fmt.Errorf("unknown provider %q in %q", provider, slug)
 	}
 	key, err := r.key(provider)
 	if err != nil {
 		return nil, err
 	}
-	return &Decider{Slug: name, ID: id, BaseURL: p.BaseURL, Key: key}, nil
+	return &Decider{Slug: slug, ID: id, BaseURL: p.BaseURL, Key: key}, nil
 }
 
 func (d *Decider) Decide(ctx context.Context, state string, questions map[string]Question) (Decision, error) {

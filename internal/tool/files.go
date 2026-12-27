@@ -473,6 +473,7 @@ func (GrepTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		if in.Glob != "" {
 			args = append(args, "--glob", in.Glob)
 		}
+		args = append(args, "--glob", "!credentials.json*")
 		args = append(args, "-e", in.Pattern, "--", target)
 		cmd = exec.CommandContext(ctx, rg, args...)
 	} else {
@@ -489,6 +490,7 @@ func (GrepTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 		if in.Glob != "" {
 			args = append(args, "--include="+in.Glob)
 		}
+		args = append(args, "--exclude=credentials.json*")
 		args = append(args, "-e", in.Pattern, "--", target)
 		cmd = exec.CommandContext(ctx, "grep", args...)
 	}

@@ -38,7 +38,7 @@ func TestRetries(t *testing.T) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 		}))
-		r, err := (&Model{Slug: "test/m", ID: "m", BaseURL: srv.URL}).Complete(context.Background(), Request{Session: "s-1"})
+		r, err := (&Model{Slug: "test/m", ID: "m", BaseURL: srv.URL, Wire: Wire{SessionHeader: "x-opencode-session"}}).Complete(context.Background(), Request{Session: "s-1"})
 		srv.Close()
 		if got := n.Load(); got != c.attempts {
 			t.Errorf("%s: %d attempts, want %d", c.name, got, c.attempts)

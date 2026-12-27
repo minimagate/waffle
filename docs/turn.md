@@ -15,8 +15,8 @@
 | `tools.go` | The tool set, MCP tools joining, `!` commands |
 | `agents.go` | Subagents |
 | `compact.go` | Pruning and summarizing when the context fills up |
-| `helper.go` | Calls to the helper tier: session titles, recaps and web page answers |
-| `commands.go`, `history.go` | `/waffle` and user commands; rewind, branch and fork |
+| `helper.go` | Calls to the `fast` model: session titles, recaps and web page answers |
+| `commands.go`, `history.go` | `/init` and user commands; rewind, branch and fork |
 | `usage.go` | Tokens and cost |
 
 ## Input while it works
@@ -31,7 +31,7 @@
 `runner.loop` serves the main agent and every subagent. Each step:
 
 1. Compact if the last request passed the budget (below).
-2. Send the system prompt, the session's messages with the session's context at the top of the first one, and the tool schemas. In plan mode a note says so.
+2. Send the system prompt, the session's messages with the session's context at the top of the first one, and the tool schemas. When the mode changes, a note saying so joins the next message the session saves, once, so the prefix never changes.
 3. Stream the reply, emitting text and reasoning deltas, and append it to the session.
 4. No tool calls: take any steering and go on, or ask the `Stop` hooks (three nudges at most), or end.
 5. Tool calls: run them, append the results with any steering, and go on.
@@ -40,18 +40,19 @@ Consecutive read and agent calls run in parallel; the rest run in order. Each ca
 
 ## The prompt cache
 
-Providers cache the longest prefix a request shares with an earlier one, and on OpenCode Go a cached token costs a fiftieth of a fresh one. So every request extends the previous one byte for byte, and `cache_test.go` holds that line:
+Providers cache the longest prefix a request shares with an earlier one, and a cached token costs a fraction of a fresh one: a tenth on Anthropic, a fiftieth on OpenCode Go. So every request extends the previous one byte for byte, and `cache_test.go` holds that line:
 
 - Reasoning stays in the history, since dropping an earlier turn's reasoning would rewrite every message after it. It is cleared only with the old tool outputs a prune clears, where the cache breaks anyway.
 - The system prompt and the tools are the same for every session in a checkout and for every spawn of one agent. What is particular to a session (scratchpad, other sessions, memory, `SessionStart` output) or to an agent's run (working directory, date, scratchpad) is an app note at the top of the first message.
 - Nothing before the messages changes with time. The system prompt and the session's note are built once when the session starts, and a tool set reads each tool's description and schema once when it is built, so a date or a count in a description cannot reach a later request. `schema_test.go` holds both: a set reads a description once, and no built-in tool carries a date or a time.
-- OpenCode keeps a cache per `x-opencode-session` value. The main agent routes as its session, a fork as its parent's session, and every spawn of one agent as the session and the agent's name, so a fork continues on its parent's cache and later spawns reuse the first one's prompt.
+- Some providers keep a cache per session key: OpenCode by its `x-opencode-session` header, OpenAI by `prompt_cache_key` (a provider's `session_header` or `cache_key`). The main agent routes as its session, a fork as its parent's session, and every spawn of one agent as the session and the agent's name, so a fork continues on its parent's cache and later spawns reuse the first one's prompt. On Anthropic the request marks its own breakpoints instead ([model](model.md#two-wires)).
+- The judge's role and rules are its system prompt and the call is its message, so its calls share a cached prefix too.
 
 Compaction and pruning are the only steps that rewrite earlier messages. Both start only when the context passes its budget, and a prune clears it to 60% of the budget at most, so the cache breaks rarely.
 
 ## Subagents
 
-The `agent` tool calls `spawn`. The subagent gets a child session, the tools of its definition minus `agent`, `memory`, `recall` and `worktree`, and a prompt: its own body with the repo instructions, and the environment at the top of its task (`fresh`); or, for a fork, the main prompt, the main tools and the conversation so far, with `prompt.Fork` at the top of its task. A fork's disallowed tools refuse it when called, so it sends exactly the parent's prefix, and a fork with no `model` runs on the parent's current model. It shares the parent's scratchpad, and its edits are snapshotted in the parent session. In the TUI it runs in the background and its answer arrives as a note; headless, the call waits for the answer.
+The `agent` tool calls `spawn`. The subagent gets a child session, the tools of its definition minus `agent`, `memory`, `recall` and `worktree`, and a prompt: its own body with the repo instructions, and the environment at the top of its task (`fresh`); or, for a fork, the main prompt, the main tools and the conversation so far, with `prompt.Fork` at the top of its task. A fork's disallowed tools refuse it when called, so it sends exactly the parent's prefix, and an agent with no `model` runs on the parent's current model. It shares the parent's scratchpad, and its edits are snapshotted in the parent session. In the TUI it runs in the background and its answer arrives as a note; headless, the call waits for the answer.
 
 Every agent is a job with an id (`scout-1`), and `jobs` manages it:
 

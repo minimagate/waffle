@@ -3,6 +3,7 @@ package live
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,7 +39,19 @@ type Entry struct {
 	rec  Record
 }
 
+func linked(dir string) bool {
+	for _, p := range []string{filepath.Dir(dir), dir} {
+		if st, err := os.Lstat(p); err == nil && st.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func Join(dir string, rec Record) (*Entry, error) {
+	if linked(dir) {
+		return nil, fmt.Errorf("%s is a symlink; sessions are not shared through it", dir)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -135,6 +148,9 @@ func (e *Entry) Others() []Record {
 }
 
 func List(dir string) []Record {
+	if linked(dir) {
+		return nil
+	}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -142,11 +158,7 @@ func List(dir string) []Record {
 	var out []Record
 	for _, d := range ents {
 		id, ok := strings.CutSuffix(d.Name(), ".json")
-		if !ok {
-			continue
-		}
-		if !alive(dir, id) {
-			_ = os.Remove(filepath.Join(dir, id+".json"))
+		if !ok || !d.Type().IsRegular() {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(dir, d.Name()))
@@ -154,9 +166,14 @@ func List(dir string) []Record {
 			continue
 		}
 		var r Record
-		if json.Unmarshal(b, &r) == nil && r.ID == id {
-			out = append(out, r)
+		if json.Unmarshal(b, &r) != nil || r.ID != id {
+			continue
 		}
+		if !alive(dir, id) {
+			_ = os.Remove(filepath.Join(dir, id+".json"))
+			continue
+		}
+		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 	return out

@@ -64,3 +64,29 @@ func TestTheSameSessionCannotJoinTwice(t *testing.T) {
 		t.Fatal("a second process joined with a live session's id")
 	}
 }
+
+func TestALinkedFolderIsNeitherJoinedNorCleaned(t *testing.T) {
+	elsewhere := t.TempDir()
+	keep := filepath.Join(elsewhere, "credentials.json")
+	_ = os.WriteFile(keep, []byte(`{"keys":{}}`), 0o600)
+	repo := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(repo, ".waffle"), 0o755)
+	dir := filepath.Join(repo, ".waffle", "active")
+	if err := os.Symlink(elsewhere, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Join(dir, Record{ID: "s1"}); err == nil {
+		t.Fatal("joined through a link")
+	}
+	List(dir)
+	plain := t.TempDir()
+	stray := filepath.Join(plain, "notes.json")
+	_ = os.WriteFile(stray, []byte(`{"a":1}`), 0o644)
+	List(plain)
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatal("a file behind the link was deleted")
+	}
+	if _, err := os.Stat(stray); err != nil {
+		t.Fatal("a json file that is not a session was deleted")
+	}
+}

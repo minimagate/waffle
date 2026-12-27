@@ -29,7 +29,7 @@ func (e *Engine) Recap(ctx context.Context) (string, error) {
 	if len(msgs) == 0 {
 		return "", nil
 	}
-	m, err := e.opt.Registry.Resolve(ctx, config.HelperTier)
+	m, err := e.opt.Registry.Resolve(ctx, config.FastModel)
 	if err != nil {
 		return "", err
 	}
@@ -37,6 +37,7 @@ func (e *Engine) Recap(ctx context.Context) (string, error) {
 		System:   prompt.Recap,
 		Messages: []model.Message{model.UserText("<session>\n" + latest(session.Render(msgs, 400), 40000) + "</session>")},
 		Session:  e.opt.Session.ID + "-recap",
+		OneShot:  true,
 		Effort:   m.LowEffort(),
 	})
 	e.addUsage(m, reply.Usage, false)
@@ -48,10 +49,10 @@ func (e *Engine) Recap(ctx context.Context) (string, error) {
 
 func (e *Engine) Title(ctx context.Context) (string, error) {
 	msgs := e.opt.Session.Messages()
-	if len(msgs) == 0 {
+	if len(msgs) == 0 || !e.opt.Config.UI.TitlesOn() {
 		return "", nil
 	}
-	m, err := e.opt.Registry.Resolve(ctx, config.HelperTier)
+	m, err := e.opt.Registry.Resolve(ctx, config.FastModel)
 	if err != nil {
 		return "", err
 	}
@@ -59,6 +60,7 @@ func (e *Engine) Title(ctx context.Context) (string, error) {
 		System:   prompt.Title,
 		Messages: []model.Message{model.UserText("<session>\n" + latest(session.Render(msgs, 400), 8000) + "</session>")},
 		Session:  e.opt.Session.ID + "-title",
+		OneShot:  true,
 		Effort:   m.LowEffort(),
 	})
 	e.addUsage(m, reply.Usage, false)
@@ -75,7 +77,7 @@ func (e *Engine) Title(ctx context.Context) (string, error) {
 }
 
 func (e *Engine) askPage(ctx context.Context, question, page string) (string, error) {
-	m, err := e.opt.Registry.Resolve(ctx, config.HelperTier)
+	m, err := e.opt.Registry.Resolve(ctx, config.FastModel)
 	if err != nil {
 		return "", err
 	}
@@ -83,6 +85,7 @@ func (e *Engine) askPage(ctx context.Context, question, page string) (string, er
 		System:   prompt.Page,
 		Messages: []model.Message{model.UserText("<page>\n" + page + "\n</page>\n\nQuestion: " + question)},
 		Session:  e.opt.Session.ID + "-fetch",
+		OneShot:  true,
 		Effort:   m.LowEffort(),
 	}
 	reply, err := m.Complete(ctx, req)

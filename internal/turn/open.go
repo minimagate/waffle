@@ -33,10 +33,11 @@ func Open(ctx context.Context, s Setup) (*Engine, error) {
 	cfg := s.Config
 	reg := model.NewRegistry(cfg)
 	know := knowledge.Load(config.Dir(), s.Repo)
-	agents := agent.Load(config.Dir(), s.Repo.Checkout(), cfg.Tiers)
+	agents := agent.Load(config.Dir(), s.Repo.Checkout(), cfg.Models)
 	var eng *Engine
 	judge := &guard.Judge{
-		Model: cfg.Guard.Judge, Fallback: cfg.Guard.Fallback, Decider: reg.Decider, Resolve: reg.Resolve,
+		Model: cfg.Guard.Judge, API: cfg.Guard.JudgeAPI, Fallback: cfg.Guard.Fallback, Decider: reg.Decider, Resolve: reg.Resolve,
+		Slug:        func(name string) string { s, _, _ := reg.Slug(name); return s },
 		Environment: cfg.Guard.Environment, Block: cfg.Guard.Block, AllowRules: cfg.Guard.AllowRules,
 		OnUsage: func(u guard.Usage) {
 			if eng != nil {
@@ -44,7 +45,7 @@ func Open(ctx context.Context, s Setup) (*Engine, error) {
 			}
 		},
 	}
-	g := guard.New(cfg.Guard, s.Repo.Name, judge)
+	g := guard.New(cfg.Guard, s.Repo.TrustName(), judge)
 	hooks, hookWarnings := hook.Load(config.HooksPath())
 	cwd := resumeWorktree(s.Repo, s.Session, s.Cwd)
 	var entry *live.Entry
@@ -63,7 +64,7 @@ func Open(ctx context.Context, s Setup) (*Engine, error) {
 	}
 	var hub *mcp.Hub
 	if s.MCP && len(cfg.MCP) > 0 {
-		hub = mcp.Start(cfg.MCP, s.Cwd)
+		hub = mcp.Start(cfg.MCP, s.Cwd, func(name string, c config.MCP) bool { return g.Trusted(MCPTrustKey(s.Repo, name, c)) })
 	}
 	eng, err := newEngine(ctx, deps{
 		Config: cfg, Registry: reg, Knowledge: know, Memory: memory.New(config.Dir(), s.Repo.Name), Agents: agents, Guard: g, Hooks: hooks, MCP: hub,

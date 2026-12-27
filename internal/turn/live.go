@@ -112,7 +112,7 @@ func (e *Engine) followCheckout(env *tool.Env, name string) {
 }
 
 func (e *Engine) overlap(t tool.Tool, env *tool.Env, args json.RawMessage) string {
-	if e.opt.Live == nil || t.Effect() != tool.Write || t.Name() == "worktree" {
+	if e.opt.Live == nil || !e.opt.Config.Sessions.On() || t.Effect() != tool.Write || t.Name() == "worktree" {
 		return ""
 	}
 	var in struct {
@@ -139,7 +139,7 @@ func (e *Engine) overlap(t tool.Tool, env *tool.Env, args json.RawMessage) strin
 }
 
 func (e *Engine) sessionsBrief(ctx context.Context) string {
-	if e.opt.Live == nil {
+	if e.opt.Live == nil || !e.opt.Config.Sessions.On() || e.opt.Knowledge.Repo.MainCheckout() == "" {
 		return ""
 	}
 	return tool.SessionsTool{}.Run(ctx, e.env, nil).Content

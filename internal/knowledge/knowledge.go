@@ -2,6 +2,8 @@ package knowledge
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -49,6 +51,18 @@ func DetectRepo(cwd string) Repo {
 	return r
 }
 
+func (r Repo) TrustName() string {
+	where := r.Main
+	if where == "" {
+		where = r.Root
+	}
+	if real, err := filepath.EvalSymlinks(where); err == nil {
+		where = real
+	}
+	sum := sha256.Sum256([]byte(where))
+	return r.Name + "-" + hex.EncodeToString(sum[:4])
+}
+
 func (r Repo) Checkout() string {
 	if !r.Git || holdsWaffle(r.Root) {
 		return ""
@@ -81,6 +95,7 @@ func (k *Knowledge) RepoInstructions() string {
 
 type Knowledge struct {
 	Repo     Repo
+	System   string
 	Global   Doc
 	RepoDoc  Doc
 	skills   map[string]Skill
@@ -90,12 +105,12 @@ type Knowledge struct {
 
 var instructionFiles = []string{"WAFFLE.md", "AGENTS.md", "CLAUDE.md"}
 
-func readDoc(dir string, names []string) Doc {
+func readDoc(dir string, names []string, repo string) Doc {
 	if dir == "" {
 		return Doc{}
 	}
 	for _, name := range names {
-		if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+		if b, err := config.ReadOwn(filepath.Join(dir, name), repo); err == nil {
 			return Doc{File: name, Text: strings.TrimSpace(string(b))}
 		}
 	}
@@ -191,8 +206,8 @@ func unquote(v string) string {
 	return v
 }
 
-func readSkill(file, scope string) (Skill, bool) {
-	b, err := os.ReadFile(file)
+func readSkill(file, scope, repo string) (Skill, bool) {
+	b, err := config.ReadOwn(file, repo)
 	if err != nil {
 		return Skill{}, false
 	}
@@ -204,7 +219,7 @@ func readSkill(file, scope string) (Skill, bool) {
 	return Skill{Name: name, Description: meta["description"], Dir: filepath.Dir(file), File: file, Scope: scope}, true
 }
 
-func scan(dir, scope string, out *[]Skill) {
+func scan(dir, scope, repo string, out *[]Skill) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -217,7 +232,7 @@ func scan(dir, scope string, out *[]Skill) {
 		if info, err := os.Stat(file); err != nil || info.IsDir() {
 			continue
 		}
-		if s, ok := readSkill(file, scope); ok {
+		if s, ok := readSkill(file, scope, repo); ok {
 			*out = append(*out, s)
 		}
 	}
@@ -225,14 +240,15 @@ func scan(dir, scope string, out *[]Skill) {
 
 func Load(root string, repo Repo) *Knowledge {
 	k := &Knowledge{Repo: repo, skills: map[string]Skill{}, commands: loadCommands(root, repo.Checkout())}
-	k.Global = readDoc(root, instructionFiles[:2])
-	k.RepoDoc = readDoc(repo.Checkout(), instructionFiles)
+	k.Global = readDoc(root, instructionFiles[:2], repo.Checkout())
+	k.System = readDoc(root, []string{"SYSTEM.md"}, repo.Checkout()).Text
+	k.RepoDoc = readDoc(repo.Checkout(), instructionFiles, repo.Checkout())
 	var found []Skill
 	if root != "" {
-		scan(filepath.Join(root, "skills"), "global", &found)
+		scan(filepath.Join(root, "skills"), "global", repo.Checkout(), &found)
 	}
 	if dir := config.RepoDir(repo.Checkout()); dir != "" {
-		scan(filepath.Join(dir, "skills"), "repo", &found)
+		scan(filepath.Join(dir, "skills"), "repo", repo.Checkout(), &found)
 	}
 	for _, s := range found {
 		prev, ok := k.skills[s.Name]
@@ -280,7 +296,7 @@ func (k *Knowledge) Load(name string) (string, string, error) {
 	if !ok {
 		return "", "", fmt.Errorf("no skill named %q; skill_list shows them all", name)
 	}
-	b, err := os.ReadFile(s.File)
+	b, err := config.ReadOwn(s.File, k.Repo.Checkout())
 	if err != nil {
 		return "", "", err
 	}
@@ -308,7 +324,11 @@ type Setting struct {
 func (k *Knowledge) MainPrompt(st Setting) string {
 	cwd, agents := st.Cwd, st.Agents
 	var sb strings.Builder
-	sb.WriteString(prompt.Waffle)
+	if k.System != "" {
+		sb.WriteString(k.System)
+	} else {
+		sb.WriteString(prompt.Waffle)
+	}
 	sb.WriteString("\n\n")
 	fmt.Fprintf(&sb, "<environment>\nworking directory: %s\nrepository: %s (root %s)\n", cwd, k.Repo.Name, k.Repo.Root)
 	if k.Repo.Git {
@@ -322,7 +342,7 @@ func (k *Knowledge) MainPrompt(st Setting) string {
 		sb.WriteString("\n<instructions scope=\"global\">\n" + k.Global.Text + "\n</instructions>\n")
 	}
 	if listed := k.Skills(); len(listed) > 0 {
-		sb.WriteString("\n<skills>\nBefore work that matches a skill's description, load it with skill_load and follow it; look again when the work changes.\n")
+		sb.WriteString("\n<skills>\n" + prompt.SkillsIntro + "\n\n")
 		for _, s := range listed {
 			fmt.Fprintf(&sb, "- %s: %s\n", s.Name, s.Description)
 		}

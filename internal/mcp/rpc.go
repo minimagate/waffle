@@ -291,6 +291,7 @@ func (s *stdio) close() {
 type httpConn struct {
 	url     string
 	headers map[string]string
+	bearer  func(ctx context.Context, refresh bool) (string, error)
 	client  *http.Client
 	next    atomic.Int64
 	mu      sync.Mutex
@@ -304,7 +305,30 @@ func dialHTTP(url string, headers map[string]string) *httpConn {
 	return &httpConn{url: url, headers: headers, client: &http.Client{}}
 }
 
+var ErrNeedsLogin = errors.New("needs login")
+
 func (h *httpConn) post(ctx context.Context, body []byte) (*http.Response, error) {
+	resp, err := h.send(ctx, body, false)
+	if he, ok := err.(*statusErr); ok && he.code == http.StatusUnauthorized {
+		if h.bearer == nil {
+			return nil, fmt.Errorf("%w: %v", ErrNeedsLogin, err)
+		}
+		resp, err = h.send(ctx, body, true)
+		if he, ok := err.(*statusErr); ok && he.code == http.StatusUnauthorized {
+			return nil, fmt.Errorf("%w: %v", ErrNeedsLogin, err)
+		}
+	}
+	return resp, err
+}
+
+type statusErr struct {
+	code int
+	text string
+}
+
+func (e *statusErr) Error() string { return e.text }
+
+func (h *httpConn) send(ctx context.Context, body []byte, refresh bool) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -315,6 +339,17 @@ func (h *httpConn) post(ctx context.Context, body []byte) (*http.Response, error
 	req.Header.Set("User-Agent", model.UserAgent())
 	for k, v := range h.headers {
 		req.Header.Set(k, v)
+	}
+	if h.bearer != nil {
+		tok, err := h.bearer(ctx, refresh)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrNeedsLogin, err)
+		}
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		} else if refresh {
+			return nil, &statusErr{code: http.StatusUnauthorized, text: "401 Unauthorized"}
+		}
 	}
 	h.mu.Lock()
 	sent := h.session
@@ -334,7 +369,7 @@ func (h *httpConn) post(ctx context.Context, body []byte) (*http.Response, error
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		resp.Body.Close()
-		err := fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+		var err error = &statusErr{code: resp.StatusCode, text: fmt.Sprintf("%s: %s", resp.Status, strings.TrimSpace(string(b)))}
 		if resp.StatusCode == http.StatusNotFound && sent != "" {
 			h.mu.Lock()
 			if h.session == sent {
@@ -442,6 +477,11 @@ func (h *httpConn) close() {
 	req.Header.Set("Mcp-Session-Id", sid)
 	for k, v := range h.headers {
 		req.Header.Set(k, v)
+	}
+	if h.bearer != nil {
+		if tok, err := h.bearer(ctx, false); err == nil && tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
 	}
 	if resp, err := h.client.Do(req); err == nil {
 		resp.Body.Close()

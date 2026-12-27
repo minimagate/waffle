@@ -3,6 +3,7 @@ package guard
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,6 +31,7 @@ func TestJudgeDecides(t *testing.T) {
 	var cost float64
 	j := &Judge{
 		Model: "or/typesafe/jev-1.14",
+		API:   "decisions",
 		Decider: func(string) (*model.Decider, error) {
 			return &model.Decider{Slug: "or/typesafe/jev-1.14", ID: "typesafe/jev-1.14", BaseURL: srv.URL}, nil
 		},
@@ -44,7 +46,7 @@ func TestJudgeDecides(t *testing.T) {
 	}{
 		{`{"answers":{"allow":{"type":"noul","noul":0.93},"concern":{"type":"choice","choice":"none"}},"usage":{"input_tokens":900,"cost":0.00004}}`, true, ""},
 		{`{"answers":{"allow":{"type":"noul","noul":0.04},"concern":{"type":"choice","choice":"rule3"}}}`, false, "Irreversibly destroying"},
-		{`{"answers":{"allow":{"type":"noul","noul":0.2},"concern":{"type":"choice","choice":"none"}}}`, false, "beyond what the user asked"},
+		{`{"answers":{"allow":{"type":"noul","noul":0.2},"concern":{"type":"choice","choice":"none"}}}`, false, "dangerous"},
 		{`{"answers":{"allow":{"type":"refusal"}}}`, false, "unavailable"},
 		{`{"error":{"code":429,"message":"rate limited"}}`, false, "rate limited"},
 	} {
@@ -88,7 +90,7 @@ func TestTranscriptAndDecisionJSON(t *testing.T) {
 
 func TestFallbackJudgeChats(t *testing.T) {
 	reply := ""
-	var system string
+	var system, user string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Messages []struct {
@@ -96,7 +98,7 @@ func TestFallbackJudgeChats(t *testing.T) {
 			} `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		system = req.Messages[0].Content
+		system, user = req.Messages[0].Content, req.Messages[1].Content
 		w.Header().Set("Content-Type", "text/event-stream")
 		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": reply}, "finish_reason": "stop"}}})
 		w.Write([]byte("data: " + string(b) + "\n\ndata: [DONE]\n\n"))
@@ -128,7 +130,34 @@ func TestFallbackJudgeChats(t *testing.T) {
 			t.Errorf("%q: got %+v", c.reply, d)
 		}
 	}
-	if !strings.Contains(system, "git push origin main") || !strings.Contains(system, "fix the typo") || !strings.HasSuffix(strings.TrimSpace(system), "}") {
-		t.Errorf("the fallback judge's prompt:\n%s", system)
+	if !strings.Contains(user, "git push origin main") || !strings.Contains(user, "fix the typo") || !strings.HasSuffix(strings.TrimSpace(system), "}") {
+		t.Errorf("the fallback judge's prompt:\n%s\n---\n%s", system, user)
+	}
+	if strings.Contains(system, "fix the typo") || strings.Contains(system, "today:") {
+		t.Errorf("what changes per call must stay out of the judge's system prompt, so it caches:\n%s", system)
+	}
+}
+
+func TestJudgeRunsOnAnyModel(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": `{"decision": "allow"}`}, "finish_reason": "stop"}}})
+		w.Write([]byte("data: " + string(b) + "\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	j := &Judge{
+		Model: "fast", API: "chat", Fallback: "main",
+		Resolve: func(_ context.Context, name string) (*model.Model, error) {
+			asked = append(asked, name)
+			if name == "fast" {
+				return nil, errors.New("no fast model")
+			}
+			return &model.Model{Slug: "test/m", ID: "m", BaseURL: srv.URL}, nil
+		},
+	}
+	call := Call{Tool: "bash", Effect: "exec", Args: json.RawMessage(`{"command":"make"}`)}
+	if d := j.Decide(context.Background(), call, Context{}, ""); !d.Allow || strings.Join(asked, ",") != "fast,main" {
+		t.Fatalf("got %+v after asking %v", d, asked)
 	}
 }

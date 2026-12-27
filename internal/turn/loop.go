@@ -44,10 +44,14 @@ type runner struct {
 }
 
 func (r *runner) steering(final bool) []model.Block {
-	if r.steer == nil {
-		return nil
+	var blocks []model.Block
+	if r.steer != nil {
+		blocks = r.steer(final)
 	}
-	return r.steer(final)
+	if r.main && (!final || len(blocks) > 0) {
+		blocks = append(blocks, r.e.modeNote()...)
+	}
+	return blocks
 }
 
 func withContext(context string, msgs []model.Message) []model.Message {
@@ -91,9 +95,6 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 			Tools:    r.schemas(),
 			Effort:   r.effort,
 			Session:  r.route,
-		}
-		if r.main && r.e.Mode() == guard.Plan {
-			req.Messages = append(req.Messages, model.UserText("<waffle>Plan mode is on: investigate with read-only tools and propose a plan. Edits and commands that change anything are blocked until the user switches to auto.</waffle>"))
 		}
 		reply, err := r.stream(ctx, m, req)
 		if ctx.Err() != nil {
@@ -293,7 +294,7 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 	r.emit(client.Event{Kind: client.ToolStart, Call: ev})
 	gcall := guard.Call{ID: c.CallID, Tool: c.Name, Effect: t.Effect(), Args: c.Args}
 	mode := r.e.Mode()
-	d, quick := r.e.opt.Guard.Quick(mode, gcall)
+	d, quick := r.e.opt.Guard.Quick(mode, gcall, r.env.Cwd())
 	if !quick {
 		var note []string
 		if !r.main {

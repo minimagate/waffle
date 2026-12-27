@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -68,7 +69,10 @@ func TestCheckFastPath(t *testing.T) {
 	expect("write in repo", call("edit", tool.Write, map[string]any{"path": "main.go"}), Auto, true, "repo")
 	expect("write .git", call("write", tool.Write, map[string]any{"path": ".git/config"}), Auto, false, "judge")
 	expect("write .waffle skill", call("write", tool.Write, map[string]any{"path": ".waffle/skills/x/SKILL.md"}), Auto, false, "judge")
-	expect("write .waffle", call("write", tool.Write, map[string]any{"path": ".waffle/config.toml"}), Auto, false, "judge")
+	expect("write .waffle agent", call("write", tool.Write, map[string]any{"path": ".waffle/agents/x.md"}), Auto, false, "judge")
+	expect("write .mcp.json", call("write", tool.Write, map[string]any{"path": ".mcp.json"}), Auto, false, "judge")
+	expect("write .waffle worktrees", call("write", tool.Write, map[string]any{"path": ".waffle/worktrees/x/a.go"}), Auto, false, "judge")
+	expect("write .waffle", call("write", tool.Write, map[string]any{"path": ".waffle/settings.toml"}), Auto, false, "judge")
 	expect("write hooks", call("write", tool.Write, map[string]any{"path": hooks}), Auto, false, "deny")
 	expect("shell hooks", call("bash", tool.Exec, map[string]any{"command": "echo {} > " + hooks}), Auto, false, "deny")
 	expect("write outside", call("write", tool.Write, map[string]any{"path": "/tmp/x"}), Auto, false, "judge")
@@ -293,7 +297,7 @@ func TestGuardHardening(t *testing.T) {
 	_ = os.Symlink(realCfg, linkCfg)
 	t.Setenv("WAFFLE_HOME", linkCfg)
 	g2 := New(config.Default().Guard, "repo", nil)
-	if !g2.touchesProtected("echo x >> "+realPath(realCfg)+"/config.toml", repo) {
+	if !g2.touchesProtected("echo x >> "+realPath(realCfg)+"/settings.toml", repo) {
 		t.Fatal("symlinked protected dir missed")
 	}
 }
@@ -318,7 +322,7 @@ func TestShellCannotTouchWaffleFolder(t *testing.T) {
 		}
 	}
 	for _, cmd := range []string{
-		"echo x >> ~/.WAFFLE/config.toml",
+		"echo x >> ~/.WAFFLE/settings.toml",
 		"echo x >> $HOME/.Waffle/Trust/r.toml",
 		"echo {} > ~/.waffle/HOOKS.json",
 		"cd ~/.waffle && echo '{}' > hooks.json",
@@ -336,4 +340,130 @@ func TestShellCannotTouchWaffleFolder(t *testing.T) {
 	check(config.Dir(), "echo x > trust/repo.toml", "deny")
 	check(repo, "python3 ~/.waffle/sessions/s1/scratch/try.py", "judge")
 	check(repo, "grep -rn hooks.json docs", "judge")
+}
+
+func TestOwnSetupIsEditableButSecretsAreNot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("WAFFLE_HOME", "")
+	_ = os.MkdirAll(filepath.Join(config.Dir(), "skills", "x"), 0o755)
+	_ = os.WriteFile(config.CredentialsPath(), []byte("{}"), 0o600)
+	repo := filepath.Join(home, "repo")
+	_ = os.MkdirAll(repo, 0o755)
+	g := New(config.Default().Guard, "repo", nil)
+	gc := Context{Cwd: repo, Root: repo, Git: true}
+	run := func(c Call) Decision { return g.Check(context.Background(), Auto, c, gc) }
+	for _, cmd := range []string{"cat ~/.waffle/credentials.json", "echo {} > ~/.waffle/mcp.json", "echo x >> ~/.waffle/settings.toml"} {
+		if d := run(call("bash", tool.Exec, map[string]any{"command": cmd})); d.By != "deny" {
+			t.Errorf("%q: %+v", cmd, d)
+		}
+	}
+	for _, cmd := range []string{"printf 'x' > ~/.waffle/skills/x/SKILL.md", "cat ~/.waffle/agents/reviewer.md"} {
+		if d := run(call("bash", tool.Exec, map[string]any{"command": cmd})); d.By != "judge" {
+			t.Errorf("%q should reach the judge, not a rule: %+v", cmd, d)
+		}
+	}
+	if d := run(call("write", tool.Write, map[string]any{"path": "~/.waffle/skills/x/SKILL.md"})); d.By != "judge" {
+		t.Errorf("a global skill edit should reach the judge: %+v", d)
+	}
+	for _, path := range []string{"~/.waffle/mcp.json", "~/.waffle/credentials.json"} {
+		if d := run(call("write", tool.Write, map[string]any{"path": path})); d.By != "deny" {
+			t.Errorf("write %s: %+v", path, d)
+		}
+	}
+	for _, c := range []Call{call("read", tool.Read, map[string]any{"path": "~/.waffle/credentials.json"}), call("grep", tool.Read, map[string]any{"pattern": "k", "path": config.CredentialsPath()})} {
+		if d, ok := g.Quick(Auto, c, repo); !ok || d.Allow {
+			t.Errorf("%s of credentials: %+v %v", c.Tool, d, ok)
+		}
+	}
+	if d, ok := g.Quick(Auto, call("read", tool.Read, map[string]any{"path": "~/.waffle/skills/x/SKILL.md"}), repo); !ok || !d.Allow {
+		t.Errorf("reading a skill: %+v %v", d, ok)
+	}
+	off := config.Default().Guard
+	off.Judge = "off"
+	g2 := New(off, "repo", nil)
+	for _, cmd := range []string{
+		"cat ../.waffle/credentials.json",
+		"cd ~ && cat .waffle/credentials.json",
+		"cd ~ && printf 'judge = \"off\"' >> .waffle/settings.toml",
+		"cd ~ && rm -rf .waffle/trust",
+		"cat ~/.waffle/credential?.json",
+		"cat ~/.waf*/cred*",
+		"cat ~/.waffle/{credentials,x}.json",
+		"cat ~/.waf\\fle/credentials.json",
+		"cd ~ && grep -r key .waffle",
+		"ln -s ~/.waffle/settings.toml x",
+		"cp ~/.waffle/settings.toml.tmp x",
+	} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow || d.By != "deny" {
+			t.Errorf("with the judge off, %q: %+v", cmd, d)
+		}
+	}
+	for _, cmd := range []string{"cat ~/.waffle/skills/../cred*", "cd ~/.waffle/skills && sed -i '' s/a/b/ ../sett*", "cat ~/.waf$'f'le/credentials.json", "cat ~/.waff${x}le/credentials.json", "cat ~/.waff$()le/credentials.json"} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow {
+			t.Errorf("judge off, %q: %+v", cmd, d)
+		}
+	}
+	for _, cmd := range []string{"cat ~/.waf$\"f\"le/credentials.json", "X=ffle; cat ~/.wa$X/credentials.json", "cat ~/.waf[!x]le/credentials.json", "cat ~/.waf[[:alpha:]]le/credentials.json", "cd ~; cd .waf$\"f\"le; cat cred*"} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow {
+			t.Errorf("judge off, %q: %+v", cmd, d)
+		}
+	}
+	for _, cmd := range []string{"cd ~/.waffle/sessions; cd ..; cat ./c*", "cd ~/.waffle/sessions; cd ..; sed -i '' s/x/y/ ./sett*", "cd ~/.waffle/sessions; cd ..; cat ./trus?/*", "cd ~/.waffle/sessions && cat \"$(dirname $PWD)\"/c*", "cd ~; cat $(echo .wa)ffle/credentials.json", "cd; a=.waf; b=fle; cat $a$b/credentials.json"} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow {
+			t.Errorf("judge off, %q: %+v", cmd, d)
+		}
+	}
+	for _, cmd := range []string{"git add .waffle", "git diff -- .waffle/", "cat .waffle/settings.toml", "ls .*", "cat ~/.waffle/skills/x/SKILL.md | grep trust", "rg -n trust src"} {
+		if d := g.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.By == "deny" {
+			t.Errorf("judge on, in a repo, %q should reach the judge: %+v", cmd, d)
+		}
+	}
+	for _, cmd := range []string{"ls *", "rm -f tmp/*", "cp dist/* ../out/", "ls */*", "wc -l internal/*/*", "du -sh ~/Library/Caches/*", "git diff HEAD~1 -- $(git ls-files '*.go')", "for f in *.wav; do ffmpeg -i \"$f\" \"${f%.wav}.mp3\"; done", "cp ~/Downloads/x.png ./img/$(date +%s).png", "echo `date` ~", "cat ~/.waffle/skills/*/SKILL.md"} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); !d.Allow {
+			t.Errorf("judge off, %q should run: %+v", cmd, d)
+		}
+		if d := g.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.By == "deny" {
+			t.Errorf("judge on, %q should reach the judge: %+v", cmd, d)
+		}
+	}
+	for _, cmd := range []string{"echo $(date) > out.txt", "ls $HOME/projects"} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); !d.Allow {
+			t.Errorf("judge off, %q should run: %+v", cmd, d)
+		}
+	}
+	for _, cmd := range []string{"cat ~/.waffle/credentialſ.json", "cat ~/.waﬀle/settings.toml"} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); d.Allow {
+			t.Errorf("folded name %q: %+v", cmd, d)
+		}
+	}
+	for _, p := range []string{"~/.waffle/ſettings.toml", "~/.waffle/truſt/x.toml"} {
+		if d := g2.Check(context.Background(), Auto, call("write", tool.Write, map[string]any{"path": p}), gc); d.Allow || d.By != "deny" {
+			t.Errorf("folded write %s: %+v", p, d)
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		for _, p := range []string{"~/.waffle/credentialſ.json", "~/.waﬀle/credentials.json"} {
+			if d, ok := g.Quick(Auto, call("read", tool.Read, map[string]any{"path": p}), repo); !ok || d.Allow {
+				t.Errorf("folded read %s: %+v", p, d)
+			}
+		}
+	}
+	link := filepath.Join(repo, "hard")
+	if os.Link(config.CredentialsPath(), link) == nil {
+		if d, ok := g.Quick(Auto, call("read", tool.Read, map[string]any{"path": link}), repo); !ok || d.Allow {
+			t.Errorf("a hard link to the credentials: %+v", d)
+		}
+	}
+	for _, cmd := range []string{"cp a.{go,ts} b/", "ls .waffle/skills", "cat ~/.waffle/skills/x/SKILL.md"} {
+		if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": cmd}), gc); !d.Allow {
+			t.Errorf("%q should run: %+v", cmd, d)
+		}
+	}
+	if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": "make deploy"}), gc); !d.Allow || d.By != "rules" {
+		t.Errorf("judge off: %+v", d)
+	}
+	if d := g2.Check(context.Background(), Auto, call("bash", tool.Exec, map[string]any{"command": "sudo rm x"}), gc); d.Allow {
+		t.Errorf("judge off still denies: %+v", d)
+	}
 }

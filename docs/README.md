@@ -4,7 +4,7 @@ Waffle is a coding agent for the terminal. This folder explains how each part wo
 
 ## The words
 
-- A **model** thinks: a tier name (butter, caramel, maple) or a `provider/model` slug, served by an OpenAI-compatible endpoint.
+- A **model** thinks: an alias (`main`, `fast` or your own) or a `provider/model` slug, served over OpenAI Chat Completions or Anthropic Messages.
 - An **agent** is a model with **knowledge**, **memory** and **tools**. The main agent is Waffle; subagents are smaller copies sent off with one task.
 - **Knowledge** is what Waffle reads before it starts: instructions, skills and commands.
 - **Memory** is what Waffle learned in earlier sessions: notes and a journal.
@@ -23,7 +23,7 @@ cmd/waffle                 wires everything, parses flags, runs a client
 tui  greetings             the interactive client and its opening lines
 turn                       the engine: turns, the agent loop, subagents, compaction
 agent  knowledge  memory   who runs and what it knows (agent uses knowledge)
-guard  hook  mcp           what may run, and tools from outside
+guard  hook  mcp  auth     what may run, tools from outside, and logging in
 session  tool  client      the log, the built-in tools, the client contract
 model                      talking to model providers
 config  prompt             settings and every prompt text
@@ -46,22 +46,25 @@ Everything Waffle keeps is in `~/.waffle`, which `WAFFLE_HOME` moves; a reposito
 
 | Path | What |
 |---|---|
-| `~/.waffle/config.toml` | Settings ([config](config.md)) |
-| `~/.waffle/WAFFLE.md`, `skills/`, `agents/`, `commands/` | Global instructions, skills, agents and commands, first written from [home/](../home) ([knowledge](knowledge.md#the-default-setup)) |
+| `~/.waffle/settings.toml` | Settings ([config](config.md)) |
+| `~/.waffle/credentials.json` | Keys and OAuth tokens from `waffle login` ([config](config.md#keys-and-credentials)) |
+| `~/.waffle/mcp.json` | MCP servers in the standard format ([mcp](mcp.md)) |
+| `~/.waffle/WAFFLE.md` (or `AGENTS.md`), `SYSTEM.md`, `skills/`, `agents/`, `commands/` | Global instructions, an optional character, skills, agents and commands, all the user's own ([knowledge](knowledge.md#a-clean-slate)) |
 | `~/.waffle/hooks.json` | Hooks ([hooks](hooks.md)) |
 | `~/.waffle/sessions/<id>.jsonl` | A session log ([session](session.md)) |
 | `~/.waffle/sessions/<id>/` | Its scratchpad, file snapshots and background logs |
 | `~/.waffle/memory/` | Notes and journals ([memory](memory.md)) |
-| `~/.waffle/trust/<repo>.toml` | Calls the user allowed always ([guard](guard.md)) |
+| `~/.waffle/trust/<repo>-<hash>.toml` | Calls the user allowed always ([guard](guard.md)) |
 | `~/.waffle/history.jsonl` | Prompt history |
 | `~/.waffle/cache/models-<provider>.json` | Model facts, refreshed daily |
 | `<repo>/WAFFLE.md` (or `AGENTS.md`, `CLAUDE.md`) | The repo's instructions |
-| `<repo>/.waffle/` | The repo's guard rules (`config.toml`), skills, agents and commands |
+| `<repo>/.waffle/` | The repo's guard rules (`settings.toml`), skills, agents and commands |
+| `<repo>/.mcp.json` | The repo's MCP servers, each started after `/mcp enable` |
 | `<repo>/.waffle/active/`, `worktrees/` | Live sessions and worktrees, kept out of git ([sessions and worktrees](worktrees.md)) |
 
 ## The parts
 
-- [Model](model.md): tiers, providers, streaming, cost
+- [Model](model.md): aliases, providers, the two wires, facts, cost
 - [Session](session.md): the log, the tree, snapshots, rewind and fork
 - [Turn](turn.md): the engine, the loop, steering, subagents, compaction
 - [Tools](tools.md): the built-in tools and their environment

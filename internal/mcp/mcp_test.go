@@ -83,7 +83,7 @@ func check(t *testing.T, h *Hub) {
 
 func TestStdio(t *testing.T) {
 	self, _ := os.Executable()
-	h := Start(map[string]config.MCP{"fake": {Command: []string{self}, Env: map[string]string{"WAFFLE_FAKE_MCP": "1"}}}, t.TempDir())
+	h := Start(map[string]config.MCP{"fake": {Command: []string{self}, Env: map[string]string{"WAFFLE_FAKE_MCP": "1"}}}, t.TempDir(), nil)
 	defer h.Close()
 	check(t, h)
 }
@@ -112,7 +112,7 @@ func TestHTTP(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv("FAKE_KEY", "k")
-	h := Start(map[string]config.MCP{"fake": {URL: srv.URL, KeyEnv: "FAKE_KEY"}}, t.TempDir())
+	h := Start(map[string]config.MCP{"fake": {URL: srv.URL, KeyEnv: "FAKE_KEY"}}, t.TempDir(), nil)
 	defer h.Close()
 	check(t, h)
 }
@@ -122,7 +122,7 @@ func TestFilterAndFailure(t *testing.T) {
 	h := Start(map[string]config.MCP{
 		"fake":   {Command: []string{self}, Env: map[string]string{"WAFFLE_FAKE_MCP": "1"}, Tools: []string{"echo"}, Read: []string{"ec*"}},
 		"broken": {Command: []string{"/nonexistent/server"}},
-	}, t.TempDir())
+	}, t.TempDir(), nil)
 	defer h.Close()
 	tools, _ := h.Wait(context.Background())
 	if len(tools) != 1 || tools[0].Effect() != tool.Read {
@@ -160,7 +160,7 @@ func TestHTTPSessionExpires(t *testing.T) {
 		_, _ = w.Write(b)
 	}))
 	defer srv.Close()
-	h := Start(map[string]config.MCP{"fake": {URL: srv.URL}}, t.TempDir())
+	h := Start(map[string]config.MCP{"fake": {URL: srv.URL}}, t.TempDir(), nil)
 	defer h.Close()
 	check(t, h)
 	mu.Lock()
@@ -174,7 +174,7 @@ func TestHTTPSessionExpires(t *testing.T) {
 
 func TestStdioServerExitsWithChild(t *testing.T) {
 	start := time.Now()
-	h := Start(map[string]config.MCP{"gone": {Command: []string{"sh", "-c", "sleep 20 & exit 3"}}}, t.TempDir())
+	h := Start(map[string]config.MCP{"gone": {Command: []string{"sh", "-c", "sleep 20 & exit 3"}}}, t.TempDir(), nil)
 	defer h.Close()
 	_, _ = h.Wait(context.Background())
 	if took := time.Since(start); took > 5*time.Second {
@@ -223,7 +223,7 @@ func TestSSESpecialCasesAndCloseRace(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	h := Start(map[string]config.MCP{"s": {URL: srv.URL, Read: []string{"[bad"}}}, t.TempDir())
+	h := Start(map[string]config.MCP{"s": {URL: srv.URL, Read: []string{"[bad"}}}, t.TempDir(), nil)
 	defer h.Close()
 	if len(h.Warnings()) != 1 {
 		t.Fatalf("warnings %v", h.Warnings())
@@ -235,5 +235,61 @@ func TestSSESpecialCasesAndCloseRace(t *testing.T) {
 	res := tools[0].Run(context.Background(), nil, json.RawMessage("null"))
 	if res.IsError || !strings.Contains(res.Content, "doc: https://example.com") {
 		t.Fatalf("res %+v", res)
+	}
+}
+
+func TestOAuthTokenRefreshesAndLoginIsReported(t *testing.T) {
+	t.Setenv("WAFFLE_HOME", t.TempDir())
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			_ = r.ParseForm()
+			if r.Form.Get("refresh_token") != "r1" {
+				http.Error(w, `{"error":"invalid_grant"}`, 400)
+				return
+			}
+			_, _ = w.Write([]byte(`{"access_token":"good","refresh_token":"r2","expires_in":3600}`))
+			return
+		}
+		var req message
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if r.Header.Get("Authorization") != "Bearer good" {
+			http.Error(w, "expired", http.StatusUnauthorized)
+			return
+		}
+		if len(req.ID) == 0 {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": reply(req)})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+	url := srv.URL + "/mcp"
+	if err := config.StoreMCP("fake", map[string]any{"server": url, "access_token": "old", "refresh_token": "r1", "client_id": "c", "token_url": srv.URL + "/token"}); err != nil {
+		t.Fatal(err)
+	}
+	h := Start(map[string]config.MCP{"fake": {URL: url}, "other": {URL: srv.URL + "/other"}, "repo": {URL: url, Origin: "repo"}}, t.TempDir(), nil)
+	defer h.Close()
+	tools, err := h.Wait(context.Background())
+	if err != nil || len(tools) != 2 {
+		t.Fatalf("tools %v %v status %+v", tools, err, h.Status())
+	}
+	byName := map[string]Status{}
+	for _, st := range h.Status() {
+		byName[st.Name] = st
+	}
+	if st := byName["other"]; !st.NeedsLogin {
+		t.Fatalf("a server with no token should need a login: %+v", st)
+	}
+	if st := byName["repo"]; st.Off == "" || len(st.Tools) > 0 {
+		t.Fatalf("a repo server starts only once enabled: %+v", st)
+	}
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if !config.StoredMCP("fake", &tok) || tok.AccessToken != "good" {
+		t.Fatalf("refreshed token not stored: %+v", tok)
 	}
 }

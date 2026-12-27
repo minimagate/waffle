@@ -20,16 +20,25 @@ type Multiplier struct {
 }
 
 type Facts struct {
-	Context        int
-	Efforts        []string
-	Effort         string
-	Vision         bool
-	PriceIn        float64
-	PriceOut       float64
-	PriceCacheRead float64
-	Multipliers    []Multiplier
-	ReasoningField string
-	APIs           []string
+	Context         int
+	Efforts         []string
+	Effort          string
+	Vision          bool
+	PriceIn         float64
+	PriceOut        float64
+	PriceCacheRead  float64
+	PriceCacheWrite float64
+	Output          int
+	Multipliers     []Multiplier
+	ReasoningField  string
+	APIs            []string
+	Thinking        []string
+	Tiers           []PriceTier
+}
+
+type PriceTier struct {
+	Above                          int
+	In, Out, CacheRead, CacheWrite float64
 }
 
 func (f Facts) SpeaksChat() bool {
@@ -57,7 +66,14 @@ func (f Facts) Cost(u Usage, t time.Time) float64 {
 	if u.HasCost {
 		return u.Cost
 	}
-	fresh := u.In - u.CacheRead
+	above := 0
+	for _, t := range f.Tiers {
+		if u.In > t.Above && t.Above > above {
+			above = t.Above
+			f.PriceIn, f.PriceOut, f.PriceCacheRead, f.PriceCacheWrite = t.In, t.Out, t.CacheRead, t.CacheWrite
+		}
+	}
+	fresh := u.In - u.CacheRead - u.CacheWrite
 	if fresh < 0 {
 		fresh = 0
 	}
@@ -65,7 +81,11 @@ func (f Facts) Cost(u Usage, t time.Time) float64 {
 	if cachePrice == 0 {
 		cachePrice = f.PriceIn
 	}
-	c := float64(fresh)*f.PriceIn + float64(u.CacheRead)*cachePrice + float64(u.Out)*f.PriceOut
+	writePrice := f.PriceCacheWrite
+	if writePrice == 0 {
+		writePrice = f.PriceIn
+	}
+	c := float64(fresh)*f.PriceIn + float64(u.CacheRead)*cachePrice + float64(u.CacheWrite)*writePrice + float64(u.Out)*f.PriceOut
 	return c / 1e6 * f.Factor(t)
 }
 
@@ -78,9 +98,21 @@ type wireModel struct {
 		Reasoning struct {
 			Effort []string `json:"effort"`
 		} `json:"reasoning"`
+		Effort     map[string]json.RawMessage `json:"effort"`
+		ImageInput struct {
+			Supported bool `json:"supported"`
+		} `json:"image_input"`
+		Thinking struct {
+			Types map[string]struct {
+				Supported bool `json:"supported"`
+			} `json:"types"`
+		} `json:"thinking"`
 	} `json:"capabilities"`
-	Limit struct {
+	MaxInput  int `json:"max_input_tokens"`
+	MaxOutput int `json:"max_tokens"`
+	Limit     struct {
 		Context int `json:"context"`
+		Output  int `json:"output"`
 	} `json:"limit"`
 	Cost struct {
 		Text struct {
@@ -121,6 +153,7 @@ type wireModel struct {
 func (w wireModel) facts() Facts {
 	f := Facts{
 		Context:        w.Limit.Context,
+		Output:         w.Limit.Output,
 		Efforts:        w.Capabilities.Reasoning.Effort,
 		PriceIn:        w.Cost.Text.Input.Price,
 		PriceOut:       w.Cost.Text.Output.Price,
@@ -129,6 +162,28 @@ func (w wireModel) facts() Facts {
 	for _, m := range w.Modalities.Input {
 		if strings.HasPrefix(m, "image") {
 			f.Vision = true
+		}
+	}
+	if w.Capabilities.ImageInput.Supported {
+		f.Vision = true
+	}
+	if f.Context == 0 {
+		f.Context = w.MaxInput
+	}
+	if f.Output == 0 {
+		f.Output = w.MaxOutput
+	}
+	for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
+		var s struct {
+			Supported bool `json:"supported"`
+		}
+		if raw, ok := w.Capabilities.Effort[level]; ok && json.Unmarshal(raw, &s) == nil && s.Supported {
+			f.Efforts = append(f.Efforts, level)
+		}
+	}
+	for _, t := range []string{"adaptive", "enabled"} {
+		if w.Capabilities.Thinking.Types[t].Supported {
+			f.Thinking = append(f.Thinking, t)
 		}
 	}
 	for name := range w.API {
@@ -185,7 +240,11 @@ func defaultEffort(levels []string) string {
 	return levels[0]
 }
 
-func loadFacts(ctx context.Context, provider, baseURL, key, cacheDir string) (map[string]Facts, error) {
+func loadFacts(ctx context.Context, provider, baseURL string, auth map[string]string, cacheDir string) (map[string]Facts, error) {
+	query := ""
+	if _, ok := auth["x-api-key"]; ok {
+		query = "?limit=1000"
+	}
 	path := filepath.Join(cacheDir, "models-"+provider+".json")
 	var body []byte
 	if st, err := os.Stat(path); err == nil && time.Since(st.ModTime()) < 24*time.Hour && st.Size() > 0 {
@@ -197,11 +256,13 @@ func loadFacts(ctx context.Context, provider, baseURL, key, cacheDir string) (ma
 	if len(body) == 0 {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(baseURL, "/")+"/models", nil)
+		req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(baseURL, "/")+"/models"+query, nil)
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Authorization", "Bearer "+key)
+		for k, v := range auth {
+			req.Header.Set(k, v)
+		}
 		req.Header.Set("User-Agent", UserAgent())
 		stale := func(orig error) ([]byte, error) {
 			if s, rerr := os.ReadFile(path); rerr == nil && len(s) > 0 {

@@ -7,10 +7,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
@@ -86,6 +88,7 @@ type Guard struct {
 	judge     *Judge
 	Warnings  []string
 	protected []string
+	secret    []string
 	homes     []string
 }
 
@@ -104,16 +107,21 @@ func New(cfg config.Guard, repo string, judge *Judge) *Guard {
 		}
 		g.allow = append(g.allow, a)
 	}
-	g.trustPath = filepath.Join(config.Dir(), "trust", repo+".toml")
+	g.trustPath = config.TrustPath(repo)
 	g.trust = g.loadTrust()
-	for _, pr := range []string{config.Path(), config.HooksPath(), filepath.Join(config.Dir(), "trust")} {
+	for _, pr := range config.Protected() {
 		g.protected = withReal(g.protected, pr)
 	}
+	g.secret = withReal(nil, config.CredentialsPath())
 	g.homes = withReal(nil, config.Dir())
 	return g
 }
 
 func (g *Guard) TrustPath() string { return g.trustPath }
+
+func (g *Guard) Trusted(key string) bool { return g.trusted(key) }
+
+func (g *Guard) TrustKey(key string) error { return g.addTrust(key) }
 
 func (g *Guard) loadTrust() []string {
 	var tf trustFile
@@ -126,23 +134,25 @@ func (g *Guard) loadTrust() []string {
 func trustKey(call Call, cwd string) string {
 	switch {
 	case call.Tool == "bash":
-		return strings.TrimSpace(call.Command())
+		return "bash:" + strings.TrimSpace(call.Command())
 	case call.Tool == "web_fetch":
 		if u := call.URL(); u != "" {
 			return "web_fetch:" + u
 		}
 		return ""
 	case call.Effect == tool.Exec:
-		return call.Tool
+		return "tool:" + call.Tool
 	}
 	return call.Tool + ":" + resolvePath(cwd, call.Path())
 }
 
-func (g *Guard) AddTrust(call Call, cwd string) error {
+func (g *Guard) AddTrust(call Call, cwd string) error { return g.addTrust(trustKey(call, cwd)) }
+
+func (g *Guard) addTrust(key string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	merged := g.loadTrust()
-	for _, t := range append(g.trust, trustKey(call, cwd)) {
+	for _, t := range append(g.trust, key) {
 		if t != "" && !slices.Contains(merged, t) {
 			merged = append(merged, t)
 		}
@@ -191,13 +201,33 @@ func relInside(root, path string) (string, bool) {
 	}
 	root = realPath(root)
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		root, path = strings.ToLower(root), strings.ToLower(path)
+		root, path = foldName(root), foldName(path)
 	}
 	rel, err := filepath.Rel(root, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", false
 	}
 	return rel, true
+}
+
+var ligatures = map[rune]string{'ß': "ss", 'ẞ': "ss", 'ﬀ': "ff", 'ﬁ': "fi", 'ﬂ': "fl", 'ﬃ': "ffi", 'ﬄ': "ffl", 'ﬅ': "st", 'ﬆ': "st"}
+
+func foldName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if l, ok := ligatures[r]; ok {
+			b.WriteString(l)
+			continue
+		}
+		low := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			if f < low {
+				low = f
+			}
+		}
+		b.WriteRune(unicode.ToLower(low))
+	}
+	return b.String()
 }
 
 func inside(root, path string) bool {
@@ -256,8 +286,28 @@ func resolvePath(cwd, p string) string {
 	return realPath(p)
 }
 
-func (g *Guard) Quick(mode Mode, call Call) (Decision, bool) {
+func (g *Guard) readsSecret(call Call, cwd string) bool {
+	p := call.Path()
+	if p == "" {
+		return false
+	}
+	path := resolvePath(cwd, p)
+	st, statErr := os.Stat(path)
+	for _, s := range g.secret {
+		if inside(s, path) {
+			return true
+		}
+		if sst, err := os.Stat(s); statErr == nil && err == nil && os.SameFile(st, sst) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Guard) Quick(mode Mode, call Call, cwd string) (Decision, bool) {
 	switch {
+	case call.Effect == tool.Read && (call.Tool == "read" || call.Tool == "grep") && g.readsSecret(call, cwd):
+		return Decision{Allow: false, By: "deny", Reason: "waffle's credentials are the user's alone; the agent never reads them"}, true
 	case call.Effect == tool.Read && call.Tool != "web_fetch":
 		return Decision{Allow: true, By: "read"}, true
 	case call.Effect == tool.Agent && mode == Plan:
@@ -269,7 +319,7 @@ func (g *Guard) Quick(mode Mode, call Call) (Decision, bool) {
 }
 
 func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Decision {
-	if d, ok := g.Quick(mode, call); ok {
+	if d, ok := g.Quick(mode, call, gc.Cwd); ok {
 		return d
 	}
 	switch call.Effect {
@@ -306,13 +356,16 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 		if g.trusted(trustKey(call, gc.Cwd)) {
 			return Decision{Allow: true, By: "trust"}
 		}
+		if gc.Git && inside(gc.Root, path) && repoSetup(gc.Root, path) {
+			return g.judgeCall(ctx, call, gc, setupNote)
+		}
 		return g.judgeCall(ctx, call, gc, "")
 	case tool.Exec:
 		if call.Tool != "bash" {
 			if mode == Plan {
 				return g.judgeCall(ctx, call, gc, planNote)
 			}
-			if g.trusted(call.Tool) || g.matchTool(call.Tool) {
+			if g.trusted(trustKey(call, gc.Cwd)) || g.matchTool(call.Tool) {
 				return Decision{Allow: true, By: "trust"}
 			}
 			return g.judgeCall(ctx, call, gc, "")
@@ -338,12 +391,20 @@ func (g *Guard) Check(ctx context.Context, mode Mode, call Call, gc Context) Dec
 	return Decision{Allow: false, By: "deny", Reason: "unknown effect"}
 }
 
-func protectedInRepo(root, path string) bool {
+const setupNote = "this changes waffle's setup for the repository (a command, agent, skill, setting or MCP server), which runs with the user's authority later; allow it only when the user asked for this change"
+
+func repoSetup(root, path string) bool {
 	rel, _ := relInside(root, path)
 	parts := strings.Split(filepath.ToSlash(rel), "/")
-	if strings.EqualFold(parts[0], ".waffle") {
+	return strings.EqualFold(parts[0], ".waffle") || (len(parts) == 1 && strings.EqualFold(parts[0], ".mcp.json"))
+}
+
+func protectedInRepo(root, path string) bool {
+	if repoSetup(root, path) {
 		return true
 	}
+	rel, _ := relInside(root, path)
+	parts := strings.Split(filepath.ToSlash(rel), "/")
 	for _, p := range parts {
 		if strings.EqualFold(p, ".git") {
 			return true
@@ -402,9 +463,13 @@ func withReal(list []string, p string) []string {
 	return list
 }
 
+var changesDir = regexp.MustCompile(`(^|[;&|(\s])(cd|pushd)(\s|;|&|\||\)|$)`)
+
 func (g *Guard) touchesProtected(cmd, cwd string) bool {
-	cmd = normalizeCommand(cmd)
+	raw := foldName(cmd)
+	cmd = posixClass.ReplaceAllString(normalizeCommand(cmd), "?")
 	cwd = realPath(cwd)
+	moves := changesDir.MatchString(cmd)
 	var names []string
 	for _, pr := range g.protected {
 		name := strings.ToLower(filepath.Base(pr))
@@ -413,7 +478,10 @@ func (g *Guard) touchesProtected(cmd, cwd string) bool {
 			return true
 		}
 		parent := filepath.Dir(pr)
-		if cwd != "" && (inside(parent, cwd) || inside(cwd, parent)) && strings.Contains(cmd, name) {
+		if cwd != "" && (inside(parent, cwd) || inside(cwd, parent)) && partNamed(cmd, name, moves || foldName(cwd) == foldName(parent)) {
+			return true
+		}
+		if namesProtected(cmd, foldName(filepath.Base(parent)), []string{name}, false, moves || cwd != "" && (inside(parent, cwd) || inside(cwd, filepath.Dir(parent)))) {
 			return true
 		}
 	}
@@ -422,7 +490,29 @@ func (g *Guard) touchesProtected(cmd, cwd string) bool {
 			if namesFolder(cmd, form) {
 				return true
 			}
-			if strings.Contains(cmd, form) && slices.ContainsFunc(names, func(n string) bool { return strings.Contains(cmd, n) }) {
+			if strings.Contains(cmd, form) && slices.ContainsFunc(names, func(n string) bool { return partNamed(cmd, n, moves || strings.Contains(n, ".")) || namesAny(cmd, n) }) {
+				return true
+			}
+		}
+		up := filepath.Dir(h)
+		relative := moves || cwd != "" && (inside(h, cwd) || inside(cwd, up))
+		if namesProtected(cmd, foldName(filepath.Base(h)), names, true, relative) {
+			return true
+		}
+	}
+	return g.cfg.Off() && (substitutedHome(raw) || moves && strings.ContainsAny(strings.NewReplacer("${home}", "", "$home", "").Replace(raw), "$`"))
+}
+
+func partNamed(cmd, name string, bare bool) bool {
+	for _, w := range strings.FieldsFunc(cmd, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()<>=`:", r) }) {
+		if !strings.Contains(w, "/") {
+			if bare && (w == name || strings.HasPrefix(w, name+".")) {
+				return true
+			}
+			continue
+		}
+		for _, part := range strings.Split(w, "/") {
+			if part == name || strings.HasPrefix(part, name+".") {
 				return true
 			}
 		}
@@ -430,9 +520,103 @@ func (g *Guard) touchesProtected(cmd, cwd string) bool {
 	return false
 }
 
+func substitutedHome(cmd string) bool {
+	home, _ := os.UserHomeDir()
+	home = foldName(home)
+	for _, w := range strings.FieldsFunc(cmd, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()<>", r) }) {
+		if !strings.ContainsAny(strings.NewReplacer("${home}", "", "$home", "").Replace(w), "$`") {
+			continue
+		}
+		if strings.HasPrefix(w, "~") || strings.Contains(w, "~/") || strings.Contains(w, "$home") || strings.Contains(w, "${home}") || strings.Contains(w, ".waf") || home != "" && strings.Contains(w, home) {
+			return true
+		}
+	}
+	return false
+}
+
+func namesProtected(cmd, home string, names []string, bare, relative bool) bool {
+	var words []string
+	for _, w := range strings.FieldsFunc(cmd, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()<>=`:", r) }) {
+		words = append(words, w)
+		if strings.Contains(w, "..") {
+			words = append(words, filepath.Clean(w))
+		}
+	}
+	for _, word := range words {
+		if !relative && !strings.HasPrefix(word, "/") && !strings.HasPrefix(word, "~") && !strings.HasPrefix(word, "$") && !strings.Contains(word, "..") {
+			continue
+		}
+		parts := strings.Split(word, "/")
+		for i, part := range parts {
+			if !matchesName(part, home) {
+				continue
+			}
+			if i == len(parts)-1 || parts[i+1] == "" {
+				if bare {
+					return true
+				}
+				continue
+			}
+			if slices.ContainsFunc(names, func(n string) bool { return matchesName(parts[i+1], n) || strings.HasPrefix(parts[i+1], n) }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func namesAny(cmd, name string) bool {
+	for _, w := range strings.FieldsFunc(cmd, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()<>=`:", r) }) {
+		parts := strings.Split(w, "/")
+		for i, part := range parts {
+			if strings.ContainsAny(part, "*?[{") && (len(parts) == 1 || i > 0 && (parts[i-1] == "" || parts[i-1] == "." || parts[i-1] == ".." || strings.Contains(parts[i-1], "$"))) && matchesName(part, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var posixClass = regexp.MustCompile(`\[\[:[a-z]+:\]\]`)
+
+func globPattern(p string) string {
+	return strings.ReplaceAll(posixClass.ReplaceAllString(p, "?"), "[!", "[^")
+}
+
+func matchesName(part, name string) bool {
+	for _, p := range expandBraces(part, 0) {
+		if p == name {
+			return true
+		}
+		if strings.ContainsAny(p, "*?[") && (!strings.HasPrefix(name, ".") || strings.HasPrefix(p, ".")) {
+			if ok, _ := filepath.Match(globPattern(p), name); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func expandBraces(s string, depth int) []string {
+	open := strings.Index(s, "{")
+	if open < 0 || depth > 4 {
+		return []string{s}
+	}
+	end := strings.Index(s[open:], "}")
+	if end < 0 {
+		return []string{s}
+	}
+	end += open
+	var out []string
+	for _, alt := range strings.Split(s[open+1:end], ",") {
+		out = append(out, expandBraces(s[:open]+alt+s[end+1:], depth+1)...)
+	}
+	return out
+}
+
 func normalizeCommand(cmd string) string {
-	cmd = strings.ToLower(cmd)
-	cmd = strings.NewReplacer(`"`, "", `'`, "", "${home}", "$home").Replace(cmd)
+	cmd = foldName(cmd)
+	cmd = strings.NewReplacer(`"`, "", `'`, "", `\`, "", "${home}", "$home").Replace(cmd)
 	for {
 		next := strings.ReplaceAll(strings.ReplaceAll(cmd, "/./", "/"), "//", "/")
 		if next == cmd {
@@ -497,6 +681,9 @@ func (g *Guard) trusted(key string) bool {
 }
 
 func (g *Guard) judgeCall(ctx context.Context, call Call, gc Context, note string) Decision {
+	if g.cfg.Off() {
+		return Decision{Allow: true, By: "rules"}
+	}
 	if g.judge == nil {
 		return Decision{Allow: false, By: "judge", Reason: "no judge is configured, so calls outside the rules are blocked"}
 	}

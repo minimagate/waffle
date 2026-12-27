@@ -169,7 +169,7 @@ func TestRestoreUsageKeepsContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sess2.Close()
-	eng2, err := turn.Open(context.Background(), turn.Setup{Config: r.cfg, Repo: knowledge.DetectRepo(r.dir), Cwd: r.dir, Session: sess2, Tier: "caramel"})
+	eng2, err := turn.Open(context.Background(), turn.Setup{Config: r.cfg, Repo: knowledge.DetectRepo(r.dir), Cwd: r.dir, Session: sess2, Tier: "main"})
 	if err != nil {
 		t.Fatal(err)
 	}

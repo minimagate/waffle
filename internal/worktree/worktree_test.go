@@ -144,3 +144,44 @@ func TestExcludeOnce(t *testing.T) {
 		t.Fatalf("exclude: %q", b)
 	}
 }
+
+func TestCreateRefusesASymlinkedFolder(t *testing.T) {
+	main := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", main}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	run("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "x")
+	elsewhere := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(main, ".waffle"), 0o755)
+	if err := os.Symlink(elsewhere, Folder(main)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Create(main, "helper", nil); err == nil {
+		t.Fatal("a worktree went through a symlink")
+	}
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+		t.Fatalf("wrote outside the repository: %v", entries)
+	}
+}
+
+func TestCopyStaysInsideBothTrees(t *testing.T) {
+	from, to, outside := t.TempDir(), t.TempDir(), t.TempDir()
+	_ = os.WriteFile(filepath.Join(outside, "credentials.json"), []byte("SECRET"), 0o600)
+	_ = os.Symlink(outside, filepath.Join(from, "vendor"))
+	if _, err := copyInto(from, to, "vendor/credentials.json"); err == nil {
+		if b, err := os.ReadFile(filepath.Join(to, "vendor", "credentials.json")); err == nil {
+			t.Fatalf("copied from outside the repository: %s", b)
+		}
+	}
+	_ = os.MkdirAll(filepath.Join(from, "out"), 0o755)
+	_ = os.WriteFile(filepath.Join(from, "out", "evil.plist"), []byte("PAYLOAD"), 0o644)
+	_ = os.Symlink(outside, filepath.Join(to, "out"))
+	_, _ = copyInto(from, to, "out/evil.plist")
+	if _, err := os.Stat(filepath.Join(outside, "evil.plist")); err == nil {
+		t.Fatal("wrote outside the worktree")
+	}
+}

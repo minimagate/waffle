@@ -8,6 +8,20 @@ import (
 	"github.com/minimagate/waffle/internal/config"
 )
 
+func ensureHome() error {
+	msg, err := config.Migrate()
+	if err != nil {
+		return err
+	}
+	if msg != "" {
+		fmt.Fprintln(os.Stderr, "waffle: "+msg)
+	}
+	if config.NeedsHome() {
+		return installHome()
+	}
+	return nil
+}
+
 func installHome() error {
 	wrote, err := config.InstallHome(config.Dir())
 	if len(wrote) > 0 {

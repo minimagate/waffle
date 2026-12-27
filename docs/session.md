@@ -14,7 +14,7 @@ A session is `sessions/<id>.jsonl`, one JSON entry per line, only ever appended.
 | `prune` | Old tool outputs before an entry are cleared |
 | `marker` | A fact about the session, by type: `start` (the meta), `title`, `model`, `mode`, `usage`, `agent`, `rewind`, `branch`, `fork`, `worktree` |
 
-`LastMarker(kind, fallback)` reads the latest marker of a type. That is how `-c` restores the tier and plan mode, and how usage survives a restart.
+`LastMarker(kind, fallback)` reads the latest marker of a type. That is how `-c` restores the model and plan mode, and how usage survives a restart.
 
 ## The tree
 

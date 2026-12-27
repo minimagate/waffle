@@ -1,6 +1,6 @@
 # Memory
 
-`internal/memory` keeps what Waffle learned across sessions, as plain Markdown the user can edit.
+`internal/memory` keeps what Waffle learned across sessions, as plain Markdown the user can edit. `[memory] enabled = false` turns it all off: no notes in the context, no reflection, no `memory` or `recall` tools.
 
 ## The files
 
@@ -23,7 +23,7 @@ A file lock (`.lock`) keeps concurrent Waffles from losing each other's writes, 
 The agent does not spend turns keeping memory. When a session in which the user said something ends, or its context is summarized, `cmd/waffle` starts a detached `waffle -reflect <id>`:
 
 1. It also picks up to five earlier sessions in the same folder that ended between an hour and 30 days ago without being reflected at their current leaf.
-2. For each, the helper tier reads the conversation (what the user and agent said and the calls made, never tool output or `!` command output) with the current notes numbered.
+2. For each, the `fast` model reads the conversation (what the user and agent said and the calls made, never tool output or `!` command output) with the current notes numbered.
 3. It answers in JSON: a journal entry, and notes to add or drop by number, per scope.
 4. Waffle applies that and marks the session reflected at its current leaf. A session that is later continued is reflected again.
 

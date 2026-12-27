@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/minimagate/waffle/internal/client"
 	"github.com/minimagate/waffle/internal/config"
 	"github.com/minimagate/waffle/internal/guard"
@@ -28,15 +29,18 @@ func main() {
 }
 
 func run() int {
+	if code, err := subcommand(os.Args[1:]); err == nil {
+		return code
+	}
 	var (
 		prompt     = flag.String("p", "", "run one turn headless and print the answer")
 		resume     = flag.String("r", "", "resume a session by id, or \"last\"; alone, pick one")
 		cont       = flag.Bool("c", false, "continue the latest session in this directory")
-		tier       = flag.String("model", "", "tier or provider/model slug for the main agent")
+		tier       = flag.String("model", "", "model alias or provider/model for the main agent")
 		plan       = flag.Bool("plan", false, "start in plan mode")
 		verbose    = flag.Bool("v", false, "headless: print tool calls to stderr")
 		jsonOut    = flag.Bool("json", false, "headless: print every event as a JSON line, then a result line")
-		setup      = flag.String("setup", "", "set up and exit: \"defaults\" adds the default files missing from ~/.waffle, \"rex\" teaches Rex to show, resume and brief Waffle")
+		setup      = flag.String("setup", "", "set up and exit: \"defaults\" writes ~/.waffle/settings.toml if it is missing, \"rex\" teaches Rex to show, resume and brief Waffle")
 		version    = flag.Bool("version", false, "print the version")
 		upgrade    = flag.Bool("update", false, "replace this binary with the newest release and exit")
 		showPrompt = flag.Bool("print-prompt", false, "print the main agent's system prompt and exit")
@@ -60,11 +64,9 @@ func run() int {
 	if *setup != "" {
 		return setUp(*setup)
 	}
-	if config.NeedsHome() {
-		if err := installHome(); err != nil {
-			fmt.Fprintln(os.Stderr, "waffle:", err)
-			return 2
-		}
+	if err := ensureHome(); err != nil {
+		fmt.Fprintln(os.Stderr, "waffle:", err)
+		return 2
 	}
 	if *prompt == "" && flag.NArg() > 0 {
 		*prompt = strings.Join(flag.Args(), " ")
@@ -93,6 +95,16 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
 		return 2
 	}
+	if _, _, err := model.NewRegistry(cfg).Slug(config.MainModel); err != nil && *tier == "" && !headless && *resume == "" && !*cont && *check == "" && !*showPrompt && term.IsTerminal(os.Stdin.Fd()) {
+		say("Welcome to Waffle. It needs a model first: log in to a provider.")
+		if code := login(nil); code != 0 {
+			return code
+		}
+		if cfg, err = config.Load(repo.Checkout()); err != nil {
+			fmt.Fprintln(os.Stderr, "waffle:", err)
+			return 2
+		}
+	}
 	ctx := context.Background()
 	var sess *session.Session
 	switch {
@@ -108,7 +120,11 @@ func run() int {
 	default:
 		t := *tier
 		if t == "" {
-			t = config.DefaultTier
+			t = config.MainModel
+		}
+		if _, _, err := model.NewRegistry(cfg).Slug(t); err != nil {
+			fmt.Fprintln(os.Stderr, "waffle:", err)
+			return 2
 		}
 		sess, err = session.Create(config.Dir(), session.Meta{Cwd: cwd, Repo: repo.Name, Agent: "waffle", Tier: t})
 	}
@@ -120,15 +136,23 @@ func run() int {
 
 	startTier := *tier
 	if startTier == "" {
-		startTier = sess.LastMarker(session.MarkModel, sess.Meta.Tier)
+		startTier = config.LegacyAlias(sess.LastMarker(session.MarkModel, sess.Meta.Tier))
+		if _, _, err := model.NewRegistry(cfg).Slug(startTier); err != nil && startTier != "" {
+			fmt.Fprintf(os.Stderr, "waffle: warning: the session's model %q is not set up here (%v); using main\n", startTier, err)
+			startTier = ""
+		}
 	}
 	if startTier == "" {
-		startTier = config.DefaultTier
+		startTier = config.MainModel
 	}
 	eng, err := turn.Open(ctx, turn.Setup{
 		Config: cfg, Repo: repo, Cwd: cwd, Session: sess, Tier: startTier,
 		Headless: *prompt != "" || *check != "", MCP: !*showPrompt && *check == "", Live: !*showPrompt && *check == "",
-		Reflect: func(id string) { _ = memory.Spawn(id) },
+		Reflect: func(id string) {
+			if cfg.Memory.On() {
+				_ = memory.Spawn(id)
+			}
+		},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "waffle:", err)
@@ -160,9 +184,11 @@ func run() int {
 		for _, w := range warnings {
 			fmt.Fprintln(os.Stderr, "waffle: warning:", w)
 		}
-		text, _ := eng.Expand(*prompt)
-		in := client.Parse(text, cwd)
-		if in.Kind == client.Command && in.Command == "/waffle" {
+		in := client.Parse(*prompt, cwd)
+		if text, custom := eng.Expand(*prompt); custom {
+			in = client.Expanded(*prompt, text, cwd)
+		}
+		if in.Kind == client.Command && in.Command == "/init" {
 			var made []string
 			if in, made, err = eng.SetUpRepo(); err != nil {
 				fmt.Fprintln(os.Stderr, "waffle:", err)
@@ -184,7 +210,7 @@ func run() int {
 				"usage": map[string]any{"in": u.In, "out": u.Out, "cost": u.Cost},
 			})
 			eng.Close()
-			remember(eng.Memory(), sess)
+			remember(cfg, eng.Memory(), sess)
 			return code
 		}
 		code := client.Headless(eng, in, os.Stdout, os.Stderr, *verbose)
@@ -193,12 +219,12 @@ func run() int {
 			fmt.Fprintf(os.Stderr, "· session %s · ↑%d ↓%d · $%.4f\n", sess.ID, u.In, u.Out, u.Cost)
 		}
 		eng.Close()
-		remember(eng.Memory(), sess)
+		remember(cfg, eng.Memory(), sess)
 		return code
 	}
 	code, next := tui.Run(eng, tui.Options{Warnings: warnings, Version: model.Version, Cwd: cwd, Resumed: *resume != "" || *cont, Home: filepath.Clean(config.Dir()), Prefill: *prefill, Thinking: cfg.UI.ThinkingLines(), Recap: cfg.UI.RecapAfter(), Resume: resumeToken, Pick: pick})
 	eng.Close()
-	remember(eng.Memory(), sess)
+	remember(cfg, eng.Memory(), sess)
 	if next == nil {
 		return code
 	}
@@ -219,7 +245,10 @@ func run() int {
 	return 0
 }
 
-func remember(mem *memory.Memory, s *session.Session) {
+func remember(cfg config.Config, mem *memory.Memory, s *session.Session) {
+	if !cfg.Memory.On() {
+		return
+	}
 	for _, msg := range s.Messages() {
 		if msg.Role == model.User && msg.Said() != "" {
 			if !mem.Reflected(s.ID, s.Leaf()) {
@@ -250,13 +279,14 @@ func reflectSessions(id string) int {
 			f.Close()
 		}
 	}
-	m, err := model.NewRegistry(cfg).Resolve(ctx, config.HelperTier)
+	m, err := model.NewRegistry(cfg).Resolve(ctx, config.FastModel)
 	if err != nil {
 		logf("%s: %v", id, err)
 		return 1
 	}
 	complete := func(ctx context.Context, req model.Request) (model.Reply, error) {
 		req.Effort = m.LowEffort()
+		req.OneShot = true
 		return m.Complete(ctx, req)
 	}
 	code := 0

@@ -110,7 +110,7 @@ func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 			e.worktree = c.Root
 		}
 	}
-	e.tools = tool.NewSet(tool.Builtin(opt.Agents.Names()...)...)
+	e.tools = tool.NewSet(e.builtin()...)
 	var agents []string
 	for _, d := range opt.Agents.List() {
 		agents = append(agents, d.Name+": "+d.Description)
@@ -122,7 +122,10 @@ func newEngine(ctx context.Context, opt deps) (*Engine, error) {
 	start := opt.Hooks.Run(ctx, hook.Payload{Event: hook.SessionStart, Session: opt.Session.ID, Transcript: opt.Session.Path(), Cwd: opt.Cwd, Source: source})
 	e.warnings = append(e.warnings, start.Errors...)
 	st := knowledge.Setting{
-		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Memory: opt.Memory.Prompt(), Hooks: start.Context, Sessions: e.sessionsBrief(ctx),
+		Cwd: opt.Cwd, Scratch: e.scratch, Agents: agents, Hooks: start.Context, Sessions: e.sessionsBrief(ctx),
+	}
+	if opt.Config.Memory.On() {
+		st.Memory = opt.Memory.Prompt()
 	}
 	e.prompt, e.context = opt.Knowledge.MainPrompt(st), knowledge.SessionContext(st)
 	e.usage.ContextMax = e.threshold(m)
@@ -139,14 +142,42 @@ func (e *Engine) newEnv(s *session.Session) *tool.Env {
 	if e.env != nil {
 		env.Search = e.env.Search
 	} else {
-		key, _ := config.Key(e.opt.Config.Web.KeySource())
-		env.Search = tool.NewSearcher(key)
+		env.Search = tool.NewSearcher(e.opt.Config.Web.Search())
 	}
 	env.OnBgDone = e.backgroundDone
 	env.Jobs = e.jobs
 	env.Live = e.opt.Live
 	env.Worktrees = e.opt.Worktrees
 	return env
+}
+
+func (e *Engine) Aliases() [][2]string {
+	var out [][2]string
+	for _, a := range e.opt.Registry.Aliases() {
+		slug, _, _ := e.opt.Registry.Slug(a)
+		out = append(out, [2]string{a, slug})
+	}
+	return out
+}
+
+func (e *Engine) builtin() []tool.Tool {
+	cfg := e.opt.Config
+	coordinate := cfg.Sessions.On() && e.opt.Knowledge.Repo.MainCheckout() != ""
+	var out []tool.Tool
+	for _, t := range tool.Builtin(e.opt.Agents.Names()...) {
+		name := t.Name()
+		switch {
+		case cfg.ToolDisabled(name):
+		case (name == "skill_list" || name == "skill_load") && len(e.opt.Knowledge.Skills()) == 0:
+		case name == "agent" && len(e.opt.Agents.Names()) == 0:
+		case name == "web_search" && e.env.Search == nil:
+		case (name == "memory" || name == "recall") && !cfg.Memory.On():
+		case (name == "sessions" || name == "worktree") && !coordinate:
+		default:
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (e *Engine) Warnings() []string { return e.warnings }
@@ -190,6 +221,39 @@ func (e *Engine) SetMode(m guard.Mode) {
 	e.mode = m
 	e.mu.Unlock()
 	_, _ = e.opt.Session.Append(session.Marker, session.MarkerData{Type: session.MarkMode, Text: string(m)})
+}
+
+const (
+	planOn  = "<waffle>Plan mode is on: investigate with read-only tools and propose a plan. Edits and commands that change anything are blocked until the user switches to auto.</waffle>"
+	planOff = "<waffle>Plan mode is off: edits and commands run again.</waffle>"
+)
+
+func toldPlan(msgs []model.Message) bool {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != model.User {
+			continue
+		}
+		for j := len(msgs[i].Blocks) - 1; j >= 0; j-- {
+			switch msgs[i].Blocks[j].Text {
+			case planOn:
+				return true
+			case planOff:
+				return false
+			}
+		}
+	}
+	return false
+}
+
+func (e *Engine) modeNote() []model.Block {
+	plan := e.Mode() == guard.Plan
+	if plan == toldPlan(e.opt.Session.Messages()) {
+		return nil
+	}
+	if plan {
+		return []model.Block{{Type: model.Text, Text: planOn}}
+	}
+	return []model.Block{{Type: model.Text, Text: planOff}}
 }
 
 func (e *Engine) Running() bool {
@@ -384,6 +448,7 @@ func (e *Engine) run(ctx context.Context, in client.Input) (string, error) {
 	if len(blocks) == 0 && ctx.Err() != nil {
 		return client.EndCancelled, nil
 	}
+	blocks = append(blocks, e.modeNote()...)
 	msg := model.Message{Role: model.User, Blocks: blocks}
 	if _, err := e.opt.Session.AppendMessage(msg); err != nil {
 		return client.EndError, err

@@ -34,6 +34,7 @@ type Block struct {
 	MediaType string          `json:"media_type,omitempty"`
 	Data      string          `json:"data,omitempty"`
 	Path      string          `json:"path,omitempty"`
+	Signature string          `json:"signature,omitempty"`
 }
 
 type Message struct {
@@ -100,14 +101,16 @@ type Request struct {
 	MaxTokens   int
 	Temperature *float64
 	Session     string
+	OneShot     bool
 }
 
 type Usage struct {
-	In        int     `json:"in"`
-	Out       int     `json:"out"`
-	CacheRead int     `json:"cache_read"`
-	Cost      float64 `json:"cost"`
-	HasCost   bool    `json:"has_cost"`
+	In         int     `json:"in"`
+	Out        int     `json:"out"`
+	CacheRead  int     `json:"cache_read"`
+	CacheWrite int     `json:"cache_write,omitempty"`
+	Cost       float64 `json:"cost"`
+	HasCost    bool    `json:"has_cost"`
 }
 
 type CallDelta struct {
@@ -120,6 +123,9 @@ type CallDelta struct {
 type Delta struct {
 	Text      string
 	Reasoning string
+	Signature string
+	Redacted  string
+	Thought   bool
 	Call      *CallDelta
 	Usage     *Usage
 	Finish    string

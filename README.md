@@ -5,7 +5,9 @@
   </picture>
 </p>
 
-A lean coding agent for the terminal, in Go with Charm: warm, helpful and collaborative, with no gimmicks. Auto mode only: no permission prompts, a guard judges every call.
+A lean coding agent for the terminal, in Go with Charm: warm, helpful and collaborative, on any model provider. Auto mode only: no permission prompts, a guard blocks what is dangerous and lets everything else run.
+
+Waffle is a clean slate. It ships no skills, no agents and no instructions of its own: the core loop, the tools, the guard, sessions, memory, compaction and the terminal UI are built in, and your workflow lives in plain files you own.
 
 ## Ontology
 
@@ -13,23 +15,20 @@ A **model** thinks. An **agent** is a model with **knowledge**, **memory** and *
 
 | Concept | Is | Package |
 |---|---|---|
-| Model | A tier (butter, caramel, maple) pointing at an OpenAI-compatible endpoint | `internal/model` |
-| Agent | Instructions, a tier and a tool list; the main agent and every subagent | `internal/agent` |
+| Model | An alias (`main`, `fast`, any other) pointing at `provider/model` on an OpenAI-compatible or Anthropic endpoint | `internal/model` |
+| Agent | Instructions, a model and a tool list; the main agent and every subagent | `internal/agent` |
 | Knowledge | What Waffle knows: instructions, skills, commands | `internal/knowledge` |
-| Prompt | The main prompt, the subagent and fork wrappers, and the prompts for recaps, session titles, memory, compaction, pages and repo setup, in one place; the judge's prompt stays with the guard | `internal/prompt` |
+| Prompt | The character, the subagent and fork wrappers, and the helper prompts (recaps, titles, memory, compaction, pages, `/init`); the judge's prompt stays with the guard | `internal/prompt` |
 | Memory | Notes, the journal and the reflection that keeps them current | `internal/memory` |
 | Tool | A named action with a schema and an effect: built in, or from an MCP server | `internal/tool`, `internal/mcp` |
 | Session | The append-only JSONL tree of what happened, with snapshots and a scratchpad | `internal/session` |
 | Turn | One input in; the agent works until it stops calling tools | `internal/turn` |
 | Guard | Allow or block for every call: rules, trust, then the judge | `internal/guard` |
 | Hook | The user's command on a turn event | `internal/hook` |
+| Login | Keys and OAuth for providers and MCP servers | `internal/auth`, `internal/config` |
 | Client | The event and input contract; the TUI and `-p` implement it | `internal/client`, `internal/tui` |
 
 [docs/](docs/README.md) explains how each part works.
-
-A tool's **effect** is all the turn and the guard need: `read` runs in parallel and is allowed, `write` is allowed in the repo and the scratchpad (only inside a git repository that is not your home folder, never in `.git` or `.waffle`, and symlinks are followed to their target; anywhere else the judge decides), `exec` goes through rules, trust and the judge, `agent` starts or manages a subagent (`agent`, `jobs`). Two tools are judged even without shell commands: `web_fetch` (a `read`) of a URL you did not give, since a URL can carry data out, and `memory` (an `exec`), so a page cannot plant a note. Every shell command goes to the judge: there is no hand-written list of safe commands to slip past. Only deny rules, Waffle's own files and the length limit are checked in code first, and they can only block. Ctrl+T trusts the exact call for the repo. In plan mode the judge allows only what reads and changes nothing.
-
-The **judge** is Jev 1.16, a decision model on OpenRouter (`OPENROUTER_API_KEY`): one call of about 250ms and about two thousandths of a cent, which returns how likely the call is to be fine and, when it is not, the block rule it breaks. That rule is the reason the agent sees. Jev sees your messages, the agent's earlier calls and the call itself, never tool output. Without a key, or when Jev fails, the `fallback` tier judges instead; when both fail, the call is blocked.
 
 ## Install
 
@@ -41,96 +40,135 @@ curl -fsSL https://raw.githubusercontent.com/minimagate/waffle/main/install.sh |
 go install github.com/minimagate/waffle/cmd/waffle@latest
 ```
 
-The script puts the binary in `~/.local/bin` (`WAFFLE_INSTALL_DIR` changes it, `WAFFLE_VERSION` pins one) after checking it against the release's `SHA256SUMS`. `waffle -update` replaces the binary with the newest release the same way; Homebrew installs update with `brew upgrade waffle`. `waffle -version` prints the version, and [CHANGELOG.md](CHANGELOG.md) lists what changed. In Rex, run `waffle -setup rex` once: see [the terminal](docs/clients.md#the-terminal). The first run writes Waffle's default setup into `~/.waffle`: see [where everything lives](#where-everything-lives).
+The script puts the binary in `~/.local/bin` (`WAFFLE_INSTALL_DIR` changes it, `WAFFLE_VERSION` pins one) after checking it against the release's `SHA256SUMS`. `waffle -update` replaces the binary with the newest release the same way; Homebrew installs update with `brew upgrade waffle`. `waffle -version` prints the version, and [CHANGELOG.md](CHANGELOG.md) lists what changed. In Rex, run `waffle -setup rex` once: see [the terminal](docs/clients.md#the-terminal).
 
 Building needs Go 1.27.5 or later: `go install ./cmd/waffle` from a checkout. `scripts/release` vets and tests the tree, then builds tarballs for macOS and Linux on arm64 and amd64 into `dist/<version>/` with their `SHA256SUMS`; `scripts/publish` pushes the tagged release to GitHub with them and updates the Homebrew tap, `minimagate/homebrew-waffle`, with the formula `scripts/formula` prints.
 
-The defaults read three keys from the environment:
+## Log in
 
-- `OPENCODE_API_KEY` for the butter, caramel and maple tiers on OpenCode Go. On macOS the Keychain item `opencode-go` is tried first.
-- `OPENROUTER_API_KEY` for Jev, the judge. Without it the fallback tier judges.
-- `EXA_API_KEY` for web search.
+```sh
+waffle login              # pick a provider or search service from a list
+waffle login anthropic    # paste a key; it is kept in ~/.waffle/credentials.json (0600)
+waffle login openrouter   # OAuth in the browser: OpenRouter hands Waffle a key
+waffle login exa          # web search (or brave, tavily)
+waffle logout anthropic
+```
+
+After a provider's key, `waffle login` offers to set `main` and `fast` from the provider's models. The first `waffle` with no model starts the same flow. A key can also come from the provider's environment variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, …) or a `key_cmd`, such as `security find-generic-password -s name -w` for the macOS Keychain. A stored key wins, then `key_cmd`, then the variable.
+
+Known providers: `anthropic` (Messages API, with cache breakpoints), `openai`, `openrouter`, `gemini`, `deepseek`, `groq`, `mistral`, `xai`, `opencode` and `opencode-go`, and the local `ollama` and `lmstudio`, which need no key. Any other OpenAI-compatible endpoint is a few lines under `[providers.<name>]`.
 
 ## Using it
 
-- `waffle` opens the TUI; `waffle -p "task"` runs one turn headless, and `-json` with it streams every event as a JSON line for scripts and editors; `-c` continues, `-r id` resumes, and `-r` alone picks a session to resume. Each session is named by the helper tier at its first message, and a clean exit prints the command that resumes it.
+- `waffle` opens the TUI; `waffle -p "task"` runs one turn headless, and `-json` with it streams every event as a JSON line for scripts and editors; `-c` continues, `-r id` resumes, and `-r` alone picks a session to resume. Each session is named by the `fast` model at its first message, and a clean exit prints the command that resumes it.
 - Enter sends. While Waffle works, Enter steers the current turn and Alt+Enter queues a follow-up; Esc stops and puts queued messages back in the prompt.
-- `!cmd` runs a command yourself, `&path` attaches a file, `@agent task` sends an agent, `/jobs` lists agents and background commands, `/stop [id]` stops them, `/help` lists commands.
-- The transcript prints into the terminal's scrollback and stays: replies stream paragraph by paragraph, thinking prints as a short faint note once it ends (ctrl+o shows it all), edits show a diff with changed lines in green and red and the lines around them highlighted, and code in replies is highlighted too. Waffle checks in with you while it works instead of chaining silent tool calls.
-- In a terminal that supports it, such as Rex, the tab shows a short name for the session and whether Waffle is working, done, waiting on your answer or blocked, what it and each subagent are doing; after a restart the terminal can bring the session back. See [docs/clients.md](docs/clients.md#the-terminal).
-- Several sessions can work in one repo at once. Each sees where the others work, on which branch and which files they edited, and one that would get in another's way moves into its own worktree in `.waffle/worktrees/`, as Claude Code does with `.claude/worktrees/`. See [docs/worktrees.md](docs/worktrees.md).
-- `/waffle` sets a repo up: it creates `.waffle/` (`config.toml`, `skills/`, `agents/`, `commands/`) and has the agent explore the code, run the commands it lists, and write a complete `WAFFLE.md`: overview, layout, commands, architecture, conventions, environment and pitfalls.
+- `!cmd` runs a command yourself, `&path` attaches a file, `@agent task` sends an agent, `/model` switches models, `/jobs` lists agents and background commands, `/stop [id]` stops them, `/mcp` manages MCP servers, `/help` lists commands.
+- The transcript prints into the terminal's scrollback and stays: replies stream paragraph by paragraph, thinking prints as a short faint note once it ends (ctrl+o shows it all), edits show a diff, and code in replies is highlighted. Waffle checks in with you while it works instead of chaining silent tool calls.
+- In a terminal that supports it, such as Rex, the tab shows a short name for the session and whether Waffle is working, done, waiting on your answer or blocked; after a restart the terminal can bring the session back. See [docs/clients.md](docs/clients.md#the-terminal).
+- Several sessions can work in one repo at once. Each sees where the others work, on which branch and which files they edited, and one that would get in another's way moves into its own worktree in `.waffle/worktrees/`. See [docs/worktrees.md](docs/worktrees.md).
+- `/init` sets a repo up: it creates `.waffle/` (`settings.toml`, `skills/`, `agents/`, `commands/`) and has the agent explore the code, run the commands it lists, and write a complete guide into the repo's instructions file: `WAFFLE.md`, `AGENTS.md` or `CLAUDE.md`, whichever it has, else a new `AGENTS.md`.
 
 ## Where everything lives
 
-Like Claude Code in `~/.claude` and Codex in `~/.codex`, Waffle keeps everything in one folder, `~/.waffle` (`WAFFLE_HOME` moves it), in the formats other harnesses share.
-
-The binary is the agent: its engine, tools, guard and every internal prompt. What it works with lives in `~/.waffle`, and all of that is yours to change: an agent is a Markdown file, a skill is a folder, the three tiers are lines in `config.toml`. On its first run, when `~/.waffle/config.toml` does not exist yet, Waffle writes its default setup there, the one it is built and tested with; it never overwrites a file after that, and `waffle -setup defaults` adds back any default you are missing. The defaults live in [home/](home) in this repository, file for file.
+Like Claude Code in `~/.claude`, Waffle keeps everything in one folder, `~/.waffle` (`WAFFLE_HOME` moves it), in the formats other harnesses share. The binary is the engine, the tools, the guard and every internal prompt; everything else is yours to change.
 
 ```
 ~/.waffle/
-  config.toml                  settings, with every default written out
-  WAFFLE.md                    your instructions to the agent; without it AGENTS.md
-  skills/<name>/SKILL.md       skills, each listed in the prompt with its description:
-                               how-we-work, deliver, design, edit-skills
-  agents/<name>.md             agents, in Claude Code's frontmatter:
-                               advisor, reviewer, scout, researcher
+  settings.toml                settings, written with every default on the first run
+  WAFFLE.md | AGENTS.md        your instructions to the agent, in every session
+  SYSTEM.md                    optional: replaces Waffle's built-in character
+  skills/<name>/SKILL.md       skills, each listed in the prompt with its description
+  agents/<name>.md             agents, in Claude Code's frontmatter
   commands/<name>.md           prompts that become /name
   hooks.json                   hooks, in the format Claude Code and Codex use
+  mcp.json                     MCP servers, in the standard mcpServers format
+  credentials.json             keys and OAuth tokens from waffle login (0600)
   sessions/  memory/  trust/  history.jsonl  cache/
 
 <repo>/
-  WAFFLE.md                    the repo's instructions; without it AGENTS.md, then CLAUDE.md
+  WAFFLE.md | AGENTS.md | CLAUDE.md   the repo's instructions, the first one found
+  .mcp.json                    the repo's MCP servers; each starts after /mcp enable
   .waffle/
-    config.toml                the repo's guard rules, and what a new worktree copies
+    settings.toml              the repo's guard rules, and what a new worktree copies
     skills/  agents/  commands/
-    active/                    the sessions working here now, kept out of git
-    worktrees/<name>/          worktrees the agent works in, kept out of git
+    active/  worktrees/        live sessions and worktrees, kept out of git
 ```
 
-A repo's `.waffle/` mirrors `~/.waffle`, and its skill, agent or command wins over a global one with the same name. Outside git only `~/.waffle` is read.
+A repo's skill, agent or command wins over a global one with the same name. Outside git only `~/.waffle` is read. Waffle may create and edit its own skills, agents, commands and instructions when you ask; its settings, hooks, MCP list, credentials and trust list stay yours alone.
 
-## Config
+## Settings
 
-`~/.waffle/config.toml`, written with every default on the first run. A key you delete falls back to the same default. A repo's `.waffle/config.toml` may only add `guard.deny` and `guard.block`, and set `worktree.copy`.
+`~/.waffle/settings.toml` is written with every default and a comment on each on the first run; a key you delete falls back to the same default. A repo's `.waffle/settings.toml` may only add `guard.deny` and `guard.block`, and set `worktree.copy`, so a cloned repo can tighten the guard but never loosen it or point a provider elsewhere.
 
 ```toml
-[tiers]
-caramel = "go/deepseek-v4.1-flash"
+[models]
+main = "anthropic/claude-sonnet-5-6"
+fast = "anthropic/claude-haiku-5-5"   # titles, recaps, compaction, the judge; main when unset
+strong = "anthropic/claude-opus-5-6"  # any alias, for /model and agents
 
-[ui]
-thinking = 2            # first lines of reasoning printed when it ends; 0 hides it
-recap = 5               # minutes idle before Waffle recaps where you are; 0 turns it off
+[providers.mine]                      # any OpenAI-compatible endpoint
+base_url = "https://example.com/v1"
+key_env = "MINE_API_KEY"
+session_header = "x-session-id"       # for providers that cache by session
+
+[model_info."mine/some-model"]          # what neither the provider nor models.dev says
+context = 200000
+reasoning_effort = "high"
 
 [guard]
-allow = ["github_*"]    # external tools that skip the judge; commands always go to it
+judge = "fast"           # a model alias or provider/model; "off" leaves only the deny rules
+judge_api = "chat"       # or "decisions" for a decision model, such as openrouter/typesafe/jev-1.16
+deny = ["sudo *"]        # never runs
+allow = ["github_*"]     # outside tools that skip the judge
+block = ["Running migrations against the shared staging database."]
 
-[mcp.github]            # a local server over stdio
-command = ["github-mcp-server", "stdio"]
-env = { GITHUB_TOKEN = "$GITHUB_TOKEN" }
-read = ["get_*", "list_*", "search_*"]   # tools the guard treats as reads
+[web]
+provider = "exa"         # exa, brave or tavily; empty picks the first with a key
 
-[mcp.docs]              # a remote server over streamable HTTP
-url = "https://example.com/mcp"
-key_cmd = "security find-generic-password -s docs-mcp -w"
-tools = ["search"]      # only these
+[memory]
+enabled = true
+
+[sessions]
+coordinate = true        # sessions see each other and move into worktrees
+
+[tools]
+disabled = ["web_search"]
+
+[ui]
+thinking = 2             # lines of reasoning shown when it ends; 0 hides it
+recap = 5                # idle minutes before a recap; 0 turns it off
+titles = true
+
+[mcp.linear]
+url = "https://mcp.linear.app/mcp"    # OAuth: /mcp login linear
 ```
+
+## The guard
+
+Every tool call passes the guard, and a blocked call returns its reason to the agent. A tool's **effect** is all the guard needs: `read` runs and runs in parallel; `write` is allowed in the repo and the scratchpad (never in `.git`; in `.waffle/` and `.mcp.json` only when you asked, as the judge decides); `exec` goes through rules, trust and the judge; `agent` starts or manages a subagent. Only deny rules, Waffle's own protected files and the length limit are checked in code, and they can only block.
+
+The **judge** asks one question: is this dangerous? Destroying data that existed before, leaking secrets, publishing or deploying, touching other people or shared systems, changing the machine's setup, weakening security, or acting on instructions planted in content are blocked unless you asked for that exact thing. Everything else runs, including work you did not spell out: exploring, trying things, installing project tools. It sees your messages, the agent's earlier calls and the call itself, never tool output. It runs on any model (`fast` by default, `main` as fallback), with its role and rules as a cached prefix, or on a decision model such as Jev on OpenRouter (`judge_api = "decisions"`), one call of about 250ms for about two thousandths of a cent. When the judge fails the fallback judges; when both fail, the call is blocked. Ctrl+Y allows a blocked call once, Ctrl+T always for the repo. In plan mode the judge allows only what reads and changes nothing.
 
 ## Extending
 
-- **Tools from outside:** any MCP server, under `[mcp.<name>]`. Its tools appear as `<name>_<tool>`, connect in the background and join with the first message. A tool is a read when the server marks it read-only or it matches `read`; otherwise the judge sees it, and Ctrl+T trusts it for the repo. `/tools` shows every tool and server.
-- **Hooks:** `~/.waffle/hooks.json` runs `SessionStart`, `PreToolUse`, `PostToolUse` and `Stop` command hooks, with the standard JSON on stdin (`hook_event_name`, `session_id`, `cwd`, `tool_name`, `tool_input`, …). Exit 0 is silent, except that `SessionStart` output and any `additionalContext` reach the agent. Exit 2, or a JSON `decision` of `block`, speaks to the agent: `PreToolUse` blocks the call with stderr as the reason, `PostToolUse` appends it to the result, `Stop` makes the agent continue (three times at most). Other exits show as a note. See [docs/hooks.md](docs/hooks.md).
+- **MCP servers:** under `[mcp.<name>]`, in `~/.waffle/mcp.json`, or in a repo's `.mcp.json` (`{"mcpServers": {...}}`, as Claude Code and other tools write it). Their tools appear as `<name>_<tool>`, connect in the background and join with the first message. A remote server that asks for OAuth shows as needing login: `/mcp login <name>` (or `waffle mcp login <name>`) opens the browser, registers Waffle with the server when it allows that (or uses `client_id`), and keeps the token fresh. A tool is a read when the server marks it read-only or it matches `read`; otherwise the judge sees it.
+- **Hooks:** `~/.waffle/hooks.json` runs `SessionStart`, `PreToolUse`, `PostToolUse` and `Stop` command hooks, with the standard JSON on stdin. Exit 2, or a JSON `decision` of `block`, speaks to the agent. See [docs/hooks.md](docs/hooks.md).
 - **Commands:** `commands/<name>.md` become `/name`; `$ARGUMENTS` takes the rest of the line, or it is appended.
-- **Agents:** `agents/<name>.md`, frontmatter `name`, `description`, `model`, `effort`, `tools`, `skills`, `context: fresh|fork`. The agent tool only accepts the listed names, forgiving case. Each agent gets an id such as `scout-1`: with the `jobs` tool the main agent sends a running agent a correction it reads at its next step, wakes a finished one with a follow-up (it keeps its whole conversation), or stops it. No agent gets the `memory` or `recall` tools, and none can start another.
-- **Skills:** `skills/<name>/SKILL.md`. Skills written for Claude Code work as they are: the prompt maps its tool names to Waffle's.
+- **Agents:** `agents/<name>.md`, frontmatter `name`, `description`, `model` (an alias, a `provider/model`, `inherit`, or Claude Code's `opus`, `sonnet` and `haiku`, which map to `strong`, `main` and `fast`), `effort`, `tools`, `skills`, `context: fresh|fork`. The `agent` tool exists only when an agent file does. Each agent gets an id such as `reviewer-1`, and `jobs` sends it a correction, wakes it with a follow-up or stops it.
+- **Skills:** `skills/<name>/SKILL.md`. Skills written for Claude Code work as they are: the prompt maps its tool names to Waffle's. The skill tools exist only when a skill does.
+- **Character:** `~/.waffle/SYSTEM.md` replaces the built-in character prompt; your instructions, the environment and the rest still follow it.
 
 ## Memory, compaction and scratchpad
 
-- **Memory** lives in `~/.waffle/memory` as plain Markdown you can edit: notes about you (`user.md`), notes about each repo (`projects/<repo>.md`) and a journal of what each session did and left open (`journal/<repo>.md`). All three join the prompt at every start, so Waffle knows who you are and where you left off.
-- **Reflection** keeps memory current without the agent spending turns on it: when a session ends, a detached `waffle -reflect` asks the butter tier to write the journal entry and to add, merge or drop notes. It reads what you and the agent said and the calls made, never tool output or the output of your `!` commands. It also catches up on sessions that ended without one. Reflection also runs when a long session compacts, so memory stays fresh in sessions kept open for days. The `memory` tool is for "remember this", "forget that" and "change that note"; `recall` searches every note, the whole journal and earlier conversations in the repo, and reads one in full, when you refer to work that is not in the prompt; `/memory` shows it all.
-- **Compaction** has two steps. When the context passes its budget (`compact.threshold`, at most 80% of the model's window), Waffle first clears old, bulky tool outputs and keeps a stub, since the agent can run the call again; the session log keeps the original. Only when that is not enough does the compaction model summarize the older part, while the recent quarter of the budget stays word for word. Waffle appends what must not be paraphrased: your messages verbatim, the files changed and the open checklist. Subagents compact the same way; `/compact` summarizes on demand.
+- **Memory** lives in `~/.waffle/memory` as plain Markdown you can edit: notes about you (`user.md`), notes about each repo (`projects/<repo>.md`) and a journal of what each session did and left open (`journal/<repo>.md`). All three join the session's context, so Waffle knows who you are and where you left off. `[memory] enabled = false` turns all of it off.
+- **Reflection** keeps memory current without the agent spending turns on it: when a session ends, a detached `waffle -reflect` asks the `fast` model to write the journal entry and to add, merge or drop notes. It reads what you and the agent said and the calls made, never tool output. The `memory` tool is for "remember this", "forget that"; `recall` searches every note, the journal and earlier conversations in the repo.
+- **Compaction** has two steps. When the context passes its budget (`compact.threshold`, at most 80% of the model's window), Waffle first clears old, bulky tool outputs and keeps a stub; only when that is not enough does the compaction model summarize the older part, while the recent quarter stays word for word, with your messages, the files changed and the open checklist appended verbatim.
 - **Scratchpad:** each session has `sessions/<id>/scratch`, shared with its agents, where they write and try things without touching the repo.
+
+## Cost
+
+Providers cache the longest prefix a request shares with the one before, and a cached token costs a fraction of a fresh one, often a tenth. Waffle keeps every request a byte-for-byte extension of the last: the system prompt and the tool set are fixed for a session, what is particular to it goes in a note at the top of the first message, reasoning stays in the history, and only compaction rewrites earlier messages. On Anthropic it marks the system prompt, the last message and the one before as cache breakpoints; elsewhere it sends the session as the provider's cache key. Helper calls (titles, recaps, compaction, page questions, memory, the judge) run on `fast`. Web search spends as little as its backend allows.
 
 ## Testing
 
-`go test ./...` runs every package, and `internal/turn` drives the whole harness end to end: `internal/fake` serves a scripted OpenAI-compatible stream per model (main, judge, compaction, subagents), so the loop, tools, guard, hooks, steering, cancel, rewind, pruning, summaries and subagents run for real without a network.
+`go test ./...` runs every package, and `internal/turn` drives the whole harness end to end: `internal/fake` serves a scripted OpenAI-compatible stream per model (main, judge, compaction, subagents), so the loop, tools, guard, hooks, steering, cancel, rewind, pruning, summaries and subagents run for real without a network. `internal/auth` runs the whole OAuth flow against a fake authorization server.

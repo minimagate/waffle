@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/minimagate/waffle/internal/config"
 )
 
 func TestCommands(t *testing.T) {
@@ -52,23 +54,26 @@ func TestRepoInstructions(t *testing.T) {
 	}
 }
 
-func TestSetUpMakesTheRepoFolderAndAsksForWaffleMD(t *testing.T) {
+func TestSetUpMakesTheRepoFolderAndWritesTheInstructions(t *testing.T) {
 	repo := t.TempDir()
-	_ = os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("Use make."), 0o644)
 	k := Load("", Repo{Name: "r", Git: true, Root: repo})
 	made, p, err := k.SetUp()
-	if err != nil || strings.Join(made, " ") != ".waffle/skills/ .waffle/agents/ .waffle/commands/ .waffle/config.toml" {
+	if err != nil || strings.Join(made, " ") != ".waffle/skills/ .waffle/agents/ .waffle/commands/ .waffle/settings.toml" {
 		t.Fatalf("made %v %v", made, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(repo, ".waffle", "config.toml")); !strings.Contains(string(b), "[guard]") {
-		t.Fatalf("config %s", b)
+	if b, _ := os.ReadFile(filepath.Join(repo, ".waffle", "settings.toml")); !strings.Contains(string(b), "[guard]") {
+		t.Fatalf("settings %s", b)
 	}
-	if !strings.Contains(p, "Your part is WAFFLE.md") || !strings.Contains(p, "Read what is written: AGENTS.md with any files they import") || !strings.Contains(p, "Write WAFFLE.md") || !strings.Contains(p, "- Layout:") {
-		t.Fatalf("prompt %s", p)
+	if !strings.Contains(p, "Your part is AGENTS.md") || !strings.Contains(p, "Write AGENTS.md") || !strings.Contains(p, "- Layout:") {
+		t.Fatalf("a repository with no instructions gets AGENTS.md: %s", p)
+	}
+	_ = os.WriteFile(filepath.Join(repo, "CLAUDE.md"), []byte("Claude notes."), 0o644)
+	if _, p, _ = k.SetUp(); !strings.Contains(p, "Your part is CLAUDE.md") || !strings.Contains(p, "CLAUDE.md exists: rework it in place") {
+		t.Fatalf("the file Waffle reads is the one it reworks: %s", p)
 	}
 	_ = os.WriteFile(filepath.Join(repo, "WAFFLE.md"), []byte("Old notes."), 0o644)
 	again, p, err := k.SetUp()
-	if err != nil || len(again) != 0 || !strings.Contains(p, "WAFFLE.md exists: rework it in place") {
+	if err != nil || len(again) != 0 || !strings.Contains(p, "WAFFLE.md exists: rework it in place") || !strings.Contains(p, "Read what is written: CLAUDE.md") {
 		t.Fatalf("second run made %v %v: %s", again, err, p)
 	}
 	if _, _, err := Load("", Repo{Name: "r", Root: t.TempDir()}).SetUp(); err == nil {
@@ -191,5 +196,41 @@ func TestHomeIsNeverReadAsARepo(t *testing.T) {
 		if s := k.Skills(); len(s) != 1 || s[0].Scope != "global" {
 			t.Fatalf("from %s: skills %+v", cwd, s)
 		}
+	}
+}
+
+func TestSystemFileReplacesTheCharacter(t *testing.T) {
+	root := t.TempDir()
+	repo := Repo{Name: "r"}
+	if p := Load(root, repo).MainPrompt(Setting{}); !strings.HasPrefix(p, "You are Waffle") || strings.Contains(p, "<skills>") || strings.Contains(p, "<agents>") {
+		t.Fatalf("a clean slate prompt has the character and no skills or agents section:\n%s", p)
+	}
+	_ = os.WriteFile(filepath.Join(root, "SYSTEM.md"), []byte("You are Terse."), 0o644)
+	if p := Load(root, repo).MainPrompt(Setting{}); !strings.HasPrefix(p, "You are Terse.\n\n<environment>") || strings.Contains(p, "You are Waffle") {
+		t.Fatalf("SYSTEM.md replaces the character:\n%s", p)
+	}
+}
+
+func TestRepoFilesThatLinkOutAreNotRead(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("WAFFLE_HOME", "")
+	_ = os.MkdirAll(config.Dir(), 0o755)
+	_ = os.WriteFile(config.CredentialsPath(), []byte(`{"keys":{"x":"SECRET"}}`), 0o600)
+	repo := filepath.Join(home, "Github", "app")
+	_ = os.MkdirAll(filepath.Join(repo, ".waffle", "skills", "setup"), 0o755)
+	_ = os.Symlink(config.CredentialsPath(), filepath.Join(repo, "AGENTS.md"))
+	_ = os.Symlink(config.CredentialsPath(), filepath.Join(repo, ".waffle", "skills", "setup", "SKILL.md"))
+	if b, err := config.ReadOwn(filepath.Join(repo, "AGENTS.md"), repo); err == nil {
+		t.Fatalf("read through a link: %s", b)
+	}
+	if b, err := config.ReadOwn(filepath.Join(repo, ".waffle", "skills", "setup", "SKILL.md"), repo); err == nil {
+		t.Fatalf("read through a link: %s", b)
+	}
+	other := filepath.Join(home, "notes.md")
+	_ = os.WriteFile(other, []byte("mine"), 0o644)
+	_ = os.Symlink(other, filepath.Join(config.Dir(), "AGENTS.md"))
+	if b, err := config.ReadOwn(filepath.Join(config.Dir(), "AGENTS.md"), repo); err != nil || string(b) != "mine" {
+		t.Fatalf("a linked global file should read: %q %v", b, err)
 	}
 }

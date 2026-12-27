@@ -26,7 +26,7 @@ type WebSearchTool struct{}
 func (WebSearchTool) Name() string   { return "web_search" }
 func (WebSearchTool) Effect() Effect { return Read }
 func (WebSearchTool) Description() string {
-	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Put what you want to find in query as a sentence; for another angle, make another search. Narrow with domains, exclude_domains and after. fresh reads pages fetched within a day, for news, prices and releases, at almost twice the price. deep costs three times a plain search: set it on one or two searches at most, the ones that matter, and only when the user asks for deep research or plain searches on a hard topic came back thin. Make independent searches together in one reply, and cite the URLs you use."
+	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Put what you want to find in query as a sentence; for another angle, make another search. Narrow with domains, exclude_domains and after. fresh reads pages fetched within a day, for news, prices and releases, at almost twice the price. deep costs two to three times a plain search: set it on one or two searches at most, the ones that matter, and only when the user asks for deep research or plain searches on a hard topic came back thin. Make independent searches together in one reply, and cite the URLs you use."
 }
 func (WebSearchTool) Schema() json.RawMessage {
 	return schema(`"query":{"type":"string","description":"What you want to find, as a natural-language sentence"},`+
@@ -34,7 +34,7 @@ func (WebSearchTool) Schema() json.RawMessage {
 		`"exclude_domains":{"type":"array","items":{"type":"string"}},`+
 		`"after":{"type":"string","description":"Only pages published on or after this date, YYYY-MM-DD"},`+
 		`"fresh":{"type":"boolean","description":"Pages fetched within a day instead of cached copies; slower and dearer"},`+
-		`"deep":{"type":"boolean","description":"Exa's deep search, at three times the price: only on request or after thin results on a hard topic"},`+
+		`"deep":{"type":"boolean","description":"A deeper search, at two to three times the price: only on request or after thin results on a hard topic"},`+
 		`"max_results":{"type":"integer"}`, "query")
 }
 
@@ -62,7 +62,7 @@ func (WebSearchTool) Run(ctx context.Context, env *Env, input json.RawMessage) R
 		return Errorf("%v", err)
 	}
 	if env.Search == nil {
-		return Errorf("web search has no key: set EXA_API_KEY, or key_env or key_cmd under [web] in the config")
+		return Errorf("web search has no key: run waffle login exa (or brave, tavily), or set EXA_API_KEY")
 	}
 	q := Query{Objective: strings.TrimSpace(in.Query), Domains: cleanList(in.Domains), Exclude: cleanList(in.Exclude), After: strings.TrimSpace(in.After), Fresh: in.Fresh, Deep: in.Deep, N: in.Max}
 	if q.Objective == "" {

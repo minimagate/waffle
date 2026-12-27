@@ -162,7 +162,7 @@ func TestCostCacheFallbackAndLoadFacts(t *testing.T) {
 	if err := writeJSONForTest(cache, `{"data":[{"id":"m1","limit":{"context":100000}}]}`); err != nil {
 		t.Fatal(err)
 	}
-	got, err := loadFacts(context.Background(), "p", srv.URL, "k", dir)
+	got, err := loadFacts(context.Background(), "p", srv.URL, map[string]string{"Authorization": "Bearer k"}, dir)
 	if err != nil || got["m1"].Context != 100000 {
 		t.Fatalf("stale fallback on 500 failed: %+v %v", got, err)
 	}

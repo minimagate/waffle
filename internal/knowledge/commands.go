@@ -3,7 +3,6 @@ package knowledge
 import (
 	"github.com/minimagate/waffle/internal/config"
 
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -28,7 +27,7 @@ func loadCommands(root, repoRoot string) map[string]Command {
 	for _, dir := range dirs {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
 		for _, f := range files {
-			b, err := os.ReadFile(f)
+			b, err := config.ReadOwn(f, repoRoot)
 			if err != nil {
 				continue
 			}

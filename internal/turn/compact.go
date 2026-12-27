@@ -182,6 +182,7 @@ func (e *Engine) summarize(ctx context.Context, emit func(client.Event), sess *s
 		System:   prompt.Compact,
 		Messages: []model.Message{model.UserText("<session>\n" + session.Clip(session.Render(older, 2000), limit) + "\n</session>\n\nWrite the summary.")},
 		Session:  sess.ID + "-compact",
+		OneShot:  true,
 		Effort:   m.LowEffort(),
 	})
 	e.addUsage(m, reply.Usage, false)
@@ -201,7 +202,7 @@ func (e *Engine) summarize(ctx context.Context, emit func(client.Event), sess *s
 		return 0, err
 	}
 	emit(client.Event{Kind: client.Notice, Text: fmt.Sprintf("compacted %d messages into a summary", len(older))})
-	if sess == e.opt.Session && e.opt.Reflect != nil {
+	if sess == e.opt.Session && e.opt.Reflect != nil && e.opt.Config.Memory.On() {
 		e.opt.Reflect(sess.ID)
 	}
 	after := sess.View()

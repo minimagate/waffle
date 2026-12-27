@@ -194,6 +194,30 @@ func TestPlanModeBlocksWrites(t *testing.T) {
 	if !strings.Contains(r.llm.Requests("main")[0].Last().Text(), "Plan mode is on") {
 		t.Error("plan mode note missing")
 	}
+	reqs := r.llm.Requests("main")
+	allText := func(q fake.Request) string {
+		var b strings.Builder
+		for _, m := range q.Messages {
+			b.WriteString(m.Text())
+		}
+		return b.String()
+	}
+	if strings.Count(allText(reqs[len(reqs)-1]), "Plan mode is on") != 1 {
+		t.Error("the note joins the history once and stays")
+	}
+	r.eng.SetMode(guard.Auto)
+	r.llm.Script("main", fake.Text("building"))
+	r.turn("go")
+	reqs = r.llm.Requests("main")
+	if !strings.Contains(reqs[len(reqs)-1].LastUser(), "Plan mode is off") {
+		t.Error("leaving plan mode is told")
+	}
+	r.llm.Script("main", fake.Text("more"))
+	r.turn("again")
+	reqs = r.llm.Requests("main")
+	if strings.Contains(reqs[len(reqs)-1].LastUser(), "Plan mode") {
+		t.Error("told once")
+	}
 }
 
 func TestWriteOutsideRepoGoesToJudge(t *testing.T) {

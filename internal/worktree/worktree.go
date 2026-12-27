@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -152,6 +153,11 @@ func Create(main, name string, copy []string) (Made, error) {
 		return Made{}, fmt.Errorf("%q is not a valid branch name", name)
 	}
 	m := Made{Path: Path(main, name), Branch: name}
+	for _, p := range []string{filepath.Join(main, ".waffle"), Folder(main), m.Path} {
+		if st, err := os.Lstat(p); err == nil && st.Mode()&os.ModeSymlink != 0 {
+			return m, fmt.Errorf("%s is a symlink; worktrees go only inside the repository", p)
+		}
+	}
 	if err := Exclude(main); err != nil {
 		return m, err
 	}
@@ -191,44 +197,57 @@ func copyInto(from, to, rel string) (bool, error) {
 	if filepath.IsAbs(rel) || rel == "." || first == ".." || first == ".git" || first == ".waffle" {
 		return false, errors.New("only paths inside the repository, outside .git and .waffle, can be copied")
 	}
-	src := filepath.Join(from, rel)
-	if _, err := os.Lstat(src); errors.Is(err, os.ErrNotExist) {
+	src, err := os.OpenRoot(from)
+	if err != nil {
+		return false, err
+	}
+	defer src.Close()
+	if err := os.MkdirAll(to, 0o755); err != nil {
+		return false, err
+	}
+	dst, err := os.OpenRoot(to)
+	if err != nil {
+		return false, err
+	}
+	defer dst.Close()
+	rel = filepath.Clean(rel)
+	if _, err := src.Lstat(rel); errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
-	dst := filepath.Join(to, rel)
-	if _, err := os.Lstat(dst); err == nil {
+	if _, err := dst.Lstat(rel); err == nil {
 		return false, nil
 	}
-	return true, filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+	return true, fs.WalkDir(src.FS(), filepath.ToSlash(rel), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		r, _ := filepath.Rel(src, p)
-		target := filepath.Join(dst, r)
 		info, err := d.Info()
 		if err != nil {
 			return err
 		}
 		switch {
 		case d.Type()&os.ModeSymlink != 0:
-			link, err := os.Readlink(p)
+			link, err := src.Readlink(p)
 			if err != nil {
 				return err
 			}
-			return os.Symlink(link, target)
+			if err := dst.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				return err
+			}
+			return dst.Symlink(link, p)
 		case d.IsDir():
-			return os.MkdirAll(target, info.Mode().Perm())
+			return dst.MkdirAll(p, info.Mode().Perm())
 		case !info.Mode().IsRegular():
 			return nil
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		if err := dst.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		b, err := os.ReadFile(p)
+		b, err := src.ReadFile(p)
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, b, info.Mode().Perm())
+		return dst.WriteFile(p, b, info.Mode().Perm())
 	})
 }
 

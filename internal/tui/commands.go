@@ -26,8 +26,6 @@ type bangMsg struct {
 
 const busy = "Waffle is working; press esc first"
 
-var tierHints = map[string]string{"butter": "fast, cheap", "caramel": "balanced", "maple": "strongest"}
-
 func (m *model) command(in client.Input) tea.Cmd {
 	note := func(s string) { m.print(m.noteBlock(s)) }
 	switch in.Command {
@@ -102,7 +100,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 		}
 		m.next = []string{}
 		return tea.Quit
-	case "/waffle":
+	case "/init":
 		if m.busy() {
 			note(busy)
 			return nil
@@ -115,7 +113,7 @@ func (m *model) command(in client.Input) tea.Cmd {
 		if len(made) > 0 {
 			note("Created " + strings.Join(made, ", "))
 		}
-		m.recordSent(in.Text, "/waffle")
+		m.recordSent(in.Text, "/init")
 		m.eng.Submit(in)
 	case "/copy":
 		text := lastReply(m.eng.Session().Messages())
@@ -166,6 +164,8 @@ func (m *model) command(in client.Input) tea.Cmd {
 		}
 	case "/tools":
 		m.print(m.fileBlock("Tools", m.toolsText()))
+	case "/mcp":
+		return m.mcpCommand(in.Arg)
 	case "/trust":
 		b, err := os.ReadFile(m.eng.TrustPath())
 		if err != nil {
@@ -187,7 +187,9 @@ func (m *model) bang(text string) tea.Cmd {
 }
 
 func (m *model) setTier(name string) tea.Cmd {
-	name = strings.ToLower(name)
+	if !strings.Contains(name, "/") {
+		name = strings.ToLower(name)
+	}
 	eng := m.eng
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -202,8 +204,8 @@ func (m *model) setTier(name string) tea.Cmd {
 func (m *model) pickTier() {
 	cur := m.eng.Model().Tier
 	var items []pickItem
-	for _, t := range wm.TierOrder {
-		items = append(items, pickItem{label: tierLabel(&wm.Model{Tier: t}), value: t, current: t == cur, hint: tierHints[t]})
+	for _, a := range m.eng.Aliases() {
+		items = append(items, pickItem{label: tierLabel(&wm.Model{Tier: a[0]}), value: a[0], current: a[0] == cur, hint: a[1]})
 	}
 	m.picker = &picker{title: "Model", items: items, onPick: func(it pickItem) tea.Cmd {
 		return m.setTier(it.value)
@@ -315,6 +317,10 @@ func (m *model) toolsText() string {
 	}
 	for _, st := range servers {
 		switch {
+		case st.Off != "":
+			lines = append(lines, st.Name+": off · "+st.Off)
+		case st.NeedsLogin:
+			lines = append(lines, st.Name+": needs login · /mcp login "+st.Name)
 		case st.Err != nil:
 			lines = append(lines, st.Name+": failed · "+st.Err.Error())
 		case len(bySource[st.Name]) == 0 && len(st.Tools) > 0:
@@ -324,7 +330,51 @@ func (m *model) toolsText() string {
 		}
 	}
 	if len(servers) == 0 && ready {
-		lines = append(lines, "No MCP servers · add them under [mcp.<name>] in "+shortHome(config.Path()))
+		lines = append(lines, "No MCP servers · add them under [mcp.<name>] in "+shortHome(config.Path())+" or in "+shortHome(config.MCPPath()))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m *model) mcpCommand(arg string) tea.Cmd {
+	verb, name, _ := strings.Cut(strings.TrimSpace(arg), " ")
+	name = strings.TrimSpace(name)
+	eng := m.eng
+	if verb == "" {
+		m.print(m.fileBlock("MCP", m.toolsText()+"\n\n/mcp login <name> · /mcp logout <name> · /mcp enable <name>"))
+		return nil
+	}
+	if name == "" {
+		m.print(m.noteBlock("/mcp " + verb + " needs a server name"))
+		return nil
+	}
+	switch verb {
+	case "login":
+		m.print(m.noteBlock("Logging in to " + name + " in your browser"))
+		return func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+			defer cancel()
+			if err := eng.MCPLogin(ctx, name, nil); err != nil {
+				return noteMsg("MCP " + name + ": " + err.Error())
+			}
+			return noteMsg("Logged in to " + name)
+		}
+	case "logout":
+		if err := eng.MCPLogout(name); err != nil {
+			m.print(m.noteBlock(err.Error()))
+		} else {
+			m.print(m.noteBlock("Logged out of " + name))
+		}
+	case "enable":
+		return func() tea.Msg {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := eng.MCPEnable(ctx, name); err != nil {
+				return noteMsg("MCP " + name + ": " + err.Error())
+			}
+			return noteMsg("Enabled " + name + " for this repository")
+		}
+	default:
+		m.print(m.noteBlock("/mcp takes login, logout or enable"))
+	}
+	return nil
 }

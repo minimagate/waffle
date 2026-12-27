@@ -25,6 +25,15 @@ type Model struct {
 	Key      string
 	Facts    Facts
 	Effort   string
+	Wire     Wire
+}
+
+type Wire struct {
+	API            string
+	Headers        map[string]string
+	SessionHeader  string
+	CacheKey       string
+	MaxTokensField string
 }
 
 func (m *Model) LowEffort() string {
@@ -163,7 +172,14 @@ func (m *Model) body(req Request) ([]byte, error) {
 		body["reasoning_effort"] = effort
 	}
 	if req.MaxTokens > 0 {
-		body["max_tokens"] = req.MaxTokens
+		field := m.Wire.MaxTokensField
+		if field == "" {
+			field = "max_tokens"
+		}
+		body[field] = req.MaxTokens
+	}
+	if m.Wire.CacheKey != "" && req.Session != "" {
+		body[m.Wire.CacheKey] = req.Session
 	}
 	if req.Temperature != nil {
 		body["temperature"] = *req.Temperature
@@ -190,11 +206,21 @@ func retryable(err error) bool {
 
 var retryDelay = 700 * time.Millisecond
 
+type headerSetter interface{ Set(key, value string) }
+
 func (m *Model) open(ctx context.Context, req Request) (*http.Response, error) {
 	payload, err := m.body(req)
 	if err != nil {
 		return nil, err
 	}
+	return m.post(ctx, "/chat/completions", payload, func(h headerSetter) {
+		if m.Key != "" {
+			h.Set("Authorization", "Bearer "+m.Key)
+		}
+	}, req)
+}
+
+func (m *Model) post(ctx context.Context, path string, payload []byte, auth func(headerSetter), req Request) (*http.Response, error) {
 	var last error
 	for attempt := 0; attempt < 4; attempt++ {
 		if attempt > 0 {
@@ -204,16 +230,19 @@ func (m *Model) open(ctx context.Context, req Request) (*http.Response, error) {
 			case <-time.After(time.Duration(attempt*attempt) * retryDelay):
 			}
 		}
-		hr, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(m.BaseURL, "/")+"/chat/completions", bytes.NewReader(payload))
+		hr, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(m.BaseURL, "/")+path, bytes.NewReader(payload))
 		if err != nil {
 			return nil, err
 		}
 		hr.Header.Set("Content-Type", "application/json")
 		hr.Header.Set("Accept", "text/event-stream")
-		hr.Header.Set("Authorization", "Bearer "+m.Key)
 		hr.Header.Set("User-Agent", UserAgent())
-		if req.Session != "" {
-			hr.Header.Set("x-opencode-session", req.Session)
+		auth(hr.Header)
+		if req.Session != "" && m.Wire.SessionHeader != "" {
+			hr.Header.Set(m.Wire.SessionHeader, req.Session)
+		}
+		for k, v := range m.Wire.Headers {
+			hr.Header.Set(k, v)
 		}
 		resp, err := httpClient.Do(hr)
 		if err != nil {
@@ -260,7 +289,9 @@ type chunk struct {
 		PromptTokensDetails struct {
 			CachedTokens int `json:"cached_tokens"`
 		} `json:"prompt_tokens_details"`
-		Opencode *struct {
+		PromptCacheHitTokens int      `json:"prompt_cache_hit_tokens"`
+		Cost                 *float64 `json:"cost"`
+		Opencode             *struct {
 			ListCost *float64 `json:"list_cost"`
 		} `json:"opencode"`
 	} `json:"usage"`
@@ -297,6 +328,9 @@ var httpClient = &http.Client{Transport: func() http.RoundTripper {
 }()}
 
 func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
+	if m.Wire.API == "anthropic" {
+		return m.streamAnthropic(ctx, req)
+	}
 	reqCtx, reqCancel := context.WithCancel(ctx)
 	resp, err := m.open(reqCtx, req)
 	if err != nil {
@@ -394,8 +428,14 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 					Out:       c.Usage.CompletionTokens,
 					CacheRead: c.Usage.PromptTokensDetails.CachedTokens,
 				}
-				if c.Usage.Opencode != nil && c.Usage.Opencode.ListCost != nil {
+				if u.CacheRead == 0 {
+					u.CacheRead = c.Usage.PromptCacheHitTokens
+				}
+				switch {
+				case c.Usage.Opencode != nil && c.Usage.Opencode.ListCost != nil:
 					u.Cost, u.HasCost = *c.Usage.Opencode.ListCost, true
+				case c.Usage.Cost != nil:
+					u.Cost, u.HasCost = *c.Usage.Cost, true
 				}
 				if !send(Delta{Usage: &u}) {
 					idle.Stop()
@@ -430,6 +470,7 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 type Reply struct {
 	Text      string
 	Reasoning string
+	Thoughts  []Block
 	Calls     []Block
 	Usage     Usage
 	Finish    string
@@ -437,7 +478,19 @@ type Reply struct {
 
 func (r Reply) Message(provider string) Message {
 	msg := Message{Role: Assistant}
-	if r.Reasoning != "" {
+	signed := false
+	for _, t := range r.Thoughts {
+		if t.Signature != "" || t.Data != "" {
+			signed = true
+		}
+	}
+	switch {
+	case signed:
+		for _, t := range r.Thoughts {
+			t.Type, t.Provider = Reasoning, provider
+			msg.Blocks = append(msg.Blocks, t)
+		}
+	case r.Reasoning != "":
 		msg.Blocks = append(msg.Blocks, Block{Type: Reasoning, Text: r.Reasoning, Provider: provider})
 	}
 	if r.Text != "" {
@@ -449,6 +502,7 @@ func (r Reply) Message(provider string) Message {
 
 type Accumulator struct {
 	text, reasoning strings.Builder
+	thoughts        []Block
 	calls           []*CallDelta
 	byIndex         map[int]*CallDelta
 	usage           Usage
@@ -458,6 +512,24 @@ type Accumulator struct {
 func (a *Accumulator) Add(d Delta) {
 	a.text.WriteString(d.Text)
 	a.reasoning.WriteString(d.Reasoning)
+	if d.Thought {
+		a.thoughts = append(a.thoughts, Block{})
+	}
+	if d.Reasoning != "" {
+		if n := len(a.thoughts); n == 0 || a.thoughts[n-1].Signature != "" || a.thoughts[n-1].Data != "" {
+			a.thoughts = append(a.thoughts, Block{})
+		}
+		a.thoughts[len(a.thoughts)-1].Text += d.Reasoning
+	}
+	if d.Signature != "" {
+		if n := len(a.thoughts); n == 0 || a.thoughts[n-1].Data != "" {
+			a.thoughts = append(a.thoughts, Block{})
+		}
+		a.thoughts[len(a.thoughts)-1].Signature += d.Signature
+	}
+	if d.Redacted != "" {
+		a.thoughts = append(a.thoughts, Block{Data: d.Redacted})
+	}
 	if d.Call != nil {
 		if a.byIndex == nil {
 			a.byIndex = map[int]*CallDelta{}
@@ -485,7 +557,7 @@ func (a *Accumulator) Add(d Delta) {
 }
 
 func (a *Accumulator) Reply() Reply {
-	r := Reply{Text: a.text.String(), Reasoning: a.reasoning.String(), Usage: a.usage, Finish: a.finish}
+	r := Reply{Text: a.text.String(), Reasoning: a.reasoning.String(), Thoughts: a.thoughts, Usage: a.usage, Finish: a.finish}
 	for i, c := range a.calls {
 		if c.Name == "" {
 			continue
