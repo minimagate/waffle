@@ -36,6 +36,13 @@ var builtin = []Definition{
 		Context:     "fresh",
 		Body:        prompt.Advisor,
 	},
+	{
+		Name:        "researcher",
+		Description: "Researches a question on the web in depth and returns a cited answer. Use when it takes more than a couple of searches: libraries, APIs, products, prices, news. Send several for separate parts.",
+		Tools:       []string{"web_search", "web_fetch", "read", "glob", "grep"},
+		Context:     "fresh",
+		Body:        prompt.Researcher,
+	},
 }
 
 func parseList(v string) []string {

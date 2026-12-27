@@ -21,183 +21,95 @@ import (
 
 type Asker func(ctx context.Context, question, page string) (string, error)
 
-type SearchResult struct {
-	Title    string
-	URL      string
-	Date     string
-	Excerpts []string
-}
-
-type Searcher interface {
-	Search(ctx context.Context, query string, n int) ([]SearchResult, error)
-	Extract(ctx context.Context, url string) (string, error)
-}
-
-func NewSearcher(backend, key string) Searcher {
-	if key == "" {
-		return nil
-	}
-	switch backend {
-	case "exa":
-		return exa{key: key}
-	default:
-		return parallel{key: key}
-	}
-}
-
-var webClient = &http.Client{Timeout: 30 * time.Second}
-
-func postJSON(ctx context.Context, u string, headers map[string]string, body any, out any) error {
-	b, err := json.Marshal(body)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, "POST", u, bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := webClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	rb, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(rb[:min(len(rb), 500)])))
-	}
-	return json.Unmarshal(rb, out)
-}
-
-type parallel struct{ key string }
-
-func (p parallel) headers() map[string]string {
-	return map[string]string{"x-api-key": p.key, "parallel-beta": "search-extract-2025-10-10"}
-}
-
-func (p parallel) Search(ctx context.Context, query string, n int) ([]SearchResult, error) {
-	var out struct {
-		Results []struct {
-			URL         string   `json:"url"`
-			Title       string   `json:"title"`
-			PublishDate string   `json:"publish_date"`
-			Excerpts    []string `json:"excerpts"`
-		} `json:"results"`
-	}
-	err := postJSON(ctx, "https://api.parallel.ai/v1beta/search", p.headers(), map[string]any{
-		"objective": query, "search_queries": []string{query}, "max_results": n,
-		"excerpts": map[string]any{"max_chars_per_result": 1500},
-	}, &out)
-	var res []SearchResult
-	for _, r := range out.Results {
-		res = append(res, SearchResult{Title: r.Title, URL: r.URL, Date: r.PublishDate, Excerpts: r.Excerpts})
-	}
-	return res, err
-}
-
-func (p parallel) Extract(ctx context.Context, u string) (string, error) {
-	var out struct {
-		Results []struct {
-			FullContent string `json:"full_content"`
-		} `json:"results"`
-	}
-	err := postJSON(ctx, "https://api.parallel.ai/v1beta/extract", p.headers(), map[string]any{
-		"urls": []string{u}, "full_content": true, "excerpts": false,
-	}, &out)
-	if err != nil {
-		return "", err
-	}
-	if len(out.Results) == 0 {
-		return "", errors.New("no content")
-	}
-	return out.Results[0].FullContent, nil
-}
-
-type exa struct{ key string }
-
-func (e exa) Search(ctx context.Context, query string, n int) ([]SearchResult, error) {
-	var out struct {
-		Results []struct {
-			Title         string   `json:"title"`
-			URL           string   `json:"url"`
-			PublishedDate string   `json:"publishedDate"`
-			Highlights    []string `json:"highlights"`
-		} `json:"results"`
-	}
-	err := postJSON(ctx, "https://api.exa.ai/search", map[string]string{"x-api-key": e.key}, map[string]any{
-		"query": query, "numResults": n, "contents": map[string]any{"highlights": map[string]any{"numSentences": 4, "highlightsPerUrl": 3}},
-	}, &out)
-	var res []SearchResult
-	for _, r := range out.Results {
-		res = append(res, SearchResult{Title: r.Title, URL: r.URL, Date: r.PublishedDate, Excerpts: r.Highlights})
-	}
-	return res, err
-}
-
-func (e exa) Extract(ctx context.Context, u string) (string, error) {
-	var out struct {
-		Results []struct {
-			Text string `json:"text"`
-		} `json:"results"`
-	}
-	err := postJSON(ctx, "https://api.exa.ai/contents", map[string]string{"x-api-key": e.key}, map[string]any{"urls": []string{u}, "text": true}, &out)
-	if err != nil {
-		return "", err
-	}
-	if len(out.Results) == 0 {
-		return "", errors.New("no content")
-	}
-	return out.Results[0].Text, nil
-}
-
 type WebSearchTool struct{}
 
 func (WebSearchTool) Name() string   { return "web_search" }
 func (WebSearchTool) Effect() Effect { return Read }
 func (WebSearchTool) Description() string {
-	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Cite the URLs you use."
+	return "Search the web. Returns ranked results with titles, URLs, dates and excerpts. Put the goal in query as a sentence, and add 2 or 3 short keyword phrasings in queries to cover more ground in one call. Narrow with domains, exclude_domains and after; set fresh for news, prices and releases, and deep for hard or obscure questions. Make independent searches together in one reply, and cite the URLs you use."
 }
 func (WebSearchTool) Schema() json.RawMessage {
-	return schema(`"query":{"type":"string","description":"What you want to find, in natural language"},"max_results":{"type":"integer"}`, "query")
+	return schema(`"query":{"type":"string","description":"The goal, as a natural-language sentence"},`+
+		`"queries":{"type":"array","items":{"type":"string"},"description":"2 or 3 short keyword searches run alongside query"},`+
+		`"domains":{"type":"array","items":{"type":"string"},"description":"Only these sites, such as docs.python.org or github.com/owner/repo"},`+
+		`"exclude_domains":{"type":"array","items":{"type":"string"}},`+
+		`"after":{"type":"string","description":"Only pages published on or after this date, YYYY-MM-DD"},`+
+		`"fresh":{"type":"boolean","description":"Read pages fetched within a day instead of older cached copies; slower"},`+
+		`"deep":{"type":"boolean","description":"A slower, more thorough search"},`+
+		`"max_results":{"type":"integer"}`, "query")
+}
+
+func cleanList(xs []string) []string {
+	var out []string
+	for _, x := range xs {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func (WebSearchTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result {
 	var in struct {
-		Query string `json:"query"`
-		Max   int    `json:"max_results"`
+		Query   string   `json:"query"`
+		Queries []string `json:"queries"`
+		Domains []string `json:"domains"`
+		Exclude []string `json:"exclude_domains"`
+		After   string   `json:"after"`
+		Fresh   bool     `json:"fresh"`
+		Deep    bool     `json:"deep"`
+		Max     int      `json:"max_results"`
 	}
 	if err := decode(input, &in); err != nil {
 		return Errorf("%v", err)
 	}
 	if env.Search == nil {
-		return Errorf("web search has no key: set PARALLEL_API_KEY (or [web] key_env / key_cmd)")
+		return Errorf("web search has no key: set PARALLEL_API_KEY, or EXA_API_KEY with search = \"exa\" under [web] in the config")
 	}
-	n := in.Max
-	if n <= 0 {
-		n = 8
-	} else if n > 15 {
-		n = 15
+	q := Query{Objective: strings.TrimSpace(in.Query), Queries: cleanList(in.Queries), Domains: cleanList(in.Domains), Exclude: cleanList(in.Exclude), After: strings.TrimSpace(in.After), Fresh: in.Fresh, Deep: in.Deep, N: in.Max}
+	if q.Objective == "" {
+		if len(q.Queries) == 0 {
+			return Errorf("query is empty")
+		}
+		q.Objective, q.Queries = q.Queries[0], q.Queries[1:]
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if q.After != "" {
+		if _, err := time.Parse("2006-01-02", q.After); err != nil {
+			return Errorf("after must be a date like 2025-01-31, not %q", q.After)
+		}
+	}
+	if q.N <= 0 {
+		q.N = 8
+		if len(q.Queries) > 0 {
+			q.N = 10
+		}
+	}
+	q.N = min(q.N, 20)
+	wait := 45 * time.Second
+	if q.Deep {
+		wait = 120 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	res, err := env.Search.Search(ctx, in.Query, n)
+	found, err := env.Search.Search(ctx, q)
 	if err != nil {
 		return Errorf("search: %v", err)
 	}
-	if len(res) == 0 {
-		return Result{Content: "No results."}
-	}
 	var sb strings.Builder
-	for i, r := range res {
+	if len(found.Results) == 0 {
+		sb.WriteString("No results.\n")
+	}
+	for i, r := range found.Results {
 		fmt.Fprintf(&sb, "%d. %s\n   %s", i+1, r.Title, r.URL)
-		if r.Date != "" {
-			fmt.Fprintf(&sb, " (%s)", r.Date)
+		var meta []string
+		if d := shortDate(r.Date); d != "" {
+			meta = append(meta, d)
+		}
+		if r.Author != "" {
+			meta = append(meta, r.Author)
+		}
+		if len(meta) > 0 {
+			fmt.Fprintf(&sb, " (%s)", strings.Join(meta, ", "))
 		}
 		sb.WriteString("\n")
 		for _, e := range r.Excerpts {
@@ -205,7 +117,17 @@ func (WebSearchTool) Run(ctx context.Context, env *Env, input json.RawMessage) R
 			fmt.Fprintf(&sb, "   > %s\n", e)
 		}
 	}
-	return Result{Content: Clip(sb.String())}
+	for _, n := range found.Notes {
+		fmt.Fprintf(&sb, "Note: %s\n", n)
+	}
+	return Result{Content: Clip(strings.TrimRight(sb.String(), "\n"))}
+}
+
+func shortDate(d string) string {
+	if t, err := time.Parse(time.RFC3339, d); err == nil {
+		return t.UTC().Format("2006-01-02")
+	}
+	return d
 }
 
 type WebFetchTool struct{}
@@ -213,7 +135,7 @@ type WebFetchTool struct{}
 func (WebFetchTool) Name() string   { return "web_fetch" }
 func (WebFetchTool) Effect() Effect { return Read }
 func (WebFetchTool) Description() string {
-	return "Fetch a URL as markdown. With a question, a small model reads the page and returns only the answer, which keeps long pages out of your context: prefer that."
+	return "Fetch a URL as markdown. PDFs, and pages that block or fail a plain fetch, are read through the search backend. With a question, a small model reads the whole page and returns only the answer, which keeps long pages out of your context: prefer that. Fetch several URLs together in one reply."
 }
 func (WebFetchTool) Schema() json.RawMessage {
 	return schema(`"url":{"type":"string"},"question":{"type":"string"}`, "url")
@@ -276,8 +198,22 @@ func fetchMarkdown(ctx context.Context, env *Env, raw string) (string, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return "", fmt.Errorf("not an http(s) URL: %s", raw)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+	extract := func(at *url.URL, why error) (string, error) {
+		if env.Search == nil {
+			return "", why
+		}
+		pub, ok := publicExtractURL(at)
+		if !ok {
+			return "", why
+		}
+		md, err := env.Search.Extract(ctx, pub)
+		if err != nil || strings.TrimSpace(md) == "" {
+			return "", why
+		}
+		return blankLines.ReplaceAllString(strings.TrimSpace(md), "\n\n"), nil
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
 	if err != nil {
 		return "", err
@@ -286,7 +222,7 @@ func fetchMarkdown(ctx context.Context, env *Env, raw string) (string, error) {
 	req.Header.Set("Accept", "text/html,text/markdown,text/plain;q=0.9,*/*;q=0.5")
 	resp, err := fetchClient.Do(req)
 	if err != nil {
-		return "", err
+		return extract(u, err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
@@ -298,17 +234,13 @@ func fetchMarkdown(ctx context.Context, env *Env, raw string) (string, error) {
 		finalURL = resp.Request.URL
 	}
 	if resp.StatusCode >= 400 {
-		if env.Search != nil {
-			if pub, ok := publicExtractURL(finalURL); ok {
-				if md, err := env.Search.Extract(ctx, pub); err == nil && md != "" {
-					return md, nil
-				}
-			}
-		}
-		return "", fmt.Errorf("%s", resp.Status)
+		return extract(finalURL, fmt.Errorf("%s", resp.Status))
 	}
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	if strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "audio/") || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "application/pdf") || strings.HasPrefix(ct, "application/zip") || strings.HasPrefix(ct, "application/octet-stream") || bytes.IndexByte(body[:min(len(body), 8000)], 0) >= 0 {
+	if strings.HasPrefix(ct, "application/pdf") || bytes.HasPrefix(body, []byte("%PDF-")) {
+		return extract(finalURL, fmt.Errorf("unsupported binary content (a PDF of %d bytes, and the search backend could not read it)", len(body)))
+	}
+	if strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "audio/") || strings.HasPrefix(ct, "video/") || strings.HasPrefix(ct, "application/zip") || strings.HasPrefix(ct, "application/octet-stream") || bytes.IndexByte(body[:min(len(body), 8000)], 0) >= 0 {
 		return "", fmt.Errorf("unsupported binary content (%s, %d bytes)", ct, len(body))
 	}
 	text := string(body)
@@ -336,9 +268,14 @@ func (WebFetchTool) Run(ctx context.Context, env *Env, input json.RawMessage) Re
 	if err := decode(input, &in); err != nil {
 		return Errorf("%v", err)
 	}
-	md, err := fetchMarkdown(ctx, env, in.URL)
-	if err != nil {
-		return Errorf("fetch %s: %v", in.URL, err)
+	md, ok := env.page(in.URL)
+	if !ok {
+		var err error
+		md, err = fetchMarkdown(ctx, env, in.URL)
+		if err != nil {
+			return Errorf("fetch %s: %v", in.URL, err)
+		}
+		env.keepPage(in.URL, md)
 	}
 	if in.Question != "" && env.Ask != nil {
 		page := md
@@ -352,4 +289,20 @@ func (WebFetchTool) Run(ctx context.Context, env *Env, input json.RawMessage) Re
 		return Result{Content: ans + "\n\nSource: " + in.URL}
 	}
 	return Result{Content: Clip(md)}
+}
+
+func (e *Env) page(u string) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	md, ok := e.pages[u]
+	return md, ok
+}
+
+func (e *Env) keepPage(u, md string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.pages == nil || len(e.pages) >= 64 {
+		e.pages = map[string]string{}
+	}
+	e.pages[u] = md
 }

@@ -36,4 +36,4 @@ Write, in this order:
 
 Be concrete and dense, with no preamble.`
 
-const Page = "You answer a question from one web page. Use only the page, and quote exact figures, names and dates. If the page does not answer it, say so. Keep it to one paragraph unless the question needs a list."
+const Page = "You answer a question from one web page. Use only the page, and quote exact figures, names and dates. Give the page's date when it shows one. If the page does not answer it, say so, and give the URL of any link on the page that likely does. Keep it to one paragraph unless the question needs a list."

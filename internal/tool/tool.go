@@ -48,6 +48,7 @@ type Env struct {
 	cwd        string
 	SessionDir string
 	reads      map[string]time.Time
+	pages      map[string]string
 	Snapshot   func(path string) error
 	OnBgDone   func(BackgroundDone)
 	Skills     Skills

@@ -35,7 +35,7 @@ Each command file becomes `/name`. `Expand` swaps the line for the file's body, 
 
 ## Agents
 
-`agent.Load` reads the agent files from both places. Frontmatter: `name`, `description` (required), `model` (a tier, slug, or `inherit`; `opus`, `sonnet` and `haiku` map to maple, caramel and butter), `effort`, `tools`, `disallowedTools`, `skills` and `context` (`fresh` or `fork`). Claude Code tool names (including `Task` and `TodoWrite`) map to Waffle's (`tool.FromStandard`). A repo agent replaces a global one with the same name. `advisor` is built in, and no file may define `waffle`.
+`agent.Load` reads the agent files from both places. Frontmatter: `name`, `description` (required), `model` (a tier, slug, or `inherit`; `opus`, `sonnet` and `haiku` map to maple, caramel and butter), `effort`, `tools`, `disallowedTools`, `skills` and `context` (`fresh` or `fork`). Claude Code tool names (including `Task` and `TodoWrite`) map to Waffle's (`tool.FromStandard`). A repo agent replaces a global one with the same name. `advisor` and `researcher` are built in, and no file may define `waffle`.
 
 A fresh agent's system prompt is its body, plus the skills it names, repository instructions and `prompt.Subagent`; its working directory, date and scratchpad (`agent.Context`) lead its task. A fork gets the main prompt and `prompt.Fork` leads its task (`agent.ForkTask`). Keeping what changes out of the system prompt keeps it cacheable: see [the prompt cache](turn.md#the-prompt-cache).
 
@@ -44,6 +44,6 @@ A fresh agent's system prompt is its body, plus the skills it names, repository 
 `internal/prompt` holds every prompt but the judge's, so the voice stays the same everywhere:
 
 - `waffle.go`: the main agent's character and the sections for agents, the scratchpad, sessions and memory. `Knowledge.MainPrompt` builds the system prompt from what every session in a checkout shares; `knowledge.SessionContext` builds the note at the top of the first message from what is particular to one session.
-- `agents.go`: subagents, forks and the advisor.
+- `agents.go`: subagents, forks, the advisor and the researcher.
 - `tasks.go`: the helper calls: session title, recap, reflection, compaction and answering from a web page.
 - `setup.go`: the `/waffle` brief.

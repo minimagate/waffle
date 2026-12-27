@@ -48,6 +48,16 @@ type Web struct {
 	KeyCmd string `toml:"key_cmd"`
 }
 
+func (w Web) KeySource() (env, cmd string) {
+	if w.KeyEnv != "" || w.KeyCmd != "" {
+		return w.KeyEnv, w.KeyCmd
+	}
+	if w.Search == "exa" {
+		return "EXA_API_KEY", ""
+	}
+	return "PARALLEL_API_KEY", ""
+}
+
 type UI struct {
 	Thinking *int `toml:"thinking"`
 	Recap    *int `toml:"recap"`
@@ -109,7 +119,7 @@ func Default() Config {
 			Deny:     []string{"rm -rf /*", "rm -rf ~*", "rm -rf $HOME*", "git push --force*", "git push -f*", "sudo *"},
 		},
 		Compact: Compact{Model: HelperTier, Threshold: 400000},
-		Web:     Web{Search: "parallel", KeyEnv: "PARALLEL_API_KEY"},
+		Web:     Web{Search: "parallel"},
 		UI:      UI{Thinking: ptr(2), Recap: ptr(5)},
 		MCP:     map[string]MCP{},
 	}

@@ -17,7 +17,7 @@
 | `[models.<id>]` | Overrides for `reasoning_effort`, `context`, `vision`, `price_in`, `price_out` |
 | `[guard]` | `judge`, `fallback`, `allow`, `deny`, `environment`, `block`, `allow_rules` ([guard](guard.md)) |
 | `[compact]` | `model` and `threshold` in tokens ([turn](turn.md#compaction)) |
-| `[web]` | `search` (`parallel` or `exa`), `key_env`, `key_cmd` |
+| `[web]` | `search` (`parallel` or `exa`), `key_env`, `key_cmd`; the key defaults to `PARALLEL_API_KEY` or `EXA_API_KEY` to match `search` |
 | `[ui]` | `thinking` (lines of reasoning shown, 0 hides it), `recap` (idle minutes, 0 turns it off) |
 | `[mcp.<name>]` | A server ([mcp](mcp.md)) |
 | `[worktree]` | Repository only: `copy`, the paths a new worktree copies from the main checkout ([sessions and worktrees](worktrees.md)) |

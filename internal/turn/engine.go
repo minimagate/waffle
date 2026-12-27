@@ -139,7 +139,7 @@ func (e *Engine) newEnv(s *session.Session) *tool.Env {
 	if e.env != nil {
 		env.Search = e.env.Search
 	} else {
-		key, _ := config.Key(e.opt.Config.Web.KeyEnv, e.opt.Config.Web.KeyCmd)
+		key, _ := config.Key(e.opt.Config.Web.KeySource())
 		env.Search = tool.NewSearcher(e.opt.Config.Web.Search, key)
 	}
 	env.OnBgDone = e.backgroundDone
