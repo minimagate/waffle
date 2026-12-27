@@ -2,12 +2,11 @@ package turn
 
 import (
 	"context"
-	"github.com/minimagate/waffle/internal/live"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/minimagate/waffle/internal/config"
+	"github.com/minimagate/waffle/internal/live"
 	"github.com/minimagate/waffle/internal/model"
 	"github.com/minimagate/waffle/internal/prompt"
 	"github.com/minimagate/waffle/internal/session"
@@ -17,7 +16,8 @@ func latest(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	i := len(s) - n
+	step := max(1, n/2)
+	i := (len(s) - n + step - 1) / step * step
 	for i < len(s) && !utf8.RuneStart(s[i]) {
 		i++
 	}
@@ -37,7 +37,7 @@ func (e *Engine) Recap(ctx context.Context) (string, error) {
 		System:   prompt.Recap,
 		Messages: []model.Message{model.UserText("<session>\n" + latest(session.Render(msgs, 400), 40000) + "</session>")},
 		Session:  e.opt.Session.ID + "-recap",
-		Effort:   lowEffort(m),
+		Effort:   m.LowEffort(),
 	})
 	e.addUsage(m, reply.Usage, false)
 	if err != nil {
@@ -59,7 +59,7 @@ func (e *Engine) Title(ctx context.Context) (string, error) {
 		System:   prompt.Title,
 		Messages: []model.Message{model.UserText("<session>\n" + latest(session.Render(msgs, 400), 8000) + "</session>")},
 		Session:  e.opt.Session.ID + "-title",
-		Effort:   lowEffort(m),
+		Effort:   m.LowEffort(),
 	})
 	e.addUsage(m, reply.Usage, false)
 	if err != nil {
@@ -83,7 +83,7 @@ func (e *Engine) askPage(ctx context.Context, question, page string) (string, er
 		System:   prompt.Page,
 		Messages: []model.Message{model.UserText("<page>\n" + page + "\n</page>\n\nQuestion: " + question)},
 		Session:  e.opt.Session.ID + "-fetch",
-		Effort:   lowEffort(m),
+		Effort:   m.LowEffort(),
 	}
 	reply, err := m.Complete(ctx, req)
 	e.addUsage(m, reply.Usage, false)
@@ -91,13 +91,4 @@ func (e *Engine) askPage(ctx context.Context, question, page string) (string, er
 		return "", err
 	}
 	return strings.TrimSpace(reply.Text), nil
-}
-
-func lowEffort(m *model.Model) string {
-	for _, l := range []string{"none", "minimal", "low"} {
-		if slices.Contains(m.Facts.Efforts, l) {
-			return l
-		}
-	}
-	return ""
 }

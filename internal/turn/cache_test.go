@@ -104,7 +104,7 @@ func TestSessionsAndAgentsShareTheirSystemPromptAndTools(t *testing.T) {
 		fake.Text("done"),
 	)
 	r.turn("hello")
-	p := r.peer()
+	p := r.peerWith(setup{live: true, headless: true})
 	r.llm.Script("main",
 		fake.Tool("agent", map[string]any{"name": "helper", "description": "d", "task": "second"}),
 		fake.Text("done"),

@@ -249,7 +249,10 @@ func reflectSessions(id string) int {
 		logf("%s: %v", id, err)
 		return 1
 	}
-	complete := func(ctx context.Context, req model.Request) (model.Reply, error) { return m.Complete(ctx, req) }
+	complete := func(ctx context.Context, req model.Request) (model.Reply, error) {
+		req.Effort = m.LowEffort()
+		return m.Complete(ctx, req)
+	}
 	code := 0
 	for _, sid := range append(mem.Pending(config.Dir(), meta.Cwd, time.Hour), id) {
 		s, err := session.Load(config.Dir(), sid)

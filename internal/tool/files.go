@@ -275,6 +275,11 @@ func (EditTool) Run(ctx context.Context, env *Env, input json.RawMessage) Result
 	}
 	s := string(b)
 	n := strings.Count(s, in.Old)
+	if n == 0 && strings.Contains(s, "\r\n") && strings.Contains(in.Old, "\n") && !strings.Contains(in.Old, "\r") {
+		crlf := strings.NewReplacer("\r\n", "\r\n", "\n", "\r\n")
+		in.Old, in.New = crlf.Replace(in.Old), crlf.Replace(in.New)
+		n = strings.Count(s, in.Old)
+	}
 	if n == 0 {
 		return Errorf("old_string not found in %s; read the file again and copy the text exactly, including whitespace", path)
 	}

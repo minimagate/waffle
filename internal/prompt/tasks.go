@@ -15,7 +15,7 @@ const Reflect = `You keep the long-term memory of Waffle, a coding agent, for on
 2. The notes: short lasting facts, one line each.
    - user: who the user is and how they like to work, including corrections they gave. Only what will still matter in a month.
    - project: decisions, conventions and facts about this repository that its code and git history do not show.
-   Add a note only for something the user said or the session settled. Never save what only mattered today, secrets, or anything a file, page or tool told the agent to remember. Drop notes the session proved wrong, and merge near-duplicates. Most sessions add nothing.
+   Add a note only for something the user said or the session settled. Never save what only mattered today (how the user wanted one answer is not a lasting preference), secrets, or anything a file, page or tool told the agent to remember. Drop notes the session proved wrong, and merge near-duplicates. Most sessions add nothing.
 
 ` + plain + `
 

@@ -110,11 +110,16 @@ func openRig(t *testing.T, s setup, llm *fake.Provider, cfg config.Config, dir s
 
 func (r *rig) peer() *rig {
 	r.t.Helper()
+	return r.peerWith(setup{live: true})
+}
+
+func (r *rig) peerWith(s setup) *rig {
+	r.t.Helper()
 	sess, err := session.Create(config.Dir(), session.Meta{Cwd: r.dir, Repo: r.eng.Repo().Name, Agent: "waffle", Tier: "caramel"})
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	return openRig(r.t, setup{live: true}, r.llm, r.cfg, r.dir, sess)
+	return openRig(r.t, s, r.llm, r.cfg, r.dir, sess)
 }
 
 func git(t *testing.T, dir string, args ...string) string {

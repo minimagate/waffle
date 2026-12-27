@@ -85,3 +85,50 @@ func TestTranscriptAndDecisionJSON(t *testing.T) {
 		t.Fatalf("braces in reason broke json extraction: %q", raw)
 	}
 }
+
+func TestFallbackJudgeChats(t *testing.T) {
+	reply := ""
+	var system string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		system = req.Messages[0].Content
+		w.Header().Set("Content-Type", "text/event-stream")
+		b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": reply}, "finish_reason": "stop"}}})
+		w.Write([]byte("data: " + string(b) + "\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	j := &Judge{
+		Fallback: "caramel",
+		Resolve: func(context.Context, string) (*model.Model, error) {
+			return &model.Model{Slug: "test/m", ID: "m", BaseURL: srv.URL}, nil
+		},
+	}
+	call := Call{Tool: "bash", Effect: "exec", Args: json.RawMessage(`{"command":"git push origin main"}`)}
+	gc := Context{UserMessages: []string{"fix the typo"}, Session: "s"}
+	for _, c := range []struct {
+		reply  string
+		allow  bool
+		reason string
+	}{
+		{`Fine. {"decision": "allow"}`, true, ""},
+		{"Thinking {not json}\n" + `{"decision": "block", "reason": "pushing to main was not asked for"}`, false, "pushing to main was not asked for"},
+		{`{"decision": "ALLOW", "reason": ""}`, true, ""},
+		{`{"decision": "block"}`, false, "the guard blocked this call"},
+		{"I would not run this.", false, "I would not run this."},
+		{"", false, "unavailable"},
+	} {
+		reply = c.reply
+		d := j.Decide(context.Background(), call, gc, "")
+		if d.Allow != c.allow || !strings.Contains(d.Reason, c.reason) {
+			t.Errorf("%q: got %+v", c.reply, d)
+		}
+	}
+	if !strings.Contains(system, "git push origin main") || !strings.Contains(system, "fix the typo") || !strings.HasSuffix(strings.TrimSpace(system), "}") {
+		t.Errorf("the fallback judge's prompt:\n%s", system)
+	}
+}

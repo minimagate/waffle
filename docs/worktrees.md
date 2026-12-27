@@ -14,7 +14,7 @@ Waffle adds `/.waffle/active/` and `/.waffle/worktrees/` to the repository's `.g
 
 ## What the agent sees
 
-- At the start, the prompt gets a `<sessions>` section: the rule below and what the `sessions` tool printed then.
+- At the start, the session's context gets a `<sessions>` section: the rule below and what the `sessions` tool printed then.
 - The `sessions` tool gives the fresh view: where the agent works, every other live session with its checkout, branch, state and edited files, the checkout's uncommitted changes with who made each one, and the repository's worktrees with who uses them.
 - When `write` or `edit` touches a file another live session edited, the result ends with a note naming that session.
 

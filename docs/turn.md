@@ -31,16 +31,26 @@
 `runner.loop` serves the main agent and every subagent. Each step:
 
 1. Compact if the last request passed the budget (below).
-2. Send the system prompt, the session's messages with reasoning dropped from earlier turns, and the tool schemas. In plan mode a note says so.
+2. Send the system prompt, the session's messages with the session's context at the top of the first one, and the tool schemas. In plan mode a note says so.
 3. Stream the reply, emitting text and reasoning deltas, and append it to the session.
 4. No tool calls: take any steering and go on, or ask the `Stop` hooks (three nudges at most), or end.
 5. Tool calls: run them, append the results with any steering, and go on.
 
 Consecutive read and agent calls run in parallel; the rest run in order. Each call goes through `guard.Quick` (reads except `web_fetch`, and agents), else `guard.Check`. A blocked call returns its reason to the model and is kept, so the user can allow it once (ctrl+y) or always (ctrl+t); `Override` then runs it and delivers the result. Three blocks in a row, or twenty in a session, stop the turn and hand over to the user. After three tool steps with no text, a note asks the model to tell the user where it is.
 
+## The prompt cache
+
+Providers cache the longest prefix a request shares with an earlier one, and on OpenCode Go a cached token costs a fiftieth of a fresh one. So every request extends the previous one byte for byte, and `cache_test.go` holds that line:
+
+- Reasoning stays in the history, since dropping an earlier turn's reasoning would rewrite every message after it. It is cleared only with the old tool outputs a prune clears, where the cache breaks anyway.
+- The system prompt and the tools are the same for every session in a checkout and for every spawn of one agent. What is particular to a session (scratchpad, other sessions, memory, `SessionStart` output) or to an agent's run (working directory, date, scratchpad) is an app note at the top of the first message.
+- OpenCode keeps a cache per `x-opencode-session` value. The main agent routes as its session, a fork as its parent's session, and every spawn of one agent as the session and the agent's name, so a fork continues on its parent's cache and later spawns reuse the first one's prompt.
+
+Compaction and pruning are the only steps that rewrite earlier messages. Both start only when the context passes its budget, and a prune clears it to 60% of the budget at most, so the cache breaks rarely.
+
 ## Subagents
 
-The `agent` tool calls `spawn`. The subagent gets a child session, the tools of its definition minus `agent`, `memory` and `recall`, and a prompt: its own body with the environment and repo instructions (`fresh`), or the main prompt and the conversation so far (`fork`). It shares the parent's scratchpad, and its edits are snapshotted in the parent session. In the TUI it runs in the background and its answer arrives as a note; headless, the call waits for the answer.
+The `agent` tool calls `spawn`. The subagent gets a child session, the tools of its definition minus `agent`, `memory`, `recall` and `worktree`, and a prompt: its own body with the repo instructions, and the environment at the top of its task (`fresh`); or, for a fork, the main prompt, the main tools and the conversation so far, with `prompt.Fork` at the top of its task. A fork's disallowed tools refuse it when called, so it sends exactly the parent's prefix, and a fork with no `model` runs on the parent's current model. It shares the parent's scratchpad, and its edits are snapshotted in the parent session. In the TUI it runs in the background and its answer arrives as a note; headless, the call waits for the answer.
 
 Every agent is a job with an id (`scout-1`), and `jobs` manages it:
 

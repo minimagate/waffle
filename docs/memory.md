@@ -16,7 +16,7 @@ A file lock (`.lock`) keeps concurrent Waffles from losing each other's writes, 
 
 ## In the prompt
 
-`Memory.Prompt` is added to the main prompt: the user's notes, the repo's notes and the last three journal entries, newest first, framed so the agent uses them only when they bear on the task. Fresh subagents never see memory; none gets the `memory` or `recall` tools.
+`Memory.Prompt` is part of the session's context, at the top of its first message: the user's notes, the repo's notes and the last three journal entries, newest first, framed so the agent uses them only when they bear on the task. Fresh subagents never see memory; none gets the `memory` or `recall` tools.
 
 ## Reflection
 

@@ -18,7 +18,8 @@ Facts are what Waffle knows about a model: its context window, reasoning efforts
 
 `Model.Stream` posts to `/chat/completions` with `stream: true` and turns each SSE chunk into a `Delta`: text, reasoning, a piece of a tool call, usage or the finish reason.
 
-- Network errors, 429 and 5xx are retried up to three times (four attempts total), waiting longer each time. Cancellation and timeouts are not retried.
+- Network errors, 429 and 5xx are retried up to three times (four attempts total), waiting longer each time. Other statuses, cancellation and timeouts are not retried.
+- `Request.Session` goes out as `x-opencode-session`, which OpenCode Go uses to route a conversation to its prompt cache.
 - If no data arrives for two minutes, the stream ends with "stopped sending data".
 - If the stream ends without a finish reason, it ends with "stopped before it finished".
 

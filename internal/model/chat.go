@@ -27,6 +27,15 @@ type Model struct {
 	Effort   string
 }
 
+func (m *Model) LowEffort() string {
+	for _, l := range []string{"none", "minimal", "low"} {
+		if slices.Contains(m.Facts.Efforts, l) {
+			return l
+		}
+	}
+	return ""
+}
+
 type wireCall struct {
 	ID       string `json:"id"`
 	Type     string `json:"type"`
@@ -179,6 +188,8 @@ func retryable(err error) bool {
 	return !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
 
+var retryDelay = 700 * time.Millisecond
+
 func (m *Model) open(ctx context.Context, req Request) (*http.Response, error) {
 	payload, err := m.body(req)
 	if err != nil {
@@ -190,7 +201,7 @@ func (m *Model) open(ctx context.Context, req Request) (*http.Response, error) {
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
-			case <-time.After(time.Duration(attempt*attempt) * 700 * time.Millisecond):
+			case <-time.After(time.Duration(attempt*attempt) * retryDelay):
 			}
 		}
 		hr, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(m.BaseURL, "/")+"/chat/completions", bytes.NewReader(payload))

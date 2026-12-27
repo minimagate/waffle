@@ -182,7 +182,7 @@ func (e *Engine) summarize(ctx context.Context, emit func(client.Event), sess *s
 		System:   prompt.Compact,
 		Messages: []model.Message{model.UserText("<session>\n" + session.Clip(session.Render(older, 2000), limit) + "\n</session>\n\nWrite the summary.")},
 		Session:  sess.ID + "-compact",
-		Effort:   lowEffort(m),
+		Effort:   m.LowEffort(),
 	})
 	e.addUsage(m, reply.Usage, false)
 	if err != nil {
