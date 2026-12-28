@@ -45,6 +45,11 @@ func Headless(core Core, in Input, out, errOut io.Writer, verbose bool) int {
 			if verbose {
 				fmt.Fprintf(errOut, "@%s done\n", ev.Agent)
 			}
+		case Retrying:
+			if ev.Agent == "" {
+				text.Reset()
+			}
+			fmt.Fprintf(errOut, "%s· %s\n", indent(ev.Agent), ev.Text)
 		case Notice:
 			fmt.Fprintf(errOut, "· %s\n", ev.Text)
 		case BackgroundDone:

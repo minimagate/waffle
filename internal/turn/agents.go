@@ -341,6 +341,8 @@ func (e *Engine) drive(ctx context.Context, a *agentRun, text, callID string) (s
 	case err != nil:
 	case end == client.EndCancelled:
 		err = errors.New("cancelled")
+	case end == client.EndBlocked:
+		err = errors.New("the guard blocked too many of its calls")
 	case answer == "":
 		err = errors.New("the subagent ended without an answer")
 	}

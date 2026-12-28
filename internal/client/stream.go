@@ -58,7 +58,7 @@ func Stream(core Core, in Input, out io.Writer) (int, string) {
 		switch {
 		case ev.Kind == TextDelta && ev.Agent == "":
 			text.WriteString(ev.Text)
-		case ev.Kind == ToolStart && ev.Agent == "":
+		case (ev.Kind == ToolStart || ev.Kind == Retrying) && ev.Agent == "":
 			text.Reset()
 		case ev.Kind == TurnEnd:
 			return exitCode(ev.End), strings.TrimSpace(text.String())

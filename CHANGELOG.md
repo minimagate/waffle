@@ -2,6 +2,17 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
+## 2.0.3
+
+A turn no longer ends in silence with work left.
+
+- **A reply with no answer and no tool call** used to count as done. The model is now asked to carry on; a second one in a row stops the turn with an error that says so. The same goes for a tool call that never arrived and for a reply cut off at the output limit. This holds for subagents too.
+- **A dropped or stalled stream** is tried again, twice at most, with a note. No tool runs before a reply is complete, so nothing runs twice.
+- **A refusal or a provider's content filter** stops the turn with an error instead of an empty "done".
+- **A chunk with one unexpected field** is read for the rest instead of being thrown away with the text, call or ending it carried.
+- **A subagent stopped by the guard** reports that to the main agent, instead of passing its last words off as the answer.
+- **The session log** keeps each reply's finish reason and the error that ended a turn.
+
 ## 2.0.2
 
 Success and added lines turn from blue-teal to a jade green: `#40ce98` for added text on `#084632`, and `#2aa97b` for success. The light theme follows with `#007551`, `#c9edda` and `#037e58`.

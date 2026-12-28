@@ -8,11 +8,11 @@ A session is `sessions/<id>.jsonl`, one JSON entry per line, only ever appended.
 
 | Kind | Holds |
 |---|---|
-| `message` | One `model.Message` |
+| `message` | One `model.Message`; a reply also keeps the provider's finish reason |
 | `snapshot` | A file's content before the agent changed it |
 | `compaction` | A summary that replaces everything before `keptFrom` |
 | `prune` | Old tool outputs before an entry are cleared |
-| `marker` | A fact about the session, by type: `start` (the meta), `title`, `model`, `mode`, `usage`, `agent`, `rewind`, `branch`, `fork`, `worktree` |
+| `marker` | A fact about the session, by type: `start` (the meta), `title`, `model`, `mode`, `usage`, `agent`, `rewind`, `branch`, `fork`, `worktree`, `error` (what ended a turn) |
 
 `LastMarker(kind, fallback)` reads the latest marker of a type. That is how `-c` restores the model and plan mode, and how usage survives a restart.
 

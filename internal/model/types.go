@@ -40,6 +40,7 @@ type Block struct {
 type Message struct {
 	Role   Role    `json:"role"`
 	Blocks []Block `json:"blocks"`
+	Finish string  `json:"finish,omitempty"`
 }
 
 func (m Message) Text() string {

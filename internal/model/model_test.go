@@ -1,10 +1,12 @@
 package model
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -187,4 +189,44 @@ var osCreate = func(path string) (interface {
 	Close() error
 }, error) {
 	return os.Create(path)
+}
+
+func TestOddChunksKeepWhatDecodes(t *testing.T) {
+	r, err := sse(t, `{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"cost":"0.1"}}`).Complete(context.Background(), Request{})
+	if err != nil || r.Text != "ok" || r.Finish != "stop" {
+		t.Errorf("reply %+v %v", r, err)
+	}
+}
+
+func TestLostCall(t *testing.T) {
+	for want, chunk := range map[string]string{
+		"lost":     `{"choices":[{"delta":{"content":"now"},"finish_reason":"tool_calls"}]}`,
+		"nameless": `{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"arguments":"{}"}}]},"finish_reason":"stop"}]}`,
+	} {
+		if r, err := sse(t, chunk).Complete(context.Background(), Request{}); err != nil || !r.LostCall || len(r.Calls) != 0 {
+			t.Errorf("%s: %+v %v", want, r, err)
+		}
+	}
+	if r, err := sse(t, `{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`).Complete(context.Background(), Request{}); err != nil || r.LostCall {
+		t.Errorf("plain reply: %+v %v", r, err)
+	}
+}
+
+func TestInterrupted(t *testing.T) {
+	if !Interrupted(fmt.Errorf("m: %w", errCut)) || !Interrupted(errStalled) || !Interrupted(readError(io.ErrUnexpectedEOF)) {
+		t.Error("a dropped stream must count as interrupted")
+	}
+	if Interrupted(nil) || Interrupted(readError(bufio.ErrTooLong)) || Interrupted(&statusError{Code: 400}) {
+		t.Error("only a dropped stream may count as interrupted")
+	}
+}
+
+func TestEmptyReplyIsNotSentBack(t *testing.T) {
+	m := &Model{Provider: "go", ID: "x"}
+	w := m.wireMessages(Request{Messages: []Message{UserText("q"), {Role: Assistant}, UserText("go on")}})
+	for _, msg := range w {
+		if msg.Role == "assistant" {
+			t.Errorf("sent an empty reply back: %+v", msg)
+		}
+	}
 }

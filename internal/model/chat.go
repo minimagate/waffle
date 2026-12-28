@@ -139,6 +139,9 @@ func (m *Model) wireMessages(req Request) []wireMsg {
 					w.ToolCalls = append(w.ToolCalls, c)
 				}
 			}
+			if text.Len() == 0 && w.Reasoning == "" && w.ReasoningContent == "" && len(w.ToolCalls) == 0 {
+				continue
+			}
 			w.Content = text.String()
 			out = append(out, w)
 		}
@@ -317,9 +320,31 @@ func providerError(raw json.RawMessage) string {
 
 const stallTimeout = 2 * time.Minute
 
-var errStalled = errors.New("the model stopped sending data for 2 minutes")
+type interrupted struct{ error }
 
-var errCut = errors.New("the model's reply stopped before it finished")
+func (i interrupted) Unwrap() error { return i.error }
+
+func Interrupted(err error) bool {
+	var i interrupted
+	return errors.As(err, &i)
+}
+
+func readError(err error) error {
+	if errors.Is(err, bufio.ErrTooLong) {
+		return err
+	}
+	return interrupted{err}
+}
+
+func decodeEvent(data []byte, v any) bool {
+	err := json.Unmarshal(data, v)
+	var wrongType *json.UnmarshalTypeError
+	return err == nil || errors.As(err, &wrongType)
+}
+
+var errStalled error = interrupted{errors.New("the model stopped sending data for 2 minutes")}
+
+var errCut error = interrupted{errors.New("the model's reply stopped before it finished")}
 
 var httpClient = &http.Client{Transport: func() http.RoundTripper {
 	t := http.DefaultTransport.(*http.Transport).Clone()
@@ -386,7 +411,7 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 				break
 			}
 			var c chunk
-			if err := json.Unmarshal([]byte(data), &c); err != nil {
+			if !decodeEvent([]byte(data), &c) {
 				continue
 			}
 			if msg := providerError(c.Error); msg != "" {
@@ -459,7 +484,7 @@ func (m *Model) Stream(ctx context.Context, req Request) (<-chan Delta, error) {
 		case stalled.Load():
 			send(Delta{Err: errStalled})
 		case err != nil:
-			send(Delta{Err: err})
+			send(Delta{Err: readError(err)})
 		default:
 			send(Delta{Err: errCut})
 		}
@@ -474,10 +499,11 @@ type Reply struct {
 	Calls     []Block
 	Usage     Usage
 	Finish    string
+	LostCall  bool
 }
 
 func (r Reply) Message(provider string) Message {
-	msg := Message{Role: Assistant}
+	msg := Message{Role: Assistant, Finish: r.Finish}
 	signed := false
 	for _, t := range r.Thoughts {
 		if t.Signature != "" || t.Data != "" {
@@ -560,6 +586,7 @@ func (a *Accumulator) Reply() Reply {
 	r := Reply{Text: a.text.String(), Reasoning: a.reasoning.String(), Thoughts: a.thoughts, Usage: a.usage, Finish: a.finish}
 	for i, c := range a.calls {
 		if c.Name == "" {
+			r.LostCall = true
 			continue
 		}
 		id := c.ID
@@ -579,6 +606,7 @@ func (a *Accumulator) Reply() Reply {
 		}
 		r.Calls = append(r.Calls, b)
 	}
+	r.LostCall = r.LostCall || len(r.Calls) == 0 && a.finish == "tool_calls"
 	return r
 }
 

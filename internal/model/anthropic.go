@@ -290,7 +290,7 @@ type antUsage struct {
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 }
 
-var antStop = map[string]string{"end_turn": "stop", "stop_sequence": "stop", "tool_use": "tool_calls", "max_tokens": "length", "pause_turn": "stop", "refusal": "stop"}
+var antStop = map[string]string{"end_turn": "stop", "stop_sequence": "stop", "tool_use": "tool_calls", "max_tokens": "length", "model_context_window_exceeded": "length", "pause_turn": "stop", "refusal": "content_filter"}
 
 var (
 	droppedThoughts sync.Map
@@ -411,17 +411,20 @@ func (m *Model) streamAnthropic(ctx context.Context, req Request) (<-chan Delta,
 				continue
 			}
 			var ev antEvent
-			if json.Unmarshal([]byte(strings.TrimSpace(line[5:])), &ev) != nil {
+			if !decodeEvent([]byte(strings.TrimSpace(line[5:])), &ev) {
 				continue
 			}
 			var d Delta
 			switch ev.Type {
 			case "error":
-				msg := "the provider returned an error"
+				err := errors.New("the provider returned an error")
 				if ev.Error != nil {
-					msg = ev.Error.Type + ": " + ev.Error.Message
+					err = errors.New(ev.Error.Type + ": " + ev.Error.Message)
+					if ev.Error.Type == "overloaded_error" || ev.Error.Type == "api_error" {
+						err = interrupted{err}
+					}
 				}
-				send(Delta{Err: errors.New(msg)})
+				send(Delta{Err: err})
 				return
 			case "message_start":
 				u := ev.Message.Usage
@@ -496,7 +499,7 @@ func (m *Model) streamAnthropic(ctx context.Context, req Request) (<-chan Delta,
 		case stalled.Load():
 			send(Delta{Err: errStalled})
 		case err != nil:
-			send(Delta{Err: err})
+			send(Delta{Err: readError(err)})
 		default:
 			send(Delta{Err: errCut})
 		}

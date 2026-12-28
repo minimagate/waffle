@@ -31,6 +31,7 @@ const (
 	TurnEnd        Kind = "turn.end"
 	Notice         Kind = "notice"
 	Compacting     Kind = "compacting"
+	Retrying       Kind = "retrying"
 )
 
 type Call struct {

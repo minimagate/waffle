@@ -32,9 +32,10 @@
 
 1. Compact if the last request passed the budget (below).
 2. Send the system prompt, the session's messages with the session's context at the top of the first one, and the tool schemas. When the mode changes, a note saying so joins the next message the session saves, once, so the prefix never changes.
-3. Stream the reply, emitting text and reasoning deltas, and append it to the session.
-4. No tool calls: take any steering and go on, or ask the `Stop` hooks (three nudges at most), or end.
-5. Tool calls: run them, append the results with any steering, and go on.
+3. Stream the reply, emitting text and reasoning deltas, and append it to the session. A stream that drops or stalls is dropped whole and sent again, twice at most, with a `retrying` event; no tool has run yet.
+4. No tool calls and the reply is unfinished (nothing said, a tool call that never arrived, or cut off at the output limit): a note asks the model to carry on. A second unfinished reply in a row ends the turn with an error, and so does a refusal or a content filter. This comes before the final steering check, which marks a subagent as ended.
+5. No tool calls otherwise: take any steering and go on, or ask the `Stop` hooks (three nudges at most), or end.
+6. Tool calls: run them, append the results with any steering, and go on.
 
 Consecutive read and agent calls run in parallel; the rest run in order. Each call goes through `guard.Quick` (reads except `web_fetch`, and agents), else `guard.Check`. A blocked call returns its reason to the model and is kept, so the user can allow it once (ctrl+y) or always (ctrl+t); `Override` then runs it and delivers the result. Three blocks in a row, or twenty in a session, stop the turn and hand over to the user. After three tool steps with no text, a note asks the model to tell the user where it is.
 

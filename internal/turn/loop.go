@@ -3,10 +3,12 @@ package turn
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/minimagate/waffle/internal/client"
@@ -38,6 +40,8 @@ type runner struct {
 	task     string
 	nudges   int
 	silent   int
+	stalls   int
+	retries  int
 	used     int
 	denied   int
 	steer    func(final bool) []model.Block
@@ -83,6 +87,14 @@ func (r *runner) emit(ev client.Event) {
 }
 
 func (r *runner) loop(ctx context.Context) (string, error) {
+	end, err := r.steps(ctx)
+	if err != nil {
+		_, _ = r.sess.Append(session.Marker, session.MarkerData{Type: session.MarkError, Text: err.Error()})
+	}
+	return end, err
+}
+
+func (r *runner) steps(ctx context.Context) (string, error) {
 	for {
 		if ctx.Err() != nil {
 			return client.EndCancelled, nil
@@ -105,15 +117,35 @@ func (r *runner) loop(ctx context.Context) (string, error) {
 			}
 			return client.EndCancelled, nil
 		}
+		if model.Interrupted(err) && r.retries < maxRetries {
+			r.retries++
+			r.emit(client.Event{Kind: client.Retrying, Text: fmt.Sprintf("%v; trying again (%d of %d)", err, r.retries, maxRetries)})
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Duration(r.retries) * time.Second):
+			}
+			continue
+		}
 		if err != nil {
 			return client.EndError, err
 		}
+		r.retries = 0
 		if _, err := r.sess.AppendMessage(reply.Message(m.ProviderTag())); err != nil {
 			return client.EndError, err
 		}
-		if len(reply.Calls) == 0 {
-			if reply.Finish == "length" {
-				r.emit(client.Event{Kind: client.Notice, Text: "the reply hit the model's output limit"})
+		if len(reply.Calls) > 0 {
+			r.stalls = 0
+		} else {
+			carryOn, err := r.unfinished(reply)
+			if err != nil {
+				return client.EndError, err
+			}
+			if carryOn != "" {
+				blocks := append(r.steering(false), model.Block{Type: model.Text, Text: carryOn})
+				if _, err := r.sess.AppendMessage(model.Message{Role: model.User, Blocks: blocks}); err != nil {
+					return client.EndError, err
+				}
+				continue
 			}
 			if steer := r.steering(true); len(steer) > 0 {
 				if _, err := r.sess.AppendMessage(model.Message{Role: model.User, Blocks: steer}); err != nil {
@@ -391,6 +423,36 @@ func truncate(s string, n int) string {
 }
 
 const maxNudges = 3
+
+const maxRetries = 2
+
+const maxStalls = 2
+
+func (r *runner) unfinished(reply model.Reply) (string, error) {
+	var why, carryOn string
+	switch {
+	case reply.Finish == "content_filter":
+		return "", errors.New("the model refused to go on, or its provider's filter stopped the reply")
+	case reply.Finish == "length":
+		why = "the reply hit the model's output limit"
+		carryOn = "Your last reply was cut off at the output limit. Go on from where it stopped, without repeating it, in smaller steps."
+	case reply.LostCall:
+		why = "the model's tool call never arrived"
+		carryOn = "Your last reply was meant to call a tool, but the call never arrived, so nothing ran. Send the call again."
+	case strings.TrimSpace(reply.Text) == "":
+		why = "the model stopped without an answer or a tool call"
+		carryOn = "Your last reply had no text and no tool call, so the user saw nothing and nothing ran. If work is left, make the next tool call now. If you are done, or need something from the user, tell them."
+	default:
+		r.stalls = 0
+		return "", nil
+	}
+	r.stalls++
+	if r.stalls >= maxStalls {
+		return "", fmt.Errorf("%s, %d times in a row", why, r.stalls)
+	}
+	r.emit(client.Event{Kind: client.Notice, Text: why + "; asking it to carry on"})
+	return "<waffle>" + carryOn + "</waffle>", nil
+}
 
 const silentSteps = 3
 

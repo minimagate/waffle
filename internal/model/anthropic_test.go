@@ -242,3 +242,24 @@ func TestAnthropicFallsBackWhenAnEndpointRefusesThinking(t *testing.T) {
 		t.Fatalf("one refusal, then no thinking: %d calls", calls)
 	}
 }
+
+func TestAnthropicEndings(t *testing.T) {
+	complete := func(event string) (Reply, error) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "data: %s\n\n", event)
+		}))
+		defer srv.Close()
+		return antModel(srv.URL).Complete(context.Background(), Request{Messages: []Message{UserText("hi")}})
+	}
+	for reason, want := range map[string]string{"refusal": "content_filter", "model_context_window_exceeded": "length", "end_turn": "stop"} {
+		if r, err := complete(`{"type":"message_delta","delta":{"stop_reason":"` + reason + `"}}`); err != nil || r.Finish != want {
+			t.Errorf("%s: finish %q %v, want %q", reason, r.Finish, err, want)
+		}
+	}
+	for kind, want := range map[string]bool{"overloaded_error": true, "api_error": true, "invalid_request_error": false} {
+		if _, err := complete(`{"type":"error","error":{"type":"` + kind + `","message":"m"}}`); err == nil || Interrupted(err) != want {
+			t.Errorf("%s: %v, interrupted %v, want %v", kind, err, Interrupted(err), want)
+		}
+	}
+}

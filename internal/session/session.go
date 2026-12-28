@@ -64,6 +64,7 @@ const (
 	MarkUsage    MarkerType = "usage"
 	MarkTitle    MarkerType = "title"
 	MarkWorktree MarkerType = "worktree"
+	MarkError    MarkerType = "error"
 )
 
 type MarkerData struct {

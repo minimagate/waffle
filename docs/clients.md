@@ -12,7 +12,7 @@ A client sends input to the engine and shows what comes back. `internal/client` 
 - `&path` attaches a file: images as images, text up to 100,000 bytes.
 - Anything else is a message.
 
-**Events.** The engine sends `client.Event`s on one channel: `turn.start`, `text.delta`, `reasoning.delta`, `tool.start`, `tool.end`, `call.blocked`, `steered`, `agent.start`, `agent.end`, `compacting`, `background.done`, `notice` and `turn.end`. `Agent` and `Child` say which subagent an event comes from. `turn.end` carries how it ended: `done`, `cancelled`, `error` or `blocked`.
+**Events.** The engine sends `client.Event`s on one channel: `turn.start`, `text.delta`, `reasoning.delta`, `tool.start`, `tool.end`, `call.blocked`, `steered`, `agent.start`, `agent.end`, `compacting`, `retrying`, `background.done`, `notice` and `turn.end`. `Agent` and `Child` say which subagent an event comes from. `turn.end` carries how it ended: `done`, `cancelled`, `error` or `blocked`.
 
 `client.Summary` turns a tool call into its one-line label, the same in every client.
 

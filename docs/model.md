@@ -31,8 +31,10 @@ For both:
 - Network errors, 429 and 5xx (Anthropic's 529 included) are retried up to three times (four attempts total), waiting longer each time. Other statuses, cancellation and timeouts are not retried.
 - If no data arrives for two minutes, the stream ends with "stopped sending data".
 - If the stream ends without a finish reason, it ends with "stopped before it finished".
+- `Interrupted` is true for both of those, for a connection lost mid-stream and for Anthropic's overloaded and API errors; the loop sends such a request again.
+- A chunk with a field of an unexpected type keeps the fields that did decode.
 
-An `Accumulator` collects deltas into a `Reply`, thinking blocks one by one with their signatures. Tool call arguments that are not valid JSON get one repair attempt (`RepairJSON`: strip code fences, close open strings and brackets, drop trailing commas). A call that still fails, or one cut off by the output limit, is kept as an error block so the loop can tell the model instead of running it.
+An `Accumulator` collects deltas into a `Reply`, thinking blocks one by one with their signatures. Tool call arguments that are not valid JSON get one repair attempt (`RepairJSON`: strip code fences, close open strings and brackets, drop trailing commas). A call that still fails, or one cut off by the output limit, is kept as an error block so the loop can tell the model instead of running it. A call with no name, or a finish reason of `tool_calls` with no call, sets `LostCall`.
 
 `Complete` is `Stream` plus the accumulator, for one-shot helper calls.
 

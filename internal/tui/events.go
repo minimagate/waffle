@@ -146,7 +146,7 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 			m.term.block = "Blocked " + m.callText(ev.Call) + ": " + ev.Reason
 		}
 		m.print(m.blockedBlock(ev.Call, ev.Reason, hook, true))
-	case client.Notice:
+	case client.Notice, client.Retrying:
 		m.flushText()
 		l.compacting = false
 		m.print(m.noteBlock(upperFirst(ev.Text)))
@@ -183,6 +183,8 @@ func (m *model) onEvent(ev client.Event) tea.Cmd {
 			body := "Done in " + m.eng.Repo().Name
 			if ev.End == client.EndError {
 				body = "Stopped with an error"
+			} else if ev.End == client.EndBlocked {
+				body = "Stopped by the guard"
 			}
 			return tea.Notify("Waffle", body)
 		}
@@ -205,7 +207,7 @@ func (m *model) onAgentEvent(ev client.Event) tea.Cmd {
 			a.last = ev.Call
 			return m.agentStatus(ev.Child, a, tea.ProgramStateWorking, m.toolTitle(ev.Call.Name)+" "+sanitize(client.Summary(ev.Call.Name, ev.Call.Args), true))
 		}
-	case client.Notice:
+	case client.Notice, client.Retrying:
 		m.print(m.noteBlock(agent.DisplayName(ev.Agent) + ": " + ev.Text))
 	case client.CallBlocked:
 		m.print(m.blockedBlock(ev.Call, agent.DisplayName(ev.Agent)+": "+ev.Reason, ev.Result != nil && ev.Result.By == "hook", false))

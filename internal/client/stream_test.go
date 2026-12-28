@@ -45,3 +45,22 @@ func TestStreamPrintsOneJSONLinePerEvent(t *testing.T) {
 		t.Fatalf("got %v", types)
 	}
 }
+
+func TestRetryDropsTheHalfReply(t *testing.T) {
+	core := func() *fakeCore {
+		f := &fakeCore{events: make(chan Event, 4)}
+		f.events <- Event{Kind: TextDelta, Text: "Half"}
+		f.events <- Event{Kind: Retrying, Text: "trying again"}
+		f.events <- Event{Kind: TextDelta, Text: "Whole."}
+		f.events <- Event{Kind: TurnEnd, End: EndDone}
+		return f
+	}
+	var out, errOut strings.Builder
+	if code, text := Stream(core(), Input{}, &out); code != 0 || text != "Whole." {
+		t.Errorf("stream: %d %q", code, text)
+	}
+	out.Reset()
+	if code := Headless(core(), Input{}, &out, &errOut, false); code != 0 || strings.TrimSpace(out.String()) != "Whole." || !strings.Contains(errOut.String(), "trying again") {
+		t.Errorf("headless: %d %q %q", code, out.String(), errOut.String())
+	}
+}
