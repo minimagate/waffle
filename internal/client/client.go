@@ -264,6 +264,12 @@ func Summary(name string, args json.RawMessage) string {
 		}
 	case "skill_load":
 		s = get("name")
+	case "mcp_tools":
+		var in struct {
+			Names []string `json:"names"`
+		}
+		_ = json.Unmarshal(args, &in)
+		s = strings.Join(in.Names, ", ")
 	case "skill_list":
 		s = get("query")
 	case "agent":

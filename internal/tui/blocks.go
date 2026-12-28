@@ -162,6 +162,7 @@ var toolTitles = map[string]string{
 	"read": "Read", "glob": "Find", "grep": "Search", "write": "Write", "edit": "Edit", "bash": "Run",
 	"skill_list": "Skills", "skill_load": "Skill", "web_search": "Web search", "web_fetch": "Fetch", "agent": "Agent",
 	"todo": "Todo", "memory": "Memory", "recall": "Recall", "jobs": "Jobs", "sessions": "Sessions", "worktree": "Worktree",
+	"mcp_tools": "MCP tools", "mcp_call": "MCP call",
 }
 
 func (m *model) callText(call *client.Call) string {

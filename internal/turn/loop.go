@@ -240,19 +240,13 @@ func (r *runner) runCalls(ctx context.Context, calls []model.Block) ([]model.Blo
 		if ctx.Err() != nil {
 			break
 		}
-		t, ok := r.tools.Get(calls[i].Name)
-		parallel := ok && (t.Effect() == tool.Read || t.Effect() == tool.Agent)
-		if !parallel {
+		if !r.parallel(calls[i]) {
 			outs[i] = r.runOne(ctx, calls[i])
 			i++
 			continue
 		}
 		j := i
-		for j < len(calls) {
-			tj, ok := r.tools.Get(calls[j].Name)
-			if !ok || (tj.Effect() != tool.Read && tj.Effect() != tool.Agent) {
-				break
-			}
+		for j < len(calls) && r.parallel(calls[j]) {
 			j++
 		}
 		var wg sync.WaitGroup
@@ -298,14 +292,22 @@ func (r *runner) runCalls(ctx context.Context, calls []model.Block) ([]model.Blo
 	return append(blocks, images...), stop
 }
 
+func (r *runner) parallel(c model.Block) bool {
+	name, _ := tool.Unwrap(c.Name, c.Args)
+	t, ok := r.tools.Get(name)
+	return ok && (t.Effect() == tool.Read || t.Effect() == tool.Agent)
+}
+
 func actionLine(c model.Block) string {
 	return c.Name + " " + string(c.Args)
 }
 
 func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
+	called := c.Name
+	c.Name, c.Args = tool.Unwrap(c.Name, c.Args)
 	ev := &client.Call{ID: c.CallID, Name: c.Name, Args: c.Args}
 	result := func(text string, isErr bool) model.Block {
-		return model.Block{Type: model.ToolResult, CallID: c.CallID, Name: c.Name, Text: text, IsError: isErr}
+		return model.Block{Type: model.ToolResult, CallID: c.CallID, Name: called, Text: text, IsError: isErr}
 	}
 	if c.IsError {
 		msg := c.Text
@@ -316,8 +318,10 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 	t, ok := r.tools.Get(c.Name)
 	if !ok {
 		msg := fmt.Sprintf("No tool named %q. Available: %s.", c.Name, strings.Join(names(r.tools), ", "))
-		if r.offered != nil && slices.ContainsFunc(r.offered.List(), func(t tool.Tool) bool { return t.Name() == c.Name }) {
-			msg = fmt.Sprintf("The %s tool is not available to the %s agent. Use one of: %s.", c.Name, r.agent, strings.Join(names(r.tools), ", "))
+		if r.offered != nil {
+			if _, ok := r.offered.Get(c.Name); ok {
+				msg = fmt.Sprintf("The %s tool is not available to the %s agent. Use one of: %s.", c.Name, r.agent, strings.Join(names(r.tools), ", "))
+			}
 		}
 		r.emit(client.Event{Kind: client.ToolStart, Call: ev})
 		r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: msg, IsError: true}})
@@ -365,6 +369,8 @@ func (r *runner) runOne(ctx context.Context, c model.Block) outcome {
 	}
 	if !res.IsError {
 		res.Content += r.e.overlap(t, r.env, c.Args)
+	} else if called != c.Name {
+		res.Content += "\n\nIf the arguments were wrong, mcp_tools shows the input schema."
 	}
 	r.emit(client.Event{Kind: client.ToolEnd, Call: ev, Result: &client.Result{Content: res.Content, IsError: res.IsError, Diff: res.Diff, By: d.By}})
 	return outcome{block: result(res.Content, res.IsError), image: res.Image}

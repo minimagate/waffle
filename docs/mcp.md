@@ -37,4 +37,11 @@ Waffle opens only https login pages and talks only to https endpoints (plain htt
 
 Each server tool becomes `<server>_<tool>` (unsafe characters become `_`, 64 characters at most). `tools` limits which are taken. A tool is a **read** when the server marks it `readOnlyHint` or it matches `read`; otherwise it is **exec**, so the guard judges it unless `guard.allow` lists it or the user trusted it.
 
+Every request carries the tool set, so a large server is paid for on every step: Linear and Attio together are about 228,000 tokens. While the servers' names, descriptions and schemas add up to 20,000 characters or less, they are sent whole. Above that, `internal/tool/external.go` sends two tools instead:
+
+- `mcp_tools` lists every server tool's name in its description, and returns the description and input schema of the ones asked for: whole tools up to 60,000 characters, naming the ones left for another call.
+- `mcp_call` runs one of them by name.
+
+Loading a tool never changes the tool set, so the prompt cache holds. The loop unwraps `mcp_call` before anything else looks at it: the guard, trust, hooks, the screen and Ctrl+Y all see the real tool, its arguments and its effect. The session log keeps the call as the model made it. A subagent's `tools` list takes the real names, and its own set is measured the same way.
+
 A call returns the text parts joined, resources with their URI, the first image as an image, or the structured content when there is nothing else, clipped like any tool output. `/tools` and `/mcp` list every tool by server, with each server's state: connected, needs login, off, or failed.

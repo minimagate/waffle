@@ -2,9 +2,15 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
-## 2.0.4
+## 2.1.0
 
-A turn no longer ends in silence with work left.
+Large MCP servers no longer fill the context.
+
+- **Tools load on demand.** Every request used to carry the full description and schema of every MCP tool: about 228,000 tokens with Linear and Attio connected. Above 20,000 characters in all, the model now gets the tools' names, reads the ones it needs with `mcp_tools` and runs them with `mcp_call`. Smaller servers are sent whole, as before.
+- **The guard, trust, hooks and the screen** still see the real tool and its arguments, never `mcp_call`.
+- **The prompt cache holds:** loading a tool leaves the tool set as it was.
+
+A turn no longer ends in silence with work left (2.0.3 and 2.0.4, which were never published).
 
 - **A reply with no answer and no tool call** used to count as done. The model is now asked to carry on; a second one in a row stops the turn with an error that says so. The same goes for a tool call that never arrived and for a reply cut off at the output limit. This holds for subagents too.
 - **A dropped or stalled stream** is tried again, twice at most, with a note. No tool runs before a reply is complete, so nothing runs twice.

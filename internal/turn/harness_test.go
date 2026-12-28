@@ -98,7 +98,7 @@ func newRig(t *testing.T, s setup) *rig {
 
 func openRig(t *testing.T, s setup, llm *fake.Provider, cfg config.Config, dir string, sess *session.Session) *rig {
 	t.Helper()
-	eng, err := turn.Open(context.Background(), turn.Setup{Config: cfg, Repo: knowledge.DetectRepo(dir), Cwd: dir, Session: sess, Tier: "main", Headless: s.headless, Live: s.live})
+	eng, err := turn.Open(context.Background(), turn.Setup{Config: cfg, Repo: knowledge.DetectRepo(dir), Cwd: dir, Session: sess, Tier: "main", Headless: s.headless, Live: s.live, MCP: true})
 	if err != nil {
 		t.Fatal(err)
 	}

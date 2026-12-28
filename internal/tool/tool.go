@@ -241,11 +241,11 @@ type Set struct {
 }
 
 func NewSet(tools ...Tool) *Set {
-	s := &Set{byName: map[string]Tool{}}
-	for _, t := range tools {
-		s.list = append(s.list, t)
+	s := &Set{list: tools, byName: map[string]Tool{}}
+	schemas, extra := offer(tools)
+	s.schemas = schemas
+	for _, t := range append(extra, tools...) {
 		s.byName[t.Name()] = t
-		s.schemas = append(s.schemas, model.ToolSchema{Name: t.Name(), Description: t.Description(), Parameters: t.Schema()})
 	}
 	return s
 }

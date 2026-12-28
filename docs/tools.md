@@ -27,7 +27,7 @@ One `Env` per session holds what tools share:
 
 ## The tools
 
-A session's tool set is fixed when it starts, so the prompt cache holds, and holds only the tools that have something to do: `skill_list` and `skill_load` with at least one skill, `agent` with at least one agent, `web_search` with a search key, `memory` and `recall` with memory on, `sessions` and `worktree` in a git repository with `sessions.coordinate` on. `tools.disabled` leaves out any other. MCP tools join with the first message, and again after `/mcp login` or `/mcp enable`.
+A session's tool set is fixed when it starts, so the prompt cache holds, and holds only the tools that have something to do: `skill_list` and `skill_load` with at least one skill, `agent` with at least one agent, `web_search` with a search key, `memory` and `recall` with memory on, `sessions` and `worktree` in a git repository with `sessions.coordinate` on. `tools.disabled` leaves out any other. MCP tools join with the first message, and again after `/mcp login` or `/mcp enable`; large servers are sent by name and loaded on demand ([MCP](mcp.md#tools)).
 
 - `read` numbers lines, pages large files with offset and limit, lists folders, and returns images as images.
 - `write` and `edit` return a diff. `edit` needs `old_string` to match once, unless `replace_all`.
