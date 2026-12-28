@@ -2,7 +2,7 @@
 
 Each release is a commit on `main` named `Release <version>` and tagged `v<version>`; its commit body has the full story.
 
-## 2.0.3
+## 2.0.4
 
 A turn no longer ends in silence with work left.
 

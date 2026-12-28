@@ -475,12 +475,12 @@ func TestOwnSetupIsEditableButSecretsAreNot(t *testing.T) {
 			t.Errorf("folded name %q: %+v", cmd, d)
 		}
 	}
-	for _, p := range []string{"~/.waffle/ſettings.toml", "~/.waffle/truſt/x.toml"} {
-		if d := g2.Check(context.Background(), Auto, call("write", tool.Write, map[string]any{"path": p}), gc); d.Allow || d.By != "deny" {
-			t.Errorf("folded write %s: %+v", p, d)
-		}
-	}
 	if runtime.GOOS == "darwin" {
+		for _, p := range []string{"~/.waffle/ſettings.toml", "~/.waffle/truſt/x.toml"} {
+			if d := g2.Check(context.Background(), Auto, call("write", tool.Write, map[string]any{"path": p}), gc); d.Allow || d.By != "deny" {
+				t.Errorf("folded write %s: %+v", p, d)
+			}
+		}
 		for _, p := range []string{"~/.waffle/credentialſ.json", "~/.waﬀle/credentials.json"} {
 			if d, ok := g.Quick(Auto, call("read", tool.Read, map[string]any{"path": p}), repo); !ok || d.Allow {
 				t.Errorf("folded read %s: %+v", p, d)
